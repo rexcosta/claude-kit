@@ -53,6 +53,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | attendee | TN | 11 | | A person in a calendar event |
 | authentication | TN | 19 | | |
 | author | TN | 11 | | The person who wrote a Slack message, or the person who opened a GitHub PR |
+| autofill | TN | 19 | | A function of a system that puts saved data into a field, for example the email of the user |
 | backlog | TN | 19 | | The list of the tasks that a team did not start |
 | backtick | TN | 19 | | The character "`" |
 | badge | TN | 19 | | A small mark with a number on a UI component |
@@ -64,6 +65,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | bot | TN | 19 | | A program that writes messages in Slack |
 | box | TN | 19 | | The control of a checkbox that the user checks |
 | branch | TN | 19 | | A git branch |
+| breaking change | TN | 19 | | A change that causes errors in UI tests, test tags, links, or dashboards |
 | browser | TN | 19 | | A program that shows web pages |
 | build | TV | 2c | | To make an app or a library from its source code |
 | build prompt | TN | 19 | | A text that tells Claude Code how to make a system |
@@ -71,6 +73,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | cache | TN | 19 | | |
 | calendar | TN | 19 | | The calendar system of the user, or one calendar in it |
 | card | TN | 19 | | A bank card of a person |
+| card | TN | 19 | | A part of a page that shows the data of one item, for example the data of one screen in a flow tree |
 | category | TN | 15 | | A category of rule 1.5 or rule 1.12 |
 | category | TN | 19 | | An email category of a provider, or a status category of Jira |
 | caution | TN | 15 | | A CAUTION in a text |
@@ -125,6 +128,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | desktop app | TN | 19 | | The Claude program for macOS |
 | developer | TN | 11 | | A person who writes software |
 | diagram | TN | 15 | | |
+| dialog | TN | 19 | | A part of the screen that shows a message and buttons above the screen |
 | dictionary | TN | 15 | | Part 2 of ASD-STE100 |
 | direct message | TN | 19 | | A Slack message between two persons (DM) |
 | disable | TV | 2b | | To make a control of a UI not available |
@@ -133,7 +137,9 @@ The texts in the column "Words for" are short. For the full names of the categor
 | divider | TN | 19 | | A line between two groups of a list |
 | DM | TN | 19 | | A direct message in Slack |
 | Docker | TN | 19 | | A system that makes and operates containers |
+| document | TN | 15 | | A written text about one subject, for example a specification |
 | documentation | TN | 15 | | |
+| domain | TN | 19 | | The name of a server on the web, for example `example.com` |
 | download | TV | 2c | | |
 | dp | TN | 9 | | A unit of length of the Android user interface |
 | draft | TN | 19 | | A GitHub PR that is not complete |
@@ -163,13 +169,17 @@ The texts in the column "Words for" are short. For the full names of the categor
 | fixture | TN | 19 | | Test data in a file |
 | FK | TN | 19 | | Foreign key |
 | flag | TN | 19 | | A boolean value that turns a function of an app on or off |
+| flow tree | TN | 19 | | An HTML page of the `flow-tree` skill that shows a user flow as a tree of screens |
+| focus | TN | 19 | | The UI element that a screen reader or a keyboard uses at this time |
 | folder | TN | 19 | | |
+| font | TN | 19 | | The shape of the characters of a text |
 | foreign key | TN | 19 | | |
 | form | TN | 15 | | The form of a word |
 | format | TN | 19 | | |
 | frame | TN | 19 | | One design of a screen or of a part of a screen in Figma |
 | Friday | TN | 9 | | |
 | GDPR | TN | 21 | | Rules about personal data that companies must obey |
+| Gherkin | TN | 19 | | A format for test cases with the words `Given`, `When`, and `Then` |
 | git | TN | 19 | | |
 | GitHub | TN | 11 | | The company and the system that keeps git repositories |
 | GitLab | TN | 11 | | The company and the system that keeps git repositories |
@@ -189,6 +199,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | IANA | TN | 11 | | The group that gives the names of the time zones |
 | icon | TN | 19 | | A small symbol in the UI |
 | ID | TN | 19 | | |
+| image | TN | 19 | | A file that shows a screen or a design, for example a `PNG` file |
 | imperative form | TN | 15 | | The form of a verb in an instruction |
 | import | TN | 19 | | The part of a Python file that loads a module, for example `import os` |
 | in-app purchase | TN | 19 | | |
@@ -211,6 +222,8 @@ The texts in the column "Words for" are short. For the full names of the categor
 | JQL | TN | 19 | | A text format that selects Jira tasks |
 | JSON | TN | 19 | | |
 | key | TN | 19 | | A database key, an API key, or the key of a Jira task |
+| key | TN | 19 | | The name of an item in a JSON object, for example the name of a screen in `screens` |
+| keyboard | TN | 19 | | |
 | Keychain | TN | 19 | | The macOS Keychain |
 | Kotlin | TN | 19 | | A programming language for Android apps |
 | Kubernetes | TN | 19 | | A system that operates many containers on many computers |
@@ -224,10 +237,12 @@ The texts in the column "Words for" are short. For the full names of the categor
 | linter | TN | 19 | | |
 | Linux | TN | 19 | | An operating system for computers |
 | list | TN | 15 | | |
+| live region | TN | 19 | | A part of a screen that a screen reader speaks again when its text changes |
 | load | TV | 2c | | To read a program or a mod into memory and start it |
 | localization | TN | 19 | | |
 | lock file | TN | 19 | | A file that keeps the versions of the dependencies |
 | log | TN | 19 | | A log file |
+| log in | TV | 2b | | To open the account of a user in an app, with a password or a code |
 | log out | TV | 2b | | To close the account of a user in an app, on one device |
 | lowercase | TN | 15 | | |
 | Mac | TN | 19 | | |
@@ -260,6 +275,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | multi-word noun | TN | 15 | | |
 | network | TN | 19 | | A group of computers that connect to each other |
 | newsletter | TN | 19 | | |
+| node | TN | 19 | | A part of a tree that shows one item, for example a screen in a flow tree |
 | note | TN | 15 | | A NOTE in a text |
 | notification | TN | 19 | | |
 | noun | TN | 15 | | |
@@ -269,6 +285,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | operating system | TN | 19 | | |
 | organization | TN | 11 | | A GitHub organization |
 | organizer | TN | 11 | | The person who made a calendar event |
+| outcome | TN | 19 | | One possible result of an exit of a screen, for example one response code of an API request |
 | Outlook | TN | 19 | | |
 | package manager | TN | 19 | | A program that installs libraries |
 | page | TN | 19 | | |
@@ -277,22 +294,29 @@ The texts in the column "Words for" are short. For the full names of the categor
 | parameter | TN | 19 | | A value in an API request |
 | parse | TV | 2a | | To read a text and get its structure |
 | part of speech | TN | 15 | parts of speech | |
+| password | TN | 19 | | A text that only the user knows and that the user types to log in |
 | path | TN | 19 | | The location of a file or a folder, for example `~/.claude/plugins` |
+| path | TN | 19 | | A sequence of screens or steps in an app, for example the primary path of a flow tree |
+| payment | TN | 19 | | The step in which the user gives a card to a company, for example in a checkout |
 | PDF | TN | 19 | | |
 | permission | TN | 19 | | |
 | personal data | TN | 21 | | Data about a person |
 | phase | TN | 15 | | A part of the list of tasks of a specification |
+| phone | TN | 19 | | A small device that a person uses to speak to other persons and to use apps |
 | pin | TN | 19 | | A mark that keeps an item at the top of a list |
 | pin | TV | 2b | | To keep an item at the top of a list |
 | pipeline | TN | 19 | | A sequence of CI steps |
 | PK | TN | 19 | | Primary key |
 | plain text | TN | 19 | | Text without HTML or a different format |
 | plan | TN | 15 | | A text that gives the steps of a work |
+| platform | TN | 19 | | The operating system of an app, for example iOS or Android |
 | plugin | TN | 19 | | A group of files that adds skills, mods, or commands to Claude Code |
 | PM | TN | 11 | | The person who makes the decisions about the functions of a system |
 | poll | TN | 19 | | A sequence of the same API request until the result changes |
 | poll | TV | 2c | | To send the same API request again until the result changes |
 | PR | TN | 19 | | A `pull request` on GitHub |
+| PRD | TN | 15 | | A specification that tells the functions that a new app or a new function must have |
+| precondition | TN | 15 | | A condition that must be correct before a test starts |
 | preview | TN | 19 | | The first part of the text of an email |
 | primary key | TN | 19 | | |
 | priority | TN | 19 | | The priority of a Jira task |
@@ -320,6 +344,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | queue | TN | 19 | | |
 | rate limit | TN | 19 | | The maximum quantity of API requests in a time interval |
 | React | TN | 19 | | A JavaScript library for user interfaces |
+| reader | TN | 11 | | A person who reads a document or a page |
 | rebase | TV | 2c | | To move the commits of a branch to a different commit |
 | recipient | TN | 11 | | A person who receives an email |
 | recurring event | TN | 19 | | A calendar event that occurs again at intervals |
@@ -340,6 +365,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | review request | TN | 19 | | A GitHub message that tells a person to do a review of a PR |
 | reviewer | TN | 11 | | A person who does a review of a GitHub PR |
 | role | TN | 11 | | The role of a person in an item, for example `organizer` |
+| role | TN | 19 | | The type of a UI element that a screen reader speaks, for example `button` or `heading` |
 | roll back | TV | 2c | | To stop a transaction and erase its changes |
 | rule | TN | 15 | | A rule of ASD-STE100 |
 | Rust | TN | 19 | | A programming language |
@@ -347,9 +373,11 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Saturday | TN | 9 | | |
 | save | TV | 2a | | To keep data in a storage or in an account of a system |
 | scaffold | TN | 19 | | A SwiftUI layout that many screens with the same structure use |
+| scenario | TN | 19 | | One test case in Gherkin, with the steps `Given`, `When`, and `Then` |
 | schema | TN | 19 | | |
 | screen | TN | 19 | | |
 | screen reader | TN | 19 | | A program that speaks the text on the screen |
+| screenshot | TN | 19 | | A file that shows the screen of a device |
 | script | TN | 19 | | |
 | SDK | TN | 19 | | The Anthropic SDK |
 | second | TN | 9 | | |
@@ -367,8 +395,10 @@ The texts in the column "Words for" are short. For the full names of the categor
 | signature | TN | 19 | | The text at the end of an email with the name of the sender |
 | Simplified Technical English | TN | 15 | | The name of the standard |
 | site | TN | 19 | | A Jira site |
+| skeleton | TN | 19 | | Shapes that show the layout of a screen while its data loads |
 | skill | TN | 19 | | A skill of Claude Code |
 | Slack | TN | 19 | | |
+| SMS | TN | 19 | | A text message to a phone |
 | snackbar | TN | 19 | | A short message that shows at the bottom of the screen for some seconds |
 | snippet | TN | 19 | | A short part of the text of an email |
 | social network | TN | 19 | | |
@@ -403,16 +433,20 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Swift | TN | 19 | | A programming language for iOS apps |
 | SwiftUI | TN | 19 | | The UI library of `Apple` |
 | system prompt | TN | 19 | | |
+| tab | TN | 19 | | A part of a page that the user opens with a button at the top of the page |
 | table | TN | 15 | | |
 | tag | TN | 19 | | A git tag |
+| TalkBack | TN | 19 | | The screen reader of Android |
 | tap | TN | 19 | | One touch on the screen |
 | team | TN | 11 | | |
 | team member | TN | 11 | | |
 | tech lead | TN | 11 | | |
 | technical noun | TN | 15 | | |
 | technical verb | TN | 15 | | |
+| template | TN | 19 | | A file that a program copies to make a new file, for example an HTML page |
 | terminal | TN | 19 | | |
 | terms of service | TN | 21 | | |
+| test case | TN | 19 | | The steps of one test and the correct result |
 | test clock | TN | 19 | | Code that gives a time that a test sets |
 | test kit | TN | 19 | | The test functions of `claude-code/testing` |
 | text | TN | 15 | | |
@@ -430,7 +464,9 @@ The texts in the column "Words for" are short. For the full names of the categor
 | today | TN | 9 | | |
 | token | TN | 19 | | |
 | tool runner | TN | 19 | | A function of the Anthropic SDK |
+| tracking plan | TN | 15 | | A specification that gives the analytics events of an app and their properties |
 | transaction | TN | 19 | | A database transaction |
+| tree | TN | 19 | | A diagram that shows items and the connections between them, from one item at the top |
 | Trello | TN | 19 | | A system that shows the tasks of a team in columns |
 | Tuesday | TN | 9 | | |
 | TV | TN | 15 | | Technical verb |
@@ -441,12 +477,14 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Unicode | TN | 15 | | |
 | unique key | TN | 19 | | |
 | unit test | TN | 19 | | A test of one function or one type |
+| universal link | TN | 19 | | An iOS link that opens an app if the app is installed. If not, it opens a web page. |
 | untrusted text | TN | 19 | | Text from a source that other persons wrote |
 | unzip | TV | 2c | | To put the files of a zip file into a folder |
 | uppercase | TN | 19 | | The characters `A` to `Z` |
 | URL | TN | 19 | | |
 | US English | TN | 15 | | English as persons write it in the `United States` |
 | user | TN | 11 | | A person who uses a program |
+| user flow | TN | 19 | | The screens of an app that a user goes through to do one task |
 | UTC | TN | 9 | | |
 | vacation | TN | 9 | | |
 | validation code | TN | 19 | | A code that a server gives when the data of an API request is not correct |
@@ -457,6 +495,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | video call | TN | 19 | | |
 | view controller | TN | 19 | | A `UIKit` object that shows one screen |
 | viewport | TN | 19 | | The area of a browser that shows a web page |
+| VoiceOver | TN | 19 | | The screen reader of iOS and macOS |
 | warning | TN | 15 | | A WARNING in a text |
 | web | TN | 19 | | |
 | webhook | TN | 19 | | An API request that a system sends to a different system when an event occurs |

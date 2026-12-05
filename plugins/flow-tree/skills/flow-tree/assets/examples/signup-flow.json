@@ -1,0 +1,671 @@
+{
+  "version": "1.1",
+  "status": "Draft",
+  "updated": "2026-12-05",
+  "changes": [
+    {
+      "version": "1.1",
+      "date": "2026-12-05",
+      "items": [
+        "Scope, and security and privacy rules.",
+        "A rule for network errors on any call.",
+        "Focus and announcements for the error outcomes."
+      ]
+    },
+    {
+      "version": "1.0",
+      "date": "2026-12-05",
+      "items": [
+        "First version."
+      ]
+    }
+  ],
+  "scope": {
+    "in": [
+      "Creating an account with email or Google",
+      "Verifying the email address",
+      "Signing in, and staying signed in",
+      "Profile and notification setup"
+    ],
+    "out": [
+      "Password reset (its own flow)",
+      "Sign in with Apple",
+      "Deleting an account"
+    ]
+  },
+  "security": [
+    "Passwords are at least 8 characters and are checked against known breached passwords.",
+    "The verification link works once and expires after 24 hours.",
+    "Error messages never say whether an email already has an account, except on sign-up, where the user owns the address.",
+    "Sessions last 30 days and end on sign-out on every device."
+  ],
+  "start": "welcome",
+  "screens": {
+    "welcome": {
+      "id": "WEL-01",
+      "name": "Welcome",
+      "short": "Welcome",
+      "icon": "home",
+      "kind": "main",
+      "col": 0,
+      "row": 0,
+      "enter": {
+        "api": "GET /config",
+        "note": "Feature flags and copy",
+        "ev": "welcome_viewed"
+      },
+      "a11y": [
+        "The two main buttons have visible text and come in reading order: Create account, then Sign in."
+      ],
+      "exits": [
+        {
+          "act": "Tap “Create account”",
+          "out": [
+            {
+              "id": "wel-new",
+              "to": "signup"
+            }
+          ],
+          "el": "welcome_create_account_button"
+        },
+        {
+          "act": "Tap “Sign in”",
+          "out": [
+            {
+              "id": "wel-signin",
+              "to": "signin"
+            }
+          ],
+          "el": "welcome_sign_in_button"
+        },
+        {
+          "act": "Open the app with a saved session",
+          "api": "GET /me",
+          "out": [
+            {
+              "id": "wel-session",
+              "code": "200",
+              "to": "home",
+              "ev": "session_restored"
+            },
+            {
+              "id": "wel-expired",
+              "code": "401",
+              "note": "Session expired: stays on Welcome",
+              "focus": "welcome_sign_in_button",
+              "announce": "You’ve been signed out. Sign in again."
+            }
+          ]
+        }
+      ],
+      "aid": "welcome_screen",
+      "elements": [
+        {
+          "aid": "welcome_create_account_button",
+          "name": "Create account button",
+          "label": "Create account",
+          "role": "button"
+        },
+        {
+          "aid": "welcome_sign_in_button",
+          "name": "Sign in button",
+          "label": "Sign in",
+          "role": "button"
+        }
+      ]
+    },
+    "signup": {
+      "id": "SGN-01",
+      "name": "Sign up",
+      "short": "Sign up",
+      "icon": "form",
+      "kind": "main",
+      "col": 0,
+      "row": 1,
+      "enter": {
+        "ev": "signup_viewed"
+      },
+      "a11y": [
+        "Password rules are listed under the field before typing, not only after an error."
+      ],
+      "exits": [
+        {
+          "act": "Tap “Create account”",
+          "cond": "email and password valid",
+          "api": "POST /users",
+          "out": [
+            {
+              "id": "sgn-201",
+              "code": "201",
+              "to": "verify",
+              "ev": "account_created {method: email}",
+              "save": "the user (DB) with `email_verified` false",
+              "res": {
+                "user_id": "usr_901",
+                "email_verified": false
+              }
+            },
+            {
+              "id": "sgn-409",
+              "code": "409",
+              "note": "Email already used: offers Sign in",
+              "ev": "signup_failed {reason: email_taken}",
+              "res": {
+                "error": "email_taken"
+              },
+              "focus": "signup_error_text"
+            }
+          ],
+          "el": "signup_create_button",
+          "req": {
+            "body": {
+              "email": "new@example.com",
+              "password": "<password>"
+            }
+          }
+        },
+        {
+          "act": "Tap “Continue with Google”",
+          "api": "POST /auth/google",
+          "out": [
+            {
+              "id": "sgn-google",
+              "code": "200",
+              "to": "profile",
+              "ev": "account_created {method: google}",
+              "save": "the user (DB), already verified"
+            }
+          ],
+          "el": "signup_google_button"
+        },
+        {
+          "act": "Back",
+          "out": [
+            {
+              "id": "sgn-back",
+              "to": "welcome"
+            }
+          ]
+        }
+      ],
+      "aid": "signup_screen",
+      "elements": [
+        {
+          "aid": "signup_email_field",
+          "name": "Email field",
+          "label": "Email",
+          "role": "text field"
+        },
+        {
+          "aid": "signup_password_field",
+          "name": "Password field",
+          "label": "Password",
+          "role": "text field"
+        },
+        {
+          "aid": "signup_password_rules_text",
+          "name": "Password rules",
+          "label": "At least 8 characters, including a number",
+          "role": "text",
+          "note": "Linked to the password field with `aria-describedby`"
+        },
+        {
+          "aid": "signup_create_button",
+          "name": "Create account button",
+          "label": "Create account",
+          "role": "button"
+        },
+        {
+          "aid": "signup_google_button",
+          "name": "Continue with Google button",
+          "label": "Continue with Google",
+          "role": "button"
+        },
+        {
+          "aid": "signup_error_text",
+          "name": "Error message",
+          "label": "That email already has an account",
+          "role": "alert"
+        }
+      ]
+    },
+    "verify": {
+      "id": "VER-01",
+      "name": "Verify email",
+      "short": "Verify",
+      "icon": "mail",
+      "kind": "detour",
+      "col": 1,
+      "row": 1.5,
+      "enter": {
+        "api": "POST /users/me/verification",
+        "note": "Sends the email",
+        "ev": "verify_email_viewed"
+      },
+      "a11y": [
+        "Announce “Email sent” after a resend."
+      ],
+      "exits": [
+        {
+          "act": "Open the link from the email",
+          "api": "POST /users/verify",
+          "out": [
+            {
+              "id": "ver-ok",
+              "code": "200",
+              "to": "profile",
+              "ev": "email_verified",
+              "save": "`email_verified` true (DB)"
+            },
+            {
+              "id": "ver-410",
+              "code": "410",
+              "note": "Link expired: shows Resend",
+              "ev": "verify_failed {reason: expired}",
+              "announce": "This link has expired. We sent you a new one."
+            }
+          ]
+        },
+        {
+          "act": "Tap “Change email”",
+          "out": [
+            {
+              "id": "ver-change",
+              "to": "signup"
+            }
+          ],
+          "el": "verify_change_email_button"
+        }
+      ],
+      "aid": "verify_screen",
+      "elements": [
+        {
+          "aid": "verify_status_text",
+          "name": "Status",
+          "label": "Email sent to {email}",
+          "role": "text"
+        },
+        {
+          "aid": "verify_resend_button",
+          "name": "Resend button",
+          "label": "Resend email",
+          "role": "button"
+        },
+        {
+          "aid": "verify_change_email_button",
+          "name": "Change email button",
+          "label": "Change email",
+          "role": "button"
+        }
+      ]
+    },
+    "signin": {
+      "id": "SIN-01",
+      "name": "Sign in",
+      "short": "Sign in",
+      "icon": "lock",
+      "kind": "detour",
+      "col": 2,
+      "row": 1,
+      "enter": {
+        "ev": "sign_in_viewed"
+      },
+      "a11y": [
+        "Fields use autocomplete (`email`, `current-password`)."
+      ],
+      "exits": [
+        {
+          "act": "Tap “Sign in”",
+          "cond": "fields filled",
+          "api": "POST /auth/sessions",
+          "out": [
+            {
+              "id": "sin-ok",
+              "code": "200",
+              "to": "home",
+              "ev": "user_signed_in",
+              "save": "the session token (device)"
+            },
+            {
+              "id": "sin-401",
+              "code": "401",
+              "note": "Shows “Email or password is wrong”",
+              "ev": "sign_in_failed",
+              "focus": "signin_error_text"
+            }
+          ],
+          "el": "signin_submit_button"
+        },
+        {
+          "act": "Back",
+          "out": [
+            {
+              "id": "sin-back",
+              "to": "welcome"
+            }
+          ]
+        }
+      ],
+      "aid": "signin_screen",
+      "elements": [
+        {
+          "aid": "signin_email_field",
+          "name": "Email field",
+          "label": "Email",
+          "role": "text field"
+        },
+        {
+          "aid": "signin_password_field",
+          "name": "Password field",
+          "label": "Password",
+          "role": "text field"
+        },
+        {
+          "aid": "signin_submit_button",
+          "name": "Sign in button",
+          "label": "Sign in",
+          "role": "button"
+        },
+        {
+          "aid": "signin_error_text",
+          "name": "Error message",
+          "label": "Email or password is wrong",
+          "role": "alert"
+        }
+      ]
+    },
+    "profile": {
+      "id": "PRF-01",
+      "name": "Profile setup",
+      "short": "Profile",
+      "icon": "user",
+      "kind": "main",
+      "col": 0,
+      "row": 2,
+      "enter": {
+        "api": "GET /users/me",
+        "ev": "profile_setup_viewed"
+      },
+      "a11y": [
+        "The avatar upload has a text button, not only a tappable picture."
+      ],
+      "exits": [
+        {
+          "act": "Tap “Save”",
+          "cond": "name filled",
+          "api": "PUT /users/me",
+          "out": [
+            {
+              "id": "prf-save",
+              "code": "200",
+              "to": "notif",
+              "ev": "profile_completed",
+              "save": "name and avatar (DB)"
+            }
+          ],
+          "el": "profile_save_button"
+        },
+        {
+          "act": "Tap “Skip”",
+          "out": [
+            {
+              "id": "prf-skip",
+              "to": "notif",
+              "ev": "profile_skipped"
+            }
+          ],
+          "el": "profile_skip_button"
+        }
+      ],
+      "aid": "profile_screen",
+      "elements": [
+        {
+          "aid": "profile_name_field",
+          "name": "Name field",
+          "label": "Your name",
+          "role": "text field"
+        },
+        {
+          "aid": "profile_avatar_button",
+          "name": "Add photo button",
+          "label": "Add a photo",
+          "role": "button"
+        },
+        {
+          "aid": "profile_save_button",
+          "name": "Save button",
+          "label": "Save",
+          "role": "button"
+        },
+        {
+          "aid": "profile_skip_button",
+          "name": "Skip button",
+          "label": "Skip",
+          "role": "button"
+        }
+      ]
+    },
+    "notif": {
+      "id": "NTF-01",
+      "name": "Notifications",
+      "short": "Push opt-in",
+      "icon": "bell",
+      "kind": "detour",
+      "col": 1,
+      "row": 2.5,
+      "enter": {
+        "ev": "notification_prompt_viewed"
+      },
+      "a11y": [
+        "Explain the benefit before the system prompt appears."
+      ],
+      "exits": [
+        {
+          "act": "Tap “Allow”",
+          "api": "POST /devices",
+          "out": [
+            {
+              "id": "ntf-allow",
+              "code": "201",
+              "to": "home",
+              "ev": "push_enabled",
+              "save": "the device token (DB)"
+            }
+          ],
+          "el": "notif_allow_button"
+        },
+        {
+          "act": "Tap “Not now”",
+          "out": [
+            {
+              "id": "ntf-later",
+              "to": "home",
+              "ev": "push_declined"
+            }
+          ],
+          "el": "notif_later_button"
+        }
+      ],
+      "aid": "notif_screen",
+      "elements": [
+        {
+          "aid": "notif_allow_button",
+          "name": "Allow button",
+          "label": "Allow notifications",
+          "role": "button"
+        },
+        {
+          "aid": "notif_later_button",
+          "name": "Not now button",
+          "label": "Not now",
+          "role": "button"
+        }
+      ]
+    },
+    "home": {
+      "id": "HOM-01",
+      "name": "Home",
+      "short": "Home",
+      "icon": "star",
+      "kind": "goal",
+      "col": 0,
+      "row": 3,
+      "enter": {
+        "api": "GET /feed",
+        "ev": "home_viewed {first_session}"
+      },
+      "a11y": [
+        "First-session tips can be dismissed and don’t trap focus."
+      ],
+      "exits": [],
+      "aid": "home_screen",
+      "elements": [
+        {
+          "aid": "home_feed_list",
+          "name": "Feed",
+          "label": "Your feed",
+          "role": "list"
+        },
+        {
+          "aid": "home_tips_dialog",
+          "name": "Getting started tips",
+          "label": "Getting started tips",
+          "role": "dialog"
+        }
+      ]
+    }
+  },
+  "edges": [
+    [
+      "welcome",
+      "signup",
+      "m"
+    ],
+    [
+      "signup",
+      "profile",
+      "m"
+    ],
+    [
+      "welcome",
+      "home",
+      "m"
+    ],
+    [
+      "signup",
+      "verify",
+      "d"
+    ],
+    [
+      "verify",
+      "profile",
+      "d"
+    ],
+    [
+      "verify",
+      "signup",
+      "r"
+    ],
+    [
+      "welcome",
+      "signin",
+      "d"
+    ],
+    [
+      "signin",
+      "home",
+      "d",
+      "right"
+    ],
+    [
+      "profile",
+      "notif",
+      "d"
+    ],
+    [
+      "notif",
+      "home",
+      "d"
+    ]
+  ],
+  "presets": [
+    {
+      "label": "Email sign-up",
+      "full": "New user signs up with email",
+      "given": [
+        "no account exists for new@example.com",
+        "no saved session on the device"
+      ],
+      "steps": [
+        "wel-new",
+        "sgn-201",
+        "ver-ok",
+        "prf-save",
+        "ntf-allow"
+      ]
+    },
+    {
+      "label": "Google",
+      "full": "New user signs up with Google",
+      "given": [
+        "the Google account new.user@example.com has no account here",
+        "no saved session on the device"
+      ],
+      "steps": [
+        "wel-new",
+        "sgn-google",
+        "prf-skip",
+        "ntf-later"
+      ]
+    },
+    {
+      "label": "Returning user",
+      "full": "Returning user signs in",
+      "given": [
+        "an account exists for ana@example.com with a verified email",
+        "no saved session on the device"
+      ],
+      "steps": [
+        "wel-signin",
+        "sin-ok"
+      ]
+    },
+    {
+      "label": "Saved session",
+      "full": "Saved session goes straight home",
+      "given": [
+        "a valid saved session exists on the device"
+      ],
+      "steps": [
+        "wel-session"
+      ]
+    }
+  ],
+  "initial": {
+    "preset": 0,
+    "steps": 2
+  },
+  "rules": {
+    "nav": [
+      [
+        "Back",
+        "Previous screen; sign-up fields keep what was typed"
+      ],
+      [
+        "Network error or `5xx` on any call",
+        "Stay on the screen, keep what was typed, show “Something went wrong. Try again.”"
+      ]
+    ],
+    "a11y": [
+      "Every screen change moves focus to the H1."
+    ],
+    "analytics": "Every event sends `user_id` or `anonymous_id` and `platform`.",
+    "ids": "IDs follow `<screen>_<element>_<type>` in snake_case and go in `data-testid`."
+  },
+  "open": [
+    "Can people skip email verification for 24 hours?"
+  ],
+  "platforms": [
+    "web"
+  ]
+}

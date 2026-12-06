@@ -3,17 +3,23 @@
 The `header-title` mod shows a band above the prompt of Claude Code. The band shows these items:
 
 - The name of the session.
-- The folder, and the git branch or the worktree.
+- The folder, and the git branch (⎇) or the worktree (🌳).
 - The part of the context window that the session uses, the model, and the effort level.
-- The 5-hour limit and the 7-day limit.
+- The 5-hour limit, the 7-day limit, and the Fable limit. Refer to [The Fable Limit](#the-fable-limit).
 - The status of the turn and of the subagents.
 - The `Bash` commands that did not complete.
+
+The band can show these symbols after the name of the model:
+
+- 📖: The model is a Fable model.
+- 💪: The effort level is `max`.
+- 🤔: Ultracode is on.
 
 ## Before You Start
 
 The Mac must have these items:
 
-- Claude Code 2.1.314 or a higher version. The mod uses the API of this version.
+- Claude Code 2.1.325 or a higher version. The mod uses the API of this version.
 - `git` and `grep`. The mod uses `git` to find the branch. The mod uses `grep` to find the name of the session.
 
 ## Install the Mod
@@ -63,7 +69,18 @@ To install the mod in the desktop app, do these steps:
 ## Use the Mod
 
 - To give a name to the session, use `/rename`. If the session has no name, the band shows "Unnamed session".
-- If the terminal does not have sufficient rows for the band, the band shows the two limits on one row.
+- If the terminal does not have sufficient rows for the band, the band shows the 5-hour limit and the 7-day limit on one row.
+
+## The Fable Limit
+
+The Fable limit is the 7-day limit of the Fable models. The band shows the Fable limit only if you use Claude Code with a Claude account that has this limit.
+
+The mod gets the Fable limit from an endpoint of Anthropic that has no documentation:
+
+- The mod sends a request to the endpoint when the session starts and after each turn. The mod sends a maximum of one request in 5 minutes.
+- Claude Code puts the credential of your account in the request. The mod cannot read the credential.
+- If the mod cannot read the data from the endpoint, the band keeps the last value of the Fable limit.
+- Anthropic can change the endpoint. Then the Fable limit in the band can be incorrect, or the band can show no Fable limit.
 
 ## Get a New Version of the Mod
 

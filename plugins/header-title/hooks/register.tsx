@@ -17,6 +17,8 @@ const effort = atom({ plugin: 'header-title', key: 'effort' } as const, null as 
 // Whether ultracode is on, from the settings, an /effort answer or a later transcript row.
 const ultracode = atom({ plugin: 'header-title', key: 'ultracode' } as const, false)
 const ultracodeSeen = atom({ plugin: 'header-title', key: 'ultracodeSeen' } as const, null as UltracodeSeen | null)
+// The weekly window of the Fable models, from the usage endpoint; null when the account has none, or before a read.
+const fable = atom({ plugin: 'header-title', key: 'fable' } as const, null as Limit | null)
 const DEFAULT_TITLE = 'Unnamed session'
 const MAX_SHELLS = 3
 
@@ -48,7 +50,7 @@ const readGit = async ($: EngineInterface) => {
   const [branch = '', gitDir, commonDir, top = ''] = lines
   const label = branch === 'HEAD' ? 'detached' : branch
 
-  return gitDir === commonDir ? `⎇ ${label}` : `worktree ${top.split('/').pop()} (${label})`
+  return gitDir === commonDir ? `⎇ ${label}` : `🌳 worktree ${top.split('/').pop()} (${label})`
 }
 
 const toLimit = (window: SessionRateLimit | undefined) =>
@@ -150,6 +152,63 @@ const refresh = ($: EngineInterface) =>
     () => undefined,
   )
 
+// No API gives the Fable window to a mod: $.session.usage() has only the 5h and 7-day ones. /usage reads
+// it from this endpoint, which has no documentation, as the weekly_scoped row of the Fable model in `limits`.
+const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
+const OAUTH_BETA = 'oauth-2025-04-20'
+// The endpoint refuses a caller that asks too often.
+const FABLE_INTERVAL = 5 * 60_000
+
+type UsageRow = { kind?: unknown; scope?: { model?: { display_name?: unknown } }; percent?: unknown; resets_at?: unknown }
+
+const isFableRow = (row: UsageRow | null) =>
+  row?.kind === 'weekly_scoped' && /^fable$/i.test(String(row.scope?.model?.display_name))
+
+// The endpoint gives a reset time in seconds or as an ISO string.
+const toResetsAt = (value: unknown) =>
+  typeof value === 'number' ? new Date(value * 1000).toISOString() : typeof value === 'string' ? value : null
+
+// The Fable window of an answer: null when its list of limits has none, undefined when it has no list.
+const findFable = (body: unknown): Limit | null | undefined => {
+  const rows = (body as { limits?: unknown } | null)?.limits
+
+  if (!Array.isArray(rows)) {
+    return undefined
+  }
+
+  const row = (rows as (UsageRow | null)[]).find(isFableRow)
+
+  return row && typeof row.percent === 'number' ? { percent: row.percent, resetsAt: toResetsAt(row.resets_at) } : null
+}
+
+// When the band last asked the usage endpoint. Each register keeps its own.
+type FableGate = { askedAt: number | undefined }
+
+// Reads the Fable window with the session's claude.ai sign-in, at most once in FABLE_INTERVAL.
+const askFable = async ($: EngineInterface, gate: FableGate) => {
+  const [now, authorization] = await Promise.all([$.clock.now(), $.session.authorize()])
+
+  // The endpoint takes only a claude.ai sign-in: not an API key, a gateway or a 3P provider.
+  if (authorization?.kind !== 'bearer' || (gate.askedAt !== undefined && now - gate.askedAt < FABLE_INTERVAL)) {
+    return
+  }
+
+  gate.askedAt = now
+  const response = await $.http.fetch(USAGE_URL, {
+    auth: authorization.handle,
+    headers: { 'anthropic-beta': OAUTH_BETA },
+    timeoutMs: 3000,
+  })
+  const found = response.ok ? findFable(JSON.parse(response.text)) : undefined
+
+  if (found !== undefined) {
+    await update($, fable, () => found)
+  }
+}
+
+// A read that fails keeps what the band has, and never fails the hook that asked for it.
+const refreshFable = ($: EngineInterface, gate: FableGate) => askFable($, gate).catch(() => undefined)
+
 // Cuts a folder name past 15 characters in the middle: sdafnsadsadfsadfsadfsadfsf → sdafns...sadfsf
 const clip = (name: string) => (name.length > 15 ? `${name.slice(0, 6)}...${name.slice(-6)}` : name)
 
@@ -195,9 +254,10 @@ const ULTRACODE_SET = /(?:^|· )Ultracode (on|off)\b/
 export const register: Register = on => {
   let ticker: { cancel: () => void } | undefined
   let calls = 0
+  const fableGate: FableGate = { askedAt: undefined }
 
   on('session.start', async ($, e, next) => {
-    await refresh($)
+    await Promise.all([refresh($), refreshFable($, fableGate)])
     // Keeps the reset countdown moving between turns.
     ticker?.cancel()
     ticker = $.clock.every(60_000, () => void refreshInfo($).catch(() => {}))
@@ -225,7 +285,7 @@ export const register: Register = on => {
       await update($, shells, all => all.filter(one => one.agentId !== agentId))
     }
 
-    await refresh($)
+    await Promise.all([refresh($), refreshFable($, fableGate)])
 
     return done
   })
@@ -345,6 +405,7 @@ export const register: Register = on => {
     const stored = await read($, shells)
     const level = await read($, effort)
     const isUltracode = await read($, ultracode)
+    const fableLimit = await read($, fable)
     // This turn's calls first, so background shells never push them into `+N more`.
     const allShells = [...stored.filter(one => one.taskId === null), ...stored.filter(one => one.taskId !== null)]
 
@@ -365,19 +426,28 @@ export const register: Register = on => {
           {text}
         </Text>
       )
-    // The week has its own scale: bold red past 80%. Past 100% an account either stops or pays for
-    // extra usage, and the band cannot tell which.
-    const weekUsage = (percent: number) =>
+    // A weekly window has its own scale: bold red past 80%. Past 100% an account either stops or pays
+    // for extra usage, and the band cannot tell which.
+    const weeklyUsage = (label: string, percent: number) =>
       percent >= 100 ? (
         <Text bold color="red">
-          week: limit reached
+          {`${label}: limit reached`}
         </Text>
       ) : percent > 80 ? (
         <Text bold color="red">
-          {`week: ${percent}% used`}
+          {`${label}: ${percent}% used`}
         </Text>
       ) : (
-        <Text dimColor>{`week: ${percent}% used`}</Text>
+        <Text dimColor>{`${label}: ${percent}% used`}</Text>
+      )
+    const weeklyLine = (label: string, window: Limit, at: number) =>
+      isReset(window, at) ? (
+        <Text dimColor>{`${label}: reset`}</Text>
+      ) : (
+        <Box>
+          {weeklyUsage(label, window.percent)}
+          <Text dimColor>{describeReset(window.resetsAt, at)}</Text>
+        </Box>
       )
     const limitLine =
       current?.limit &&
@@ -389,25 +459,19 @@ export const register: Register = on => {
           <Text dimColor>{describeReset(current.limit.resetsAt, current.at)}</Text>
         </Box>
       ))
-    const weekLine =
-      current?.week &&
-      (isReset(current.week, current.at) ? (
-        <Text dimColor>week: reset</Text>
-      ) : (
-        <Box>
-          {weekUsage(current.week.percent)}
-          <Text dimColor>{describeReset(current.week.resetsAt, current.at)}</Text>
-        </Box>
-      ))
-    // A row each for the top margin, title, path, context, the two windows, the status and the shells.
+    const weekLine = current?.week && weeklyLine('week', current.week, current.at)
+    // The Fable window counts down on the clock of the other windows, which moves each minute.
+    const fableLine = current && fableLimit && weeklyLine('fable', fableLimit, current.at)
+    // A row each for the top margin, title, path, context, the three windows, the status and the shells.
     const rows =
       3 +
       (current ? 2 : 0) +
       (limitLine ? 1 : 0) +
       (weekLine ? 1 : 0) +
+      (fableLine ? 1 : 0) +
       Math.min(allShells.length, MAX_SHELLS) +
       (allShells.length > MAX_SHELLS ? 1 : 0)
-    // Short of rows, the band drops its top margin and puts the two windows on one row.
+    // Short of rows, the band drops its top margin and puts the 5h and 7-day windows on one row.
     const isTight = rows > e.props.maxRows
     const isMerged = isTight && Boolean(limitLine) && Boolean(weekLine)
 
@@ -448,6 +512,7 @@ export const register: Register = on => {
           limitLine
         )}
         {!isMerged && weekLine}
+        {fableLine}
         {e.props.isWorking ? (
           <Text color="yellow">
             {running > 0 ? `● working · ${describeAgents(running)} running` : '● working'}

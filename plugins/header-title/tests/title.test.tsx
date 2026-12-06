@@ -22,6 +22,9 @@ const TYPED = { origin: { kind: 'composer' }, presentation: { isFullscreen: fals
 
 type Git = { exitCode: number; stdout: string }
 type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
+type Authorization = { handle: string; kind: 'bearer' | 'api-key' } | null
+type Answer = { status: number; text: string }
+type Request = { url: string; auth: string | undefined; beta: string | undefined }
 
 // The engine the band runs on, its clock at `now` when given. A test changes what the engine answers
 // through `state`; greps and renames list each transcript search and each /rename.
@@ -40,6 +43,11 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     commandText: '',
     sessionId: 'sess-1',
     settingsUltracode: false,
+    // The session's Anthropic credential as $.session.authorize answers it: none until a test signs in.
+    auth: null as Authorization,
+    // What GET /api/oauth/usage answers, and each request the band sent to it.
+    usage: { status: 200, text: '{}' } as Answer,
+    requests: [] as Request[],
   }
   mock.store(on)
 
@@ -81,6 +89,13 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     state.renames.push(e.args)
 
     return { text: state.commandText }
+  })
+  on('session.authorize', () => ({ value: state.auth }))
+  on('http.fetch', (_, e) => {
+    state.requests.push({ url: e.url, auth: e.init?.auth, beta: e.init?.headers?.['anthropic-beta'] })
+    const { status, text } = state.usage
+
+    return { value: { status, ok: status >= 200 && status < 300, headers: { 'content-type': 'application/json' }, text } }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -131,7 +146,18 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     return found.map(one => `${one.props.color ?? 'dim'}: ${one.text}`)
   }
 
-  return { state, clock, start, step, title, modelLine, shellLines }
+  // The band's rows as text, drawn in `maxRows` rows.
+  const rows = async (maxRows: number = BAND.props.maxRows) => {
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows } })
+    const drawn = await ui.drawn()
+    await ui.unmount()
+
+    return rowsOf(drawn)
+  }
+
+  const fableRow = async () => (await rows()).find(row => row.startsWith('fable:'))
+
+  return { state, clock, start, step, title, modelLine, shellLines, rows, fableRow }
 }
 
 type Drawn = { props?: Record<string, unknown>; children?: unknown[] }
@@ -152,6 +178,32 @@ const rowsOf = (tree: unknown) => {
 
   return [...Array.from({ length: Number(props.marginTop ?? 0) }, () => ''), ...drawn.map(textOf)]
 }
+
+// The 5h and 7-day windows as the status line has them, for a clock at 2026-10-22T10:00:00Z.
+const WINDOWS = [
+  { kind: 'five_hour', percentUsed: 20, resetsAt: '2026-10-22T12:14:00Z' },
+  { kind: 'seven_day', percentUsed: 42, resetsAt: '2026-10-25T13:30:00Z' },
+]
+
+// A claude.ai sign-in, as $.session.authorize answers it.
+const SIGNED_IN = { handle: 'handle-1', kind: 'bearer' } as const
+
+// 2026-10-25T13:30:00Z in seconds: the usage endpoint can give a reset time as a number.
+const FABLE_RESETS_AT = 1792935000
+
+// A 200 answer of GET /api/oauth/usage: the plan's windows, and the weekly windows of single models in
+// `limits`, with a Fable one when given.
+const usageAnswer = (fable?: { percent: number; resets_at: number | string }): Answer => ({
+  status: 200,
+  text: JSON.stringify({
+    five_hour: { utilization: 20, resets_at: '2026-10-22T12:14:00Z' },
+    seven_day: { utilization: 42, resets_at: '2026-10-25T13:30:00Z' },
+    limits: [
+      { kind: 'weekly_scoped', scope: { model: { display_name: 'Sonnet' } }, percent: 12, percent_precise: 12.4, resets_at: 1793088000 },
+      ...(fable ? [{ kind: 'weekly_scoped', scope: { model: { display_name: 'Fable' } }, percent_precise: fable.percent, ...fable }] : []),
+    ],
+  }),
+})
 
 test('the band shows the last /rename name in the transcript, and Unnamed session without one', async ($, on) => {
   const { state, start, title } = setup($, on)
@@ -446,7 +498,7 @@ test('the path line adds the branch, or the worktree, and nothing outside git', 
   expect(await pathLine()).toBe('../Projects/my-app  |  ⎇ main')
 
   state.git = () => ({ exitCode: 0, stdout: 'feat/x\n/repo/.git/worktrees/wt-feat\n/repo/.git\n/Users/me/wt-feat\n' })
-  expect(await pathLine()).toBe('../Projects/my-app  |  worktree wt-feat (feat/x)')
+  expect(await pathLine()).toBe('../Projects/my-app  |  🌳 worktree wt-feat (feat/x)')
 
   state.git = () => ({ exitCode: 128, stdout: '' })
   expect(await pathLine()).toBe('../Projects/my-app')
@@ -601,20 +653,9 @@ test('a window past its reset reads as reset, not as the last response left it',
 })
 
 test('a band short of rows drops its top margin and puts both windows on one row', async ($, on) => {
-  const { state, start } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
-  state.rateLimits = [
-    { kind: 'five_hour', percentUsed: 20, resetsAt: '2026-10-22T12:14:00Z' },
-    { kind: 'seven_day', percentUsed: 42, resetsAt: '2026-10-25T13:30:00Z' },
-  ]
+  const { state, start, rows } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.rateLimits = WINDOWS
   await start()
-
-  const rows = async (maxRows: number) => {
-    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows } })
-    const drawn = await ui.drawn()
-    await ui.unmount()
-
-    return rowsOf(drawn)
-  }
 
   // The whole band takes 7 rows.
   expect(await rows(7)).toEqual([
@@ -631,6 +672,146 @@ test('a band short of rows drops its top margin and puts both windows on one row
     '/projects/a',
     'ctx: 10% used  |  Opus 5.5',
     '5h: 20% used  |  resets in 2h 14m  ·  week: 42% used  |  resets in 3d 3h',
+    '○ waiting for input',
+  ])
+})
+
+test('the band shows the Fable limit under the week, from the usage endpoint, whatever the model', async ($, on) => {
+  const { state, start, rows } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.rateLimits = WINDOWS
+  state.auth = SIGNED_IN
+  state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
+  await start()
+
+  expect(await rows()).toEqual([
+    '',
+    'Unnamed session  run /rename <name> to set one',
+    '/projects/a',
+    'ctx: 10% used  |  Opus 5.5',
+    '5h: 20% used  |  resets in 2h 14m',
+    'week: 42% used  |  resets in 3d 3h',
+    'fable: 63% used  |  resets in 3d 3h',
+    '○ waiting for input',
+  ])
+  expect(state.requests).toEqual([
+    { url: 'https://api.anthropic.com/api/oauth/usage', auth: 'handle-1', beta: 'oauth-2025-04-20' },
+  ])
+})
+
+test('without a claude.ai sign-in the band sends no usage request and shows no Fable row', async ($, on) => {
+  const { state, start, fableRow } = setup($, on)
+  state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
+
+  // No first-party credential, then an API key, which the usage endpoint does not take.
+  for (const auth of [null, { handle: 'key-1', kind: 'api-key' }] as const) {
+    state.auth = auth
+    await start()
+    expect(await fableRow()).toBeUndefined()
+  }
+
+  expect(state.requests).toEqual([])
+})
+
+test('a failed usage request keeps the Fable row, and an answer without a Fable limit removes it', async ($, on) => {
+  const { state, clock, start, fableRow } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.auth = SIGNED_IN
+  state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
+  await start()
+  expect(await fableRow()).toBe('fable: 63% used  |  resets in 3d 3h')
+
+  // Refused, a server error, a body that is not JSON, and an answer with no list of limits: none says
+  // what Fable used.
+  for (const usage of [
+    { status: 429, text: '{"error":{"type":"rate_limit_error"}}' },
+    { status: 500, text: '' },
+    { status: 200, text: '<html>' },
+    { status: 200, text: '{"five_hour":null,"seven_day":null}' },
+  ]) {
+    state.usage = usage
+    await clock.advance(300_000)
+    await start()
+    expect(await fableRow()).toBe('fable: 63% used  |  resets in 3d 3h')
+  }
+
+  // A list of limits without a Fable one: the account has no Fable limit now.
+  state.usage = usageAnswer()
+  await clock.advance(300_000)
+  await start()
+  expect(await fableRow()).toBeUndefined()
+  expect(state.requests).toHaveLength(6)
+})
+
+test('the Fable row reads like the week: bold red past 80%, and limit reached at 100%', async ($, on) => {
+  const { state, clock, start } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.auth = SIGNED_IN
+
+  const fable = async (percent: number) => {
+    state.usage = usageAnswer({ percent, resets_at: FABLE_RESETS_AT })
+    await clock.advance(300_000)
+    await start()
+    const ui = await $.ui.mount(BAND)
+    const found = await ui.find({ type: 'Text', text: /^fable:/ })
+    await ui.unmount()
+
+    return { text: found?.text, isBold: found?.props.bold === true, color: found?.props.color }
+  }
+
+  for (const [value, text, isBold, color] of [
+    [42, 'fable: 42% used', false, undefined],
+    [80, 'fable: 80% used', false, undefined],
+    [81, 'fable: 81% used', true, 'red'],
+    [100, 'fable: limit reached', true, 'red'],
+  ] as const) {
+    expect(await fable(value)).toEqual({ text, isBold, color })
+  }
+})
+
+test('the Fable row reads as reset once its reset time passes, with no new request', async ($, on) => {
+  const { state, clock, start, fableRow } = setup($, on, Date.parse('2026-10-22T12:10:00Z'))
+  state.auth = SIGNED_IN
+  // The reset time as an ISO string, the other form the endpoint can give.
+  state.usage = usageAnswer({ percent: 96, resets_at: '2026-10-22T12:14:00Z' })
+  await start()
+  expect(await fableRow()).toBe('fable: 96% used  |  resets in 0h 4m')
+
+  // The refresh of each minute moves the clock of the band.
+  await clock.advance(240_000)
+  expect(await fableRow()).toBe('fable: reset')
+  expect(state.requests).toHaveLength(1)
+})
+
+test('the band asks the usage endpoint at most once in 5 minutes', async ($, on) => {
+  const { state, clock, start } = setup($, on)
+  state.auth = SIGNED_IN
+  state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
+  const complete = () => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+
+  await start()
+  await complete()
+  await clock.advance(299_000)
+  await complete()
+  expect(state.requests).toHaveLength(1)
+
+  await clock.advance(1_000)
+  await complete()
+  expect(state.requests).toHaveLength(2)
+})
+
+test('a band short of rows keeps the Fable row on a row of its own', async ($, on) => {
+  const { state, start, rows } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.rateLimits = WINDOWS
+  state.auth = SIGNED_IN
+  state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
+  await start()
+
+  // The whole band takes 8 rows.
+  expect(await rows(8)).toContain('week: 42% used  |  resets in 3d 3h')
+  expect(await rows(7)).toEqual([
+    'Unnamed session  run /rename <name> to set one',
+    '/projects/a',
+    'ctx: 10% used  |  Opus 5.5',
+    '5h: 20% used  |  resets in 2h 14m  ·  week: 42% used  |  resets in 3d 3h',
+    'fable: 63% used  |  resets in 3d 3h',
     '○ waiting for input',
   ])
 })

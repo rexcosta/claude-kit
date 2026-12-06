@@ -1,0 +1,12 @@
+{
+  "name": "lens",
+  "version": "0.1.0",
+  "description": "One command, /lens, for 10 thinking prompts: list them, show one to copy, or run one on your topic",
+  "author": {
+    "name": "rexcosta",
+    "url": "https://github.com/rexcosta"
+  },
+  "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/lens",
+  "repository": "https://github.com/rexcosta/claude-kit",
+  "license": "MIT"
+}

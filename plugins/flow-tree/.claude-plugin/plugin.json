@@ -1,0 +1,12 @@
+{
+  "name": "flow-tree",
+  "version": "0.1.0",
+  "description": "Make an HTML page that shows a user flow as a tree of screens. The page gives the API requests, events, accessibility IDs, and test cases of the user flow.",
+  "author": {
+    "name": "rexcosta",
+    "url": "https://github.com/rexcosta"
+  },
+  "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/flow-tree",
+  "repository": "https://github.com/rexcosta/claude-kit",
+  "license": "MIT"
+}

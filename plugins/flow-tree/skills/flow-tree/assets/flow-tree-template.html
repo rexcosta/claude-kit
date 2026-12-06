@@ -1,0 +1,2335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="flow-tree 1">
+<!-- EDIT: page name, two to four words -->
+<title>Purchase Flow Tree</title>
+<style>
+/* VOICE everyday work tool in a game skin: plain words, playful only in the tree
+   IDEA an RPG talent tree where each screen is a skill and walking a path unlocks it
+   PICTURE the tree itself, drawn live at real size; the walked path lights up lime
+   COLOUR deep green ground, white ink, lime-white for unlocked, coral for trouble
+   TYPE system sans (700 for titles), system mono for API paths, events and IDs
+   LAYOUT laptop: title band, tree left and panel right; phone: title, tree, path controls, panel */
+:root{color-scheme:dark;--bg:#00463c;--deep:#003b33;--well:#00302a;--node:#0d5c50;--line:#3f8a7a;--mute:#a9d3c7;--ink:#fff;--lime:#e6f5c8;--dark:#00352d;--coral:#ff6f59;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;letter-spacing:-.02em;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-block:clamp(20px,3vw,40px) 16px}
+.top h1{font-size:clamp(32px,5vw,48px);text-wrap:balance}
+.top p{margin:10px 0 0;max-width:60ch;color:var(--mute)}
+.ver{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;margin:8px 0 0;color:var(--mute);font-size:15px}
+.ver[hidden]{display:none}
+.plat{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.plat span{color:var(--mute);font-size:15px}
+</style>
+<header class="top wrap">
+<!-- EDIT: flow name and a one-line intro -->
+<h1>Purchase flow tree</h1>
+<p>Walk a path to light up each screen and see its API calls, events and writes. Tap a screen for its full spec card.</p>
+<p class="ver" id="ver" hidden></p>
+<div class="plat" id="plat" role="group" aria-label="Platform"></div>
+</header>
+
+<style>
+.layout{display:grid;gap:20px;padding-bottom:48px}
+@media(min-width:700px){.layout{grid-template-columns:minmax(280px,5fr) minmax(0,7fr);align-items:start}.treebox{position:sticky;top:16px}}
+.treebox{background:var(--well);border-radius:20px;padding:10px 8px 16px}
+#fig{width:100%}
+#tree{display:block}
+#tree .e{fill:none;stroke:var(--line);stroke-width:1.5}
+#tree .e.d,#tree .e.r{stroke-dasharray:5 5}
+#tree .e.r{stroke:var(--coral);opacity:.75}
+#tree .on{fill:none;stroke:var(--lime);stroke-width:3;stroke-linecap:round}
+#tree .on.r{stroke:var(--coral)}
+#tree .fresh{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .6s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+#tree .ah{fill:var(--line)}
+#tree .ah.c{fill:var(--coral)}
+#tree .ah.w{fill:var(--lime)}
+#tree .n{cursor:pointer;outline:none}
+#tree .ring{fill:var(--node);stroke:var(--line);stroke-width:2}
+#tree .detour .ring{stroke-dasharray:4 3}
+#tree .goal .ring{stroke-width:3.5}
+#tree .n.on .ring,#tree .n:hover .ring{stroke:var(--lime);stroke-dasharray:none}
+#tree .n.cur .ring{fill:var(--lime)}
+#tree .ic{fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tree .n.on .ic{stroke:var(--ink)}
+#tree .n.cur .ic{stroke:var(--dark)}
+#tree .halo{fill:none;stroke:none;stroke-width:2}
+#tree .n.sel .halo{stroke:var(--lime);opacity:.6}
+#tree .n:focus-visible .halo{stroke:var(--ink);stroke-width:3;opacity:1}
+#tree text{font:600 14px system-ui,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--well);stroke-width:4px;stroke-linejoin:round}
+#tree .n.on text{fill:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:6px 4px 0;text-align:center}
+.stats b{display:block;font:700 28px/1.1 system-ui,sans-serif;color:var(--lime);font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin:12px 4px 0;font-size:13px;color:var(--mute)}
+.key i{display:inline-block;width:22px;border-top:2px solid var(--line);vertical-align:middle;margin-right:6px}
+.key .d{border-top-style:dashed}
+.key .c{border-top:2px dashed var(--coral)}
+.key .w{border-top:3px solid var(--lime)}
+.sample{margin:10px 4px 0;text-align:center;font-size:13px;color:var(--mute)}
+</style>
+<main class="layout wrap">
+<section class="treebox" aria-label="Flow tree">
+<div id="fig"><svg id="tree" role="group" aria-label="Flow tree. Tap a screen to open its card."></svg></div>
+<div class="stats"><div><b id="s0">0</b><span>steps</span></div><div><b id="s1">0</b><span>API calls</span></div><div><b id="s2">0</b><span>events</span></div><div><b id="s3">0</b><span>writes</span></div></div>
+<div class="key" aria-hidden="true"><span><i></i>Main path</span><span><i class="d"></i>Detour</span><span><i class="c"></i>Back to fix</span><span><i class="w"></i>Walked</span></div>
+<!-- EDIT: where the spec comes from, or that it is sample content; delete the line if neither applies -->
+<p class="sample">Sample spec, same as the Product Purchase Flow doc</p>
+</section>
+
+<style>
+.panel{background:var(--deep);border-radius:20px;padding:14px clamp(14px,2.5vw,28px) 24px;scroll-margin-top:12px}
+.paths{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+.paths span{color:var(--mute);font-size:15px;margin-right:2px}
+.chip{min-height:44px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--well);font-size:15px}
+@media(max-width:600px){.paths span{flex-basis:100%}}
+.chip:hover{border-color:var(--lime)}
+.chip[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:var(--dark);font-weight:600}
+.tabs{display:flex;gap:4px;padding:4px;margin-bottom:22px;border-radius:999px;background:var(--well)}
+.tabs button{flex:1 1 0;min-height:44px;padding:6px 4px;border:0;border-radius:999px;background:none;color:var(--mute);font-size:15px;font-weight:600}
+.tabs button[aria-selected=true]{background:var(--lime);color:var(--dark)}
+.panel h2{font-size:clamp(24px,3.4vw,32px);outline:none}
+.panel h3{font-size:18px;margin:26px 0 10px}
+.sub{margin:8px 0 0;color:var(--mute);font-size:15px}
+.panel em{font-style:normal;color:var(--lime)}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;padding:0;list-style:none}
+.crumbs li{padding:6px 8px;border-radius:8px;background:var(--well);color:var(--mute);font:600 13px/1 var(--mono)}
+.crumbs li:last-child{background:var(--lime);color:var(--dark)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:none;font-size:15px}
+.btn:hover{border-color:var(--lime)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.main{background:var(--lime);border-color:var(--lime);color:var(--dark);font-weight:600}
+.btn[aria-pressed=true]{border-color:var(--lime);color:var(--lime)}
+.choices{display:grid;gap:8px}
+.ch{display:grid;gap:6px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--well);text-align:left}
+.ch:hover{border-color:var(--lime)}
+.ch .r{color:var(--mute);font-size:15px}
+.ch .g,.by{color:var(--mute);font-size:14px}
+.code{display:inline-block;margin-right:8px;padding:3px 7px;border-radius:6px;background:var(--lime);color:var(--dark);font:700 13px/1.2 var(--mono);white-space:nowrap}
+.code.bad{background:var(--coral);color:#2b0a05}
+code.aid{color:var(--lime);font-size:13px}
+.kv{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:4px 10px;margin:8px 0 0;font-size:15px}
+.kv dt{color:var(--mute)}
+.kv dd{margin:0}
+.log{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.log li{padding:10px 12px;border-left:3px solid var(--line);border-radius:0 12px 12px 0;background:var(--well)}
+.log li.en{border-left-color:var(--lime)}
+details{margin-top:8px}
+summary{min-height:44px;display:flex;align-items:center;color:var(--mute);cursor:pointer}
+pre{margin:4px 0 0;padding:12px;border-radius:12px;background:var(--well);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.ul{margin:0;padding-left:20px}
+.ul li+li{margin-top:6px}
+.badge{display:inline-block;margin-left:10px;padding:3px 10px;border:1px dashed var(--mute);border-radius:999px;color:var(--mute);font:600 13px/1.3 system-ui,sans-serif;letter-spacing:0;vertical-align:middle}
+.exit{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.exit p{margin:0}
+.exit .api{margin-top:4px;color:var(--mute)}
+.outs{display:grid;gap:10px;margin:10px 0 0;padding:0;list-style:none}
+.outs li{padding:10px 12px;border-radius:12px;background:var(--well)}
+.outs li div{margin-top:4px;color:var(--mute);font-size:15px}
+.go{padding:6px 0;border:0;background:none;color:var(--lime);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.note{margin:14px 0 0;padding:10px 12px;border-radius:12px;border:1px solid var(--line);font-size:15px}
+.note.warn{border-color:var(--coral)}
+.els{display:grid;gap:8px;margin:10px 0 12px;padding:0;list-style:none}
+.els li{padding:10px 12px;border-radius:12px;background:var(--well)}
+.er{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.role{flex:none;color:var(--mute);font-size:13px}
+.els li>code{display:block;margin-top:2px;color:var(--lime)}
+.http{margin-top:10px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--well)}
+.http[open]{padding-bottom:12px}
+.http summary{color:var(--lime);font-weight:600;font-size:15px}
+.http summary::before{content:"▸";margin-right:8px}
+.http[open] summary::before{content:"▾"}
+.hh{margin:12px 0 4px;font-size:14px;font-weight:600}
+.hl{margin:8px 0 2px;color:var(--mute);font-size:13px}
+.http pre{max-height:320px;overflow:auto;background:var(--deep)}
+.gal{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:16px 0 0;padding-bottom:6px}
+.gal figure{flex:none;margin:0;scroll-snap-align:start}
+.gal figcaption{margin-top:6px;color:var(--mute);font-size:13px}
+.zoom{display:block;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--well);overflow:hidden;cursor:zoom-in}
+.zoom:hover{border-color:var(--lime)}
+.zoom img{display:block;width:auto;height:300px;max-width:min(78vw,520px);object-fit:contain}
+@media(max-width:600px){.zoom img{height:240px}}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.links a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink);font-size:15px;text-decoration:none}
+.links a:hover{border-color:var(--lime)}
+.links a::after{content:"↗";color:var(--lime)}
+.step{display:grid;gap:4px;align-items:start}
+.step>.zoom{justify-self:center;margin-top:20px}
+.step>.zoom img{height:220px}
+@media(min-width:1000px){.step.pic{grid-template-columns:auto minmax(0,1fr);gap:20px}.step>.zoom img{height:300px}}
+.lb{position:fixed;inset:0;z-index:20;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;padding:12px 12px 16px;background:rgba(0,30,25,.96)}
+.lb[hidden]{display:none}
+.lb-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.lb-top .btns{margin:0}
+.lb-img{justify-self:center;align-self:center;max-width:100%;max-height:100%;object-fit:contain;border-radius:12px}
+.lb p{margin:0;text-align:center;color:var(--mute);font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+@media(max-width:600px){table{font-size:14px}}
+.tw{overflow-x:auto;margin-top:8px}
+.tw td{overflow-wrap:anywhere}
+.ul .ul{margin-top:4px}
+.num{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-right:8px;padding:0 5px;border-radius:11px;background:var(--node);color:var(--ink);font:600 12px/1 var(--mono);vertical-align:1px}
+.crumbs li.via{background:none;border:1px dashed var(--line)}
+#tree .way circle{fill:var(--dark);stroke:var(--lime);stroke-width:1.5}
+#tree .way path{fill:none;stroke:var(--lime);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ways{display:grid;gap:8px;margin:10px 0 12px;padding:0;list-style:none}
+.ways li{padding:10px 12px;border-radius:12px;background:var(--well)}
+.ways .btns{margin-top:6px}
+.ways .er{flex-wrap:wrap;justify-content:flex-start;column-gap:12px}
+.scope{display:grid;gap:4px 24px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.scope h4{margin:10px 0 0;font-size:15px}
+.exp summary{color:var(--lime);font-weight:600;font-size:15px}
+.exp summary::before{content:"▸";margin-right:8px}
+.exp[open] summary::before{content:"▾"}
+.exp>pre{max-height:480px;overflow:auto}
+@media(max-width:600px){table.stack thead{display:none}table.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}table.stack td{border:0;padding:2px 0}table.stack td::before{content:attr(data-l) ": ";color:var(--mute)}table.stack td:empty{display:none}}
+</style>
+<section class="panel" id="panel" aria-label="Details">
+<div class="paths" role="group" aria-label="Example paths"><span>Try a path:</span></div>
+<div class="tabs" role="tablist" aria-label="Panel">
+<button role="tab" id="t-journey" data-t="journey" aria-controls="p-journey">Journey</button>
+<button role="tab" id="t-screen" data-t="screen" aria-controls="p-screen">Screen card</button>
+<button role="tab" id="t-rules" data-t="rules" aria-controls="p-rules">All screens</button>
+</div>
+<div id="p-journey" role="tabpanel" aria-labelledby="t-journey"></div>
+<div id="p-screen" role="tabpanel" aria-labelledby="t-screen" hidden></div>
+<div id="p-rules" role="tabpanel" aria-labelledby="t-rules" hidden></div>
+</section>
+</main>
+<p id="say" class="sr" aria-live="polite"></p>
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-labelledby="lb-t" hidden>
+<div class="lb-top"><b id="lb-t"></b><div class="btns"><button class="btn" id="lb-prev">Previous</button><button class="btn" id="lb-next">Next</button><button class="btn main" id="lb-x">Close</button></div></div>
+<img class="lb-img" id="lb-img" alt="">
+<p id="lb-c"></p>
+</div>
+
+<!-- FLOW DATA: the whole spec lives in this JSON block. Field reference: references/data-format.md in the flow-tree skill. -->
+<script type="application/json" id="flow">
+{
+  "version": "1.2",
+  "status": "Draft",
+  "updated": "2026-12-05",
+  "changes": [
+    {
+      "version": "1.2",
+      "date": "2026-12-05",
+      "items": [
+        "Ways in: a product link, a cart reminder push and resuming checkout, with an example path that resumes.",
+        "Scope, and security and privacy rules.",
+        "Where focus goes and what is announced, per screen and per outcome."
+      ]
+    },
+    {
+      "version": "1.1",
+      "date": "2026-12-05",
+      "items": [
+        "Example paths list their preconditions and test data."
+      ]
+    },
+    {
+      "version": "1.0",
+      "date": "2026-12-04",
+      "items": [
+        "First version."
+      ]
+    }
+  ],
+  "given": [
+    "the payment provider is in test mode"
+  ],
+  "entries": [
+    {
+      "id": "product-link",
+      "kind": "deep link",
+      "label": "Product link",
+      "act": "Open a shared product link",
+      "url": "https://shop.example.com/p/{id}",
+      "to": "pdp",
+      "note": "Opens the app if it is installed (universal link on iOS, app link on Android), otherwise the web page. A removed product shows “This product is no longer available” with a link to search.",
+      "ev": "deep_link_opened {path}"
+    },
+    {
+      "id": "cart-push",
+      "kind": "push notification",
+      "label": "Cart reminder",
+      "act": "Tap the cart reminder notification",
+      "url": "shop://cart",
+      "to": "cart",
+      "cond": "push allowed, cart untouched for 24 hours",
+      "on": [
+        "ios",
+        "android"
+      ],
+      "note": "Opens the cart, refreshed by `GET /cart`. On web the same reminder is an email link to the cart.",
+      "ev": "push_opened {campaign: cart_reminder}"
+    },
+    {
+      "id": "resume",
+      "kind": "saved session",
+      "label": "Resume checkout",
+      "act": "Reopen the app after leaving checkout",
+      "to": "pay",
+      "cond": "an open checkout less than 30 minutes old",
+      "note": "Restores the cart and the shipping address and reopens Payment. Card details are never restored.",
+      "ev": "checkout_resumed {step: payment}"
+    }
+  ],
+  "scope": {
+    "in": [
+      "Buying in-stock items from the product page or the cart",
+      "Guest checkout, or signing in during checkout",
+      "Card payment, including the bank check (3-D Secure)",
+      "Order confirmation and the receipt email"
+    ],
+    "out": [
+      "Saved cards, Apple Pay and Google Pay",
+      "Discount codes and gift cards",
+      "Changing an order after payment, returns and refunds",
+      "Creating an account during checkout"
+    ]
+  },
+  "security": [
+    "Card details go straight into the payment provider’s fields. Our app and servers only ever see a token.",
+    "Logs and analytics never contain email, address, phone or card data. Events carry ids and amounts only.",
+    "Every call sends the user’s access token, or the guest checkout token. A `401` goes to sign-in and back (see Navigation and errors).",
+    "`POST /checkouts/{id}/payment` needs an `Idempotency-Key`, so a retry after a timeout never charges twice.",
+    "Sign-in allows 5 failed tries per 15 minutes per account, then answers `429`.",
+    {
+      "text": "The session token is kept in the Keychain. Nothing about the order goes in UserDefaults.",
+      "on": [
+        "ios"
+      ]
+    },
+    {
+      "text": "The session token is kept in Keystore-backed encrypted storage.",
+      "on": [
+        "android"
+      ]
+    },
+    {
+      "text": "The session is a Secure, HttpOnly, SameSite=Lax cookie. Nothing personal goes in localStorage.",
+      "on": [
+        "web"
+      ]
+    }
+  ],
+  "start": "pdp",
+  "screens": {
+    "pdp": {
+      "id": "PDP-01",
+      "name": "Product page",
+      "short": "Product page",
+      "icon": "tag",
+      "kind": "main",
+      "col": 0,
+      "row": 0,
+      "enter": {
+        "api": "GET /products/{id}",
+        "note": "Price, sizes, stock",
+        "ev": "product_viewed {product_id, price}",
+        "req": {
+          "path": {
+            "id": "trail-shoe"
+          }
+        },
+        "res": {
+          "id": "trail-shoe",
+          "name": "Trail shoe",
+          "price": {
+            "amount": 8490,
+            "currency": "EUR"
+          },
+          "sizes": [
+            {
+              "size": "42",
+              "stock": 3
+            },
+            {
+              "size": "44",
+              "stock": 0
+            }
+          ]
+        },
+        "focus": "pdp_title_text"
+      },
+      "a11y": [
+        "Sizes are a labelled radio group. Sold-out sizes say “sold out” in the label, not only greyed out.",
+        "Product photos have alt text that describes the product, not “image 1”.",
+        "After adding, announce “Added to cart, 2 items” and keep focus on the button.",
+        {
+          "text": "Sizes: native radio inputs in a fieldset with the legend “Size”.",
+          "on": [
+            "web"
+          ]
+        },
+        {
+          "text": "Sizes: `.button` trait, plus `.selected` on the chosen size and `.notEnabled` on sold-out sizes.",
+          "on": [
+            "ios"
+          ]
+        },
+        {
+          "text": "Sizes: `Modifier.selectable` with `Role.RadioButton` inside `selectableGroup()`, so TalkBack reads each size as a radio button with its state.",
+          "on": [
+            "android"
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "act": "Tap “Add to cart”",
+          "cond": "size chosen",
+          "api": "POST /cart/items",
+          "out": [
+            {
+              "id": "pdp-add",
+              "code": "201",
+              "note": "Shows “Added” with a “View cart” link",
+              "ev": "product_added {product_id, size, qty, price}",
+              "save": "the cart line (DB) and the guest cart ID (device)",
+              "res": {
+                "cart_id": "crt_51b2",
+                "item_count": 1,
+                "line": {
+                  "line_id": "ln_1",
+                  "product_id": "trail-shoe",
+                  "size": "42",
+                  "qty": 1,
+                  "price": {
+                    "amount": 8490,
+                    "currency": "EUR"
+                  }
+                }
+              },
+              "announce": "Added to cart, {count} items"
+            },
+            {
+              "id": "pdp-409",
+              "code": "409",
+              "note": "Sold out: the size is marked sold out",
+              "ev": "product_add_failed {reason}",
+              "res": {
+                "error": "out_of_stock",
+                "size": "44"
+              },
+              "announce": "Size {size} is sold out",
+              "focus": "pdp_size_option_{size}"
+            }
+          ],
+          "el": "pdp_add_to_cart_button",
+          "req": {
+            "body": {
+              "product_id": "trail-shoe",
+              "size": "42",
+              "qty": 1
+            }
+          }
+        },
+        {
+          "act": "Tap “Add to cart”",
+          "cond": "no size chosen",
+          "out": [
+            {
+              "id": "pdp-nosize",
+              "note": "Shows “Choose a size” on the selector. No API call.",
+              "announce": "Choose a size",
+              "focus": "pdp_size_option_{size}"
+            }
+          ],
+          "el": "pdp_add_to_cart_button"
+        },
+        {
+          "act": "Tap the cart icon or “View cart”",
+          "out": [
+            {
+              "id": "pdp-cart",
+              "to": "cart"
+            }
+          ],
+          "el": "pdp_cart_button"
+        }
+      ],
+      "aid": "pdp_screen",
+      "elements": [
+        {
+          "aid": "pdp_photo_image",
+          "name": "Product photo",
+          "label": "{product}, side view",
+          "role": "image"
+        },
+        {
+          "aid": "pdp_title_text",
+          "name": "Product name",
+          "label": "{product}",
+          "role": "heading"
+        },
+        {
+          "aid": "pdp_price_text",
+          "name": "Price",
+          "label": "{price}",
+          "role": "text"
+        },
+        {
+          "aid": "pdp_size_option_{size}",
+          "name": "Size option, one per size",
+          "label": "Size {size}",
+          "role": "radio",
+          "note": "Sold out: “Size {size}, sold out”"
+        },
+        {
+          "aid": "pdp_add_to_cart_button",
+          "name": "Add to cart button",
+          "label": "Add to cart",
+          "role": "button"
+        },
+        {
+          "aid": "pdp_added_message",
+          "name": "“Added” confirmation",
+          "label": "Added to cart, {count} items",
+          "role": "text",
+          "note": "Announced as soon as it appears"
+        },
+        {
+          "aid": "pdp_cart_button",
+          "name": "Cart icon",
+          "label": "Cart, {count} items",
+          "role": "button"
+        }
+      ]
+    },
+    "cart": {
+      "id": "CART-01",
+      "name": "Cart",
+      "short": "Cart",
+      "icon": "cart",
+      "kind": "main",
+      "col": 0,
+      "row": 1,
+      "enter": {
+        "api": "GET /cart",
+        "note": "Lines and prices, stock re-checked",
+        "ev": "cart_viewed {item_count, value}",
+        "res": {
+          "cart_id": "crt_51b2",
+          "lines": [
+            {
+              "line_id": "ln_1",
+              "product_id": "trail-shoe",
+              "name": "Trail shoe",
+              "size": "42",
+              "qty": 1,
+              "price": {
+                "amount": 8490,
+                "currency": "EUR"
+              },
+              "in_stock": true
+            }
+          ],
+          "subtotal": {
+            "amount": 8490,
+            "currency": "EUR"
+          }
+        },
+        "focus": "cart_title_text"
+      },
+      "a11y": [
+        "Quantity buttons name their product: “Increase quantity, Trail shoe, size 42”.",
+        "Announce the new total whenever it changes.",
+        {
+          "text": "Quantity can be one adjustable element (`.adjustable` trait) that VoiceOver users change by swiping up or down.",
+          "on": [
+            "ios"
+          ]
+        },
+        {
+          "text": "The plus and minus icons need a `contentDescription` with the product name; the icons alone say nothing to TalkBack.",
+          "on": [
+            "android"
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "act": "Change the quantity",
+          "api": "PATCH /cart/items/{line_id}",
+          "out": [
+            {
+              "id": "cart-qty",
+              "code": "200",
+              "note": "Totals update",
+              "ev": "cart_updated {line_id, qty}",
+              "save": "the new quantity (DB)",
+              "res": {
+                "line_id": "ln_1",
+                "qty": 2,
+                "subtotal": {
+                  "amount": 16980,
+                  "currency": "EUR"
+                }
+              },
+              "announce": "Quantity {qty}. Subtotal {amount}"
+            }
+          ],
+          "el": "cart_qty_increase_button",
+          "req": {
+            "path": {
+              "line_id": "ln_1"
+            },
+            "body": {
+              "qty": 2
+            }
+          }
+        },
+        {
+          "act": "Tap “Remove”",
+          "api": "DELETE /cart/items/{line_id}",
+          "out": [
+            {
+              "id": "cart-rm",
+              "code": "204",
+              "note": "Removing the last line shows the empty state",
+              "ev": "product_removed {product_id}",
+              "save": "the cart without that line (DB)",
+              "announce": "Removed {product}",
+              "focus": "the next line, or the cart heading if none are left"
+            }
+          ],
+          "el": "cart_remove_button",
+          "req": {
+            "path": {
+              "line_id": "ln_1"
+            }
+          }
+        },
+        {
+          "act": "Tap “Checkout”",
+          "cond": "cart not empty",
+          "api": "POST /checkouts",
+          "out": [
+            {
+              "id": "cart-in",
+              "code": "201",
+              "cond": "signed in",
+              "to": "ship",
+              "ev": "checkout_started {value, item_count}",
+              "save": "the checkout with a cart snapshot (DB)",
+              "res": {
+                "checkout_id": "chk_8f2a",
+                "total": {
+                  "amount": 8490,
+                  "currency": "EUR"
+                },
+                "signed_in": true
+              }
+            },
+            {
+              "id": "cart-guest",
+              "code": "201",
+              "cond": "not signed in",
+              "to": "auth",
+              "ev": "checkout_started {value, item_count}",
+              "save": "the checkout with a cart snapshot (DB)",
+              "res": {
+                "checkout_id": "chk_8f2a",
+                "total": {
+                  "amount": 8490,
+                  "currency": "EUR"
+                },
+                "signed_in": false
+              }
+            },
+            {
+              "id": "cart-409",
+              "code": "409",
+              "note": "Price or stock changed: a banner lists what changed",
+              "ev": "checkout_blocked {reason}",
+              "res": {
+                "error": "cart_changed",
+                "changes": [
+                  {
+                    "line_id": "ln_1",
+                    "reason": "price_changed",
+                    "old_amount": 8490,
+                    "new_amount": 7990
+                  }
+                ]
+              },
+              "focus": "cart_changes_banner"
+            }
+          ],
+          "el": "cart_checkout_button",
+          "req": {
+            "body": {
+              "cart_id": "crt_51b2"
+            }
+          }
+        }
+      ],
+      "extra": "Empty state: “Your cart is empty” with a “Continue shopping” link to Home. No Checkout button.",
+      "aid": "cart_screen",
+      "elements": [
+        {
+          "aid": "cart_title_text",
+          "name": "Cart heading",
+          "label": "Cart, {count} items",
+          "role": "heading"
+        },
+        {
+          "aid": "cart_changes_banner",
+          "name": "Changes banner",
+          "label": "Your cart changed: {changes}",
+          "role": "alert",
+          "note": "Shown after a `409`, listing what changed."
+        },
+        {
+          "aid": "cart_line_{line_id}",
+          "name": "Cart line",
+          "label": "{product}, size {size}, {price}",
+          "role": "container"
+        },
+        {
+          "aid": "cart_qty_increase_button",
+          "name": "Increase quantity",
+          "label": "Increase quantity, {product}, size {size}",
+          "role": "button"
+        },
+        {
+          "aid": "cart_qty_decrease_button",
+          "name": "Decrease quantity",
+          "label": "Decrease quantity, {product}, size {size}",
+          "role": "button"
+        },
+        {
+          "aid": "cart_remove_button",
+          "name": "Remove",
+          "label": "Remove {product}, size {size}",
+          "role": "button"
+        },
+        {
+          "aid": "cart_subtotal_text",
+          "name": "Subtotal",
+          "label": "Subtotal {amount}",
+          "role": "text"
+        },
+        {
+          "aid": "cart_checkout_button",
+          "name": "Checkout button",
+          "label": "Checkout",
+          "role": "button"
+        },
+        {
+          "aid": "cart_continue_button",
+          "name": "Continue shopping (empty state)",
+          "label": "Continue shopping",
+          "role": "button"
+        }
+      ]
+    },
+    "auth": {
+      "id": "AUTH-01",
+      "name": "Sign in or continue as guest",
+      "short": "Sign in",
+      "icon": "user",
+      "kind": "detour",
+      "col": 1,
+      "row": 1.5,
+      "enter": {
+        "ev": "sign_in_viewed",
+        "focus": "auth_title_text"
+      },
+      "a11y": [
+        "Fields have visible labels, not just placeholders.",
+        "“Show password” is a button that announces its state.",
+        "On a wrong password, keep the email, clear the password and move focus to it.",
+        {
+          "text": "`autocomplete=\"email\"` and `autocomplete=\"current-password\"` so password managers fill the fields.",
+          "on": [
+            "web"
+          ]
+        },
+        {
+          "text": "`textContentType` `.username` and `.password` so iOS AutoFill offers saved passwords.",
+          "on": [
+            "ios"
+          ]
+        },
+        {
+          "text": "Autofill hints for email address and password, so Android Autofill and password managers fill the fields.",
+          "on": [
+            "android"
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "act": "Tap “Sign in”",
+          "cond": "email and password filled",
+          "api": "POST /auth/sessions",
+          "out": [
+            {
+              "id": "auth-in",
+              "code": "200",
+              "to": "ship",
+              "ev": "user_signed_in",
+              "save": "the session token (device) and moves the guest cart to the account (DB)",
+              "res": {
+                "token": "<session token>",
+                "user": {
+                  "id": "usr_77",
+                  "email": "ana@example.com"
+                }
+              }
+            },
+            {
+              "id": "auth-401",
+              "code": "401",
+              "note": "Shows “Email or password is wrong”",
+              "ev": "sign_in_failed",
+              "res": {
+                "error": "invalid_credentials"
+              },
+              "focus": "auth_password_field",
+              "announce": "Email or password is wrong"
+            },
+            {
+              "id": "auth-429",
+              "code": "429",
+              "note": "Too many tries: shows “Too many attempts. Try again in 15 minutes.”",
+              "ev": "sign_in_failed",
+              "focus": "auth_error_text"
+            }
+          ],
+          "el": "auth_sign_in_button",
+          "req": {
+            "body": {
+              "email": "ana@example.com",
+              "password": "<password>"
+            }
+          }
+        },
+        {
+          "act": "Tap “Continue as guest”",
+          "cond": "valid email",
+          "api": "PATCH /checkouts/{id}",
+          "out": [
+            {
+              "id": "auth-guest",
+              "code": "200",
+              "to": "ship",
+              "ev": "guest_checkout_chosen",
+              "save": "the email on the checkout (DB)",
+              "res": {
+                "checkout_id": "chk_8f2a",
+                "email": "ana@example.com"
+              }
+            }
+          ],
+          "el": "auth_guest_button",
+          "req": {
+            "path": {
+              "id": "chk_8f2a"
+            },
+            "body": {
+              "email": "ana@example.com"
+            }
+          }
+        },
+        {
+          "act": "Back",
+          "out": [
+            {
+              "id": "auth-back",
+              "to": "cart"
+            }
+          ]
+        }
+      ],
+      "aid": "auth_screen",
+      "elements": [
+        {
+          "aid": "auth_title_text",
+          "name": "Heading",
+          "label": "Sign in or continue as guest",
+          "role": "heading"
+        },
+        {
+          "aid": "auth_email_field",
+          "name": "Email field",
+          "label": "Email",
+          "role": "text field"
+        },
+        {
+          "aid": "auth_password_field",
+          "name": "Password field",
+          "label": "Password",
+          "role": "text field",
+          "note": "Secure entry"
+        },
+        {
+          "aid": "auth_show_password_button",
+          "name": "Show password",
+          "label": "Show password",
+          "role": "button",
+          "note": "The label changes to “Hide password” while it's shown"
+        },
+        {
+          "aid": "auth_sign_in_button",
+          "name": "Sign in button",
+          "label": "Sign in",
+          "role": "button"
+        },
+        {
+          "aid": "auth_error_text",
+          "name": "Error message",
+          "label": "Email or password is wrong",
+          "role": "alert"
+        },
+        {
+          "aid": "auth_guest_email_field",
+          "name": "Guest email field",
+          "label": "Email for your receipt",
+          "role": "text field"
+        },
+        {
+          "aid": "auth_guest_button",
+          "name": "Continue as guest button",
+          "label": "Continue as guest",
+          "role": "button"
+        }
+      ]
+    },
+    "ship": {
+      "id": "CHK-01",
+      "name": "Shipping",
+      "short": "Shipping",
+      "icon": "box",
+      "kind": "main",
+      "col": 0,
+      "row": 2,
+      "enter": {
+        "api": "GET /checkouts/{id}",
+        "note": "Saved addresses, delivery options with prices and dates",
+        "ev": "shipping_viewed",
+        "req": {
+          "path": {
+            "id": "chk_8f2a"
+          }
+        },
+        "res": {
+          "checkout_id": "chk_8f2a",
+          "saved_addresses": [],
+          "delivery_options": [
+            {
+              "id": "standard",
+              "price": {
+                "amount": 0,
+                "currency": "EUR"
+              },
+              "eta": "2-4 working days"
+            },
+            {
+              "id": "express",
+              "price": {
+                "amount": 690,
+                "currency": "EUR"
+              },
+              "eta": "next working day"
+            }
+          ]
+        },
+        "focus": "ship_step_text"
+      },
+      "a11y": [
+        {
+          "text": "Address fields use autocomplete (`street-address`, `postal-code`, `country`) so autofill works.",
+          "on": [
+            "web"
+          ]
+        },
+        "Delivery options are a radio group, and each label includes its price and date.",
+        "The step indicator reads “Step 1 of 2: Shipping”.",
+        {
+          "text": "`textContentType` `.name`, `.fullStreetAddress`, `.postalCode` and `.addressCity` for AutoFill.",
+          "on": [
+            "ios"
+          ]
+        },
+        {
+          "text": "Autofill hints for name, postal address and postal code.",
+          "on": [
+            "android"
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "act": "Tap “Continue”",
+          "cond": "address valid, delivery chosen",
+          "api": "PUT /checkouts/{id}/shipping",
+          "out": [
+            {
+              "id": "ship-ok",
+              "code": "200",
+              "to": "pay",
+              "ev": "shipping_submitted {delivery_method, shipping_cost}",
+              "save": "the address and delivery on the checkout (DB), and the address to the account if “Save address” is ticked",
+              "res": {
+                "checkout_id": "chk_8f2a",
+                "shipping": {
+                  "amount": 0,
+                  "currency": "EUR"
+                },
+                "total": {
+                  "amount": 8490,
+                  "currency": "EUR"
+                }
+              }
+            },
+            {
+              "id": "ship-422",
+              "code": "422",
+              "note": "Shows a field error, such as “We don’t deliver to this postcode”",
+              "ev": "shipping_failed {reason}",
+              "res": {
+                "error": "undeliverable",
+                "field": "postcode",
+                "message": "We don’t deliver to this postcode"
+              },
+              "focus": "ship_error_summary"
+            }
+          ],
+          "el": "ship_continue_button",
+          "req": {
+            "path": {
+              "id": "chk_8f2a"
+            },
+            "body": {
+              "name": "Ana Silva",
+              "address": {
+                "line1": "Rua das Flores 12",
+                "postcode": "1200-195",
+                "city": "Lisboa",
+                "country": "PT"
+              },
+              "delivery_option": "standard",
+              "save_address": false
+            }
+          }
+        },
+        {
+          "act": "Tap “Continue”",
+          "cond": "required fields missing",
+          "out": [
+            {
+              "id": "ship-miss",
+              "note": "Shows the error summary. No API call.",
+              "focus": "ship_error_summary"
+            }
+          ],
+          "el": "ship_continue_button"
+        },
+        {
+          "act": "Back",
+          "out": [
+            {
+              "id": "ship-back",
+              "to": "cart",
+              "note": "Skips sign-in; the address is kept"
+            }
+          ]
+        }
+      ],
+      "aid": "ship_screen",
+      "elements": [
+        {
+          "aid": "ship_step_text",
+          "name": "Step indicator",
+          "label": "Step 1 of 2: Shipping",
+          "role": "heading"
+        },
+        {
+          "aid": "ship_name_field",
+          "name": "Full name",
+          "label": "Full name",
+          "role": "text field"
+        },
+        {
+          "aid": "ship_address_field",
+          "name": "Address",
+          "label": "Address",
+          "role": "text field"
+        },
+        {
+          "aid": "ship_postcode_field",
+          "name": "Postcode",
+          "label": "Postcode",
+          "role": "text field"
+        },
+        {
+          "aid": "ship_city_field",
+          "name": "City",
+          "label": "City",
+          "role": "text field"
+        },
+        {
+          "aid": "ship_delivery_standard_radio",
+          "name": "Standard delivery",
+          "label": "Standard, 2 to 4 working days, free",
+          "role": "radio"
+        },
+        {
+          "aid": "ship_delivery_express_radio",
+          "name": "Express delivery",
+          "label": "Express, next working day, {price}",
+          "role": "radio"
+        },
+        {
+          "aid": "ship_error_summary",
+          "name": "Error summary",
+          "label": "There is a problem",
+          "role": "alert",
+          "note": "Lists each error and links to its field"
+        },
+        {
+          "aid": "ship_continue_button",
+          "name": "Continue button",
+          "label": "Continue",
+          "role": "button"
+        }
+      ]
+    },
+    "pay": {
+      "id": "CHK-02",
+      "name": "Payment",
+      "short": "Payment",
+      "icon": "card",
+      "kind": "main",
+      "col": 0,
+      "row": 3,
+      "enter": {
+        "api": "GET /checkouts/{id}",
+        "note": "Final total. The card fields load from the PSP.",
+        "ev": "payment_viewed {value}",
+        "req": {
+          "path": {
+            "id": "chk_8f2a"
+          }
+        },
+        "res": {
+          "checkout_id": "chk_8f2a",
+          "total": {
+            "amount": 8490,
+            "currency": "EUR"
+          },
+          "lines": [
+            {
+              "name": "Trail shoe",
+              "qty": 1,
+              "price": {
+                "amount": 8490,
+                "currency": "EUR"
+              }
+            }
+          ]
+        },
+        "focus": "pay_step_text"
+      },
+      "a11y": [
+        "The PSP’s card fields sit in an iframe. Test them with a screen reader: missing labels there are a common gap.",
+        "The button states the amount: “Pay €84.90”.",
+        "While paying, disable the button and announce “Processing payment”.",
+        {
+          "text": "Announce “Processing payment” with `UIAccessibility.post(notification: .announcement, argument:)`.",
+          "on": [
+            "ios"
+          ]
+        },
+        {
+          "text": "Put the status text in a polite live region (`liveRegion = LiveRegionMode.Polite`).",
+          "on": [
+            "android"
+          ]
+        },
+        {
+          "text": "Put the status text in a `role=\"status\"` region.",
+          "on": [
+            "web"
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "act": "Tap “Pay”",
+          "cond": "card details valid",
+          "api": "POST /checkouts/{id}/payment",
+          "apinote": "with an idempotency key",
+          "out": [
+            {
+              "id": "pay-201",
+              "code": "201",
+              "to": "conf",
+              "note": "Sends the receipt email. Card data stays with the PSP as a token.",
+              "ev": "order_completed {order_id, value, currency}",
+              "save": "the order (DB) and empties the cart (DB)",
+              "res": {
+                "order_id": "ord_10482",
+                "number": "10482",
+                "status": "paid"
+              },
+              "evBy": "server"
+            },
+            {
+              "id": "pay-202",
+              "code": "202",
+              "to": "bank",
+              "note": "The bank wants a check",
+              "res": {
+                "status": "requires_action",
+                "next_action": "bank_check",
+                "client_secret": "<from the PSP>"
+              }
+            },
+            {
+              "id": "pay-402",
+              "code": "402",
+              "note": "Declined: shows “Your bank declined this payment. Try another card.”",
+              "ev": "payment_failed {reason}",
+              "res": {
+                "error": "card_declined",
+                "decline_code": "insufficient_funds"
+              },
+              "focus": "pay_error_banner"
+            },
+            {
+              "id": "pay-409",
+              "code": "409",
+              "to": "cart",
+              "note": "An item sold out: back to the cart with a banner",
+              "ev": "checkout_blocked {reason}",
+              "res": {
+                "error": "out_of_stock",
+                "line_id": "ln_1"
+              },
+              "focus": "cart_changes_banner"
+            },
+            {
+              "id": "pay-time",
+              "code": "Timeout",
+              "note": "Shows “Checking your payment…” and re-checks `GET /checkouts/{id}` before allowing a retry. The idempotency key prevents a double charge.",
+              "announce": "Checking your payment"
+            }
+          ],
+          "el": "pay_submit_button",
+          "req": {
+            "path": {
+              "id": "chk_8f2a"
+            },
+            "headers": {
+              "Idempotency-Key": "<uuid v4>"
+            },
+            "body": {
+              "payment_token": "<token from the PSP>",
+              "amount": 8490,
+              "currency": "EUR"
+            }
+          }
+        },
+        {
+          "act": "Back",
+          "out": [
+            {
+              "id": "pay-back",
+              "to": "ship",
+              "note": "Card fields are cleared; everything else is kept"
+            }
+          ]
+        }
+      ],
+      "aid": "pay_screen",
+      "elements": [
+        {
+          "aid": "pay_step_text",
+          "name": "Step indicator",
+          "label": "Step 2 of 2: Payment",
+          "role": "heading"
+        },
+        {
+          "aid": "pay_total_text",
+          "name": "Order total",
+          "label": "Total {amount}",
+          "role": "text"
+        },
+        {
+          "aid": "pay_card_number_field",
+          "name": "Card number",
+          "label": "Card number",
+          "role": "text field",
+          "note": "Inside the PSP’s fields: set the label and ID through the PSP’s options"
+        },
+        {
+          "aid": "pay_expiry_field",
+          "name": "Expiry date",
+          "label": "Expiry date, month and year",
+          "role": "text field"
+        },
+        {
+          "aid": "pay_cvc_field",
+          "name": "Security code",
+          "label": "Security code",
+          "role": "text field"
+        },
+        {
+          "aid": "pay_error_banner",
+          "name": "Declined banner",
+          "label": "Your bank declined this payment. Try another card.",
+          "role": "alert"
+        },
+        {
+          "aid": "pay_submit_button",
+          "name": "Pay button",
+          "label": "Pay {total}",
+          "role": "button"
+        }
+      ]
+    },
+    "bank": {
+      "id": "CHK-03",
+      "name": "Bank check (3-D Secure)",
+      "short": "Bank check",
+      "icon": "shield",
+      "kind": "detour",
+      "col": 1,
+      "row": 3.5,
+      "intro": "The PSP opens this when the bank wants the buyer to confirm, for example in their banking app.",
+      "enter": {
+        "note": "The PSP runs the check.",
+        "ev": "bank_check_viewed",
+        "focus": "bank_dialog",
+        "announce": "Waiting for your bank"
+      },
+      "a11y": [
+        "It opens as a dialog named “Confirm with your bank”. Focus moves into it and stays there.",
+        "Closing it returns focus to the “Pay” button.",
+        {
+          "text": "Set `accessibilityViewIsModal` on the dialog so VoiceOver stays inside it.",
+          "on": [
+            "ios"
+          ]
+        },
+        {
+          "text": "Show it as a `Dialog` so TalkBack focus stays inside; return focus to Pay when it closes.",
+          "on": [
+            "android"
+          ]
+        },
+        {
+          "text": "Use `<dialog>` with `showModal()` so focus stays inside and Escape closes it.",
+          "on": [
+            "web"
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "act": "Bank approves",
+          "api": "POST /checkouts/{id}/payment/confirm",
+          "out": [
+            {
+              "id": "bank-ok",
+              "code": "201",
+              "to": "conf",
+              "note": "Same as the 201 on CHK-02, including the receipt email",
+              "ev": "order_completed {order_id, value, currency}",
+              "save": "the order (DB) and empties the cart (DB)",
+              "res": {
+                "order_id": "ord_10482",
+                "number": "10482",
+                "status": "paid"
+              },
+              "evBy": "server"
+            }
+          ],
+          "req": {
+            "path": {
+              "id": "chk_8f2a"
+            },
+            "body": {
+              "payment_reference": "<from the PSP>"
+            }
+          }
+        },
+        {
+          "act": "Bank rejects",
+          "out": [
+            {
+              "id": "bank-no",
+              "to": "pay",
+              "note": "Shows “Your bank couldn’t confirm this payment”",
+              "ev": "payment_failed {reason: bank_check}",
+              "focus": "pay_error_banner"
+            }
+          ]
+        },
+        {
+          "act": "Tap “Cancel”",
+          "out": [
+            {
+              "id": "bank-x",
+              "to": "pay",
+              "note": "No error shown",
+              "ev": "bank_check_cancelled",
+              "focus": "pay_submit_button"
+            }
+          ],
+          "el": "bank_cancel_button"
+        }
+      ],
+      "aid": "bank_screen",
+      "elements": [
+        {
+          "aid": "bank_dialog",
+          "name": "Bank check dialog",
+          "label": "Confirm with your bank",
+          "role": "dialog"
+        },
+        {
+          "aid": "bank_progress",
+          "name": "Waiting indicator",
+          "label": "Waiting for your bank",
+          "role": "progress"
+        },
+        {
+          "aid": "bank_cancel_button",
+          "name": "Cancel button",
+          "label": "Cancel",
+          "role": "button"
+        }
+      ]
+    },
+    "conf": {
+      "id": "CONF-01",
+      "name": "Order confirmed",
+      "short": "Confirmed",
+      "icon": "check",
+      "kind": "goal",
+      "col": 0,
+      "row": 4,
+      "enter": {
+        "api": "GET /orders/{id}",
+        "ev": "order_confirmation_viewed {order_id}",
+        "warn": "Don’t fire `order_completed` here: the server already sent it, and a refresh would count the revenue twice.",
+        "req": {
+          "path": {
+            "id": "ord_10482"
+          }
+        },
+        "res": {
+          "order_id": "ord_10482",
+          "number": "10482",
+          "status": "paid",
+          "total": {
+            "amount": 8490,
+            "currency": "EUR"
+          },
+          "email": "ana@example.com"
+        },
+        "focus": "conf_title_text"
+      },
+      "a11y": [
+        "The H1 reads “Thanks, your order is confirmed”.",
+        "The order number is selectable text, not part of an image."
+      ],
+      "exits": [
+        {
+          "act": "Tap “View order”",
+          "out": [
+            {
+              "id": "conf-order",
+              "end": "Order details, outside this flow"
+            }
+          ],
+          "el": "conf_view_order_button"
+        },
+        {
+          "act": "Tap “Continue shopping”",
+          "out": [
+            {
+              "id": "conf-shop",
+              "end": "Home"
+            }
+          ],
+          "el": "conf_continue_button"
+        },
+        {
+          "act": "Back",
+          "out": [
+            {
+              "id": "conf-back",
+              "end": "Home, not Payment: the checkout is closed"
+            }
+          ]
+        }
+      ],
+      "aid": "conf_screen",
+      "elements": [
+        {
+          "aid": "conf_title_text",
+          "name": "Confirmation title",
+          "label": "Thanks, your order is confirmed",
+          "role": "heading"
+        },
+        {
+          "aid": "conf_order_number_text",
+          "name": "Order number",
+          "label": "Order number {number}",
+          "role": "text"
+        },
+        {
+          "aid": "conf_view_order_button",
+          "name": "View order button",
+          "label": "View order",
+          "role": "button"
+        },
+        {
+          "aid": "conf_continue_button",
+          "name": "Continue shopping button",
+          "label": "Continue shopping",
+          "role": "button"
+        }
+      ]
+    }
+  },
+  "edges": [
+    [
+      "pdp",
+      "cart",
+      "m"
+    ],
+    [
+      "cart",
+      "ship",
+      "m"
+    ],
+    [
+      "ship",
+      "pay",
+      "m"
+    ],
+    [
+      "pay",
+      "conf",
+      "m"
+    ],
+    [
+      "cart",
+      "auth",
+      "d"
+    ],
+    [
+      "auth",
+      "ship",
+      "d"
+    ],
+    [
+      "pay",
+      "bank",
+      "d"
+    ],
+    [
+      "bank",
+      "conf",
+      "d"
+    ],
+    [
+      "bank",
+      "pay",
+      "r"
+    ],
+    [
+      "pay",
+      "cart",
+      "r"
+    ]
+  ],
+  "presets": [
+    {
+      "label": "Signed in",
+      "full": "Signed-in buyer pays first time",
+      "given": [
+        "the user is signed in as ana@example.com",
+        "the cart is empty",
+        "Trail shoe size 42 is in stock"
+      ],
+      "steps": [
+        "pdp-add",
+        "pdp-cart",
+        "cart-in",
+        "ship-ok",
+        "pay-201"
+      ]
+    },
+    {
+      "label": "Guest + bank check",
+      "full": "Guest checkout with a bank check",
+      "given": [
+        "the user is not signed in",
+        "Trail shoe size 42 is in stock",
+        "the test card asks for a bank check"
+      ],
+      "steps": [
+        "pdp-add",
+        "pdp-cart",
+        "cart-guest",
+        "auth-guest",
+        "ship-ok",
+        "pay-202",
+        "bank-ok"
+      ]
+    },
+    {
+      "label": "Declined card",
+      "full": "Card declined, then paid",
+      "given": [
+        "the user is signed in as ana@example.com",
+        "Trail shoe size 42 is in stock",
+        "the first test card is declined and the second is approved"
+      ],
+      "steps": [
+        "pdp-add",
+        "pdp-cart",
+        "cart-in",
+        "ship-ok",
+        "pay-402",
+        "pay-201"
+      ]
+    },
+    {
+      "label": "Sold out",
+      "full": "Item sells out at payment",
+      "given": [
+        "the user is signed in as ana@example.com",
+        "Trail shoe size 42 sells out before payment"
+      ],
+      "steps": [
+        "pdp-add",
+        "pdp-cart",
+        "cart-in",
+        "ship-ok",
+        "pay-409"
+      ]
+    },
+    {
+      "label": "Resume",
+      "full": "Reopens the app mid-checkout and pays",
+      "entry": "resume",
+      "given": [
+        "the user is signed in as ana@example.com",
+        "a checkout for Trail shoe size 42 was left at Payment 10 minutes ago"
+      ],
+      "steps": [
+        "pay-201"
+      ]
+    }
+  ],
+  "initial": {
+    "preset": 1,
+    "steps": 5
+  },
+  "rules": {
+    "nav": [
+      [
+        "Back (browser or phone)",
+        "Previous screen, with everything typed kept. Never resubmits a payment."
+      ],
+      [
+        "Refresh or deep link into checkout with no open checkout",
+        "CART-01"
+      ],
+      [
+        "`401` session expired",
+        "AUTH-01, then back to the same screen with data kept"
+      ],
+      [
+        "Network error or `5xx`",
+        "Stay, show “Something went wrong. Try again.” and keep inputs. Payment timeouts: see CHK-02."
+      ]
+    ],
+    "a11y": [
+      {
+        "text": "On every screen change, post `.screenChanged` so VoiceOver starts at the new screen’s title.",
+        "on": [
+          "ios"
+        ]
+      },
+      {
+        "text": "Mark each screen title as a heading (`semantics { heading() }`) and set a `paneTitle` so TalkBack announces screen changes.",
+        "on": [
+          "android"
+        ]
+      },
+      {
+        "text": "On every screen change, update the page title (for example “Shipping · Step 1 of 2 · Checkout”) and move focus to the H1.",
+        "on": [
+          "web"
+        ]
+      },
+      "On a failed submit, show an error summary at the top, move focus to it, and link each error to its field.",
+      "Announce status changes to screen readers (added, removed, new total, processing), not only show them.",
+      "Never use colour alone: “sold out” and errors are written in words.",
+      {
+        "text": "Touch targets are at least 44×44 pt, and text follows Dynamic Type up to the largest accessibility sizes.",
+        "on": [
+          "ios"
+        ]
+      },
+      {
+        "text": "Touch targets are at least 48×48 dp, and text is in sp so it follows the system font size (up to 200%).",
+        "on": [
+          "android"
+        ]
+      },
+      {
+        "text": "Targets are at least 24×24 CSS px (44×44 for touch), and the page zooms to 200% and reflows at 320 px wide.",
+        "on": [
+          "web"
+        ]
+      }
+    ],
+    "analytics": "Every event also sends `screen_id`, `user_id` or `anonymous_id`, `platform`, and `checkout_id` once one exists. The screen cards list only the extra properties.",
+    "ids": "IDs follow `<screen>_<element>_<type>` in snake_case and are the same on every platform, so one UI test suite can drive all three. Repeated items add their data id (`cart_line_{line_id}`). IDs never contain user data or translated text. On Android, don’t put IDs in `contentDescription`: TalkBack would read them out."
+  },
+  "open": [
+    "Is guest checkout allowed? This spec assumes yes.",
+    "Do we hold stock when checkout starts, or only check it at payment?",
+    "Which PSP, and do its card fields pass a screen-reader test?",
+    "Who sends `order_completed`: the backend (assumed here) or the app?"
+  ],
+  "platforms": [
+    "ios",
+    "android",
+    "web"
+  ]
+}
+</script>
+
+<script>
+{
+const FLOW = JSON.parse(document.getElementById('flow').textContent);
+const D = FLOW.screens || {}, START = FLOW.start, PRE = FLOW.presets || [], EDGES = FLOW.edges || [];
+const ENTRY = {};
+for (const e of FLOW.entries || []) if (e && e.id && D[e.to]) ENTRY[e.id] = e;
+const ENTRIES = Object.values(ENTRY), waysTo = k => ENTRIES.filter(e => e.to === k), entryOf = p => p && p.entry && ENTRY[p.entry] ? p.entry : '';
+const ICON = {
+  tag: '<path d="M3.5 12.5V4.5h8l9 9-8 8z"/><circle cx="8" cy="9" r="1.6"/>',
+  cart: '<path d="M2.5 4h2.6l2.4 11h10.6l2.2-8H6.3"/><circle cx="9.5" cy="19.5" r="1.6"/><circle cx="17" cy="19.5" r="1.6"/>',
+  user: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>',
+  box: '<path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5 12 11.5l8.5-4M12 11.5v9"/>',
+  card: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M2.5 10h19M6 15h4"/>',
+  shield: '<path d="M12 3 19 6v5.5c0 4.5-3 7.6-7 9.5-4-1.9-7-5-7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="m8 12.4 2.8 2.8L16.2 9.6"/>',
+  home: '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/>',
+  form: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
+  mail: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  chat: '<path d="M4 5.5h16v10H9l-5 4z"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  pin: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  alert: '<path d="M12 3.5 21 19.5H3z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'
+};
+const PLAT = {
+  ios: {name: 'iOS', id: 'accessibilityIdentifier', label: 'accessibilityLabel', reader: 'VoiceOver'},
+  android: {name: 'Android', id: 'testTag (Compose) or resource-id (Views)', label: 'contentDescription, or the visible text', reader: 'TalkBack'},
+  web: {name: 'Web', id: 'data-testid', label: 'accessible name (label or aria-label)', reader: 'screen readers'}
+};
+const PLATS = (FLOW.platforms || []).filter(p => PLAT[p]);
+
+const $ = s => document.querySelector(s);
+const E = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const F = s => E(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const plain = s => String(s).replace(/`/g, '');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const KEYS = Object.keys(D);
+const OUT = {};
+for (const k of KEYS) for (const x of D[k].exits || []) for (const o of x.out || []) OUT[o.id] = {k, x, o};
+const enterHas = k => { const en = D[k].enter || {}; return en.req !== undefined || en.res !== undefined; };
+const exitHas = x => x.api && (x.req !== undefined || (x.out || []).some(o => o.res !== undefined));
+const screenHas = k => enterHas(k) || (D[k].exits || []).some(exitHas);
+const logHas = w => w.log.some(e => e.enter ? enterHas(e.enter) : exitHas(OUT[e.id].x) && (OUT[e.id].x.req !== undefined || OUT[e.id].o.res !== undefined));
+let fresh = '', timer = 0, freshTimer = 0;
+
+function walk(steps, from) {
+  const via = from && ENTRY[from] ? from : '';
+  let cur = via ? ENTRY[via].to : START, end = '';
+  const seen = new Set([cur]), path = [cur], edges = new Set(), log = [{enter: cur, via}];
+  for (const id of steps) {
+    const r = OUT[id];
+    if (!r || r.k !== cur || end) break;
+    log.push({id});
+    if (r.o.end) end = r.o.end;
+    else if (r.o.to && r.o.to !== cur) { edges.add(cur + '>' + r.o.to); cur = r.o.to; seen.add(cur); path.push(cur); log.push({enter: cur}); }
+  }
+  return {cur, end, seen, path, edges, log};
+}
+
+const prefix = (a, b) => !!b && a.length <= b.length && a.every((s, i) => s === b[i]);
+const ini = FLOW.initial && PRE[FLOW.initial.preset] ? FLOW.initial : null;
+let st = {steps: ini ? PRE[ini.preset].steps.slice(0, ini.steps ?? PRE[ini.preset].steps.length) : [], from: ini ? entryOf(PRE[ini.preset]) : '', sel: '', tab: 'journey', p: ini ? ini.preset : -1, pl: PLATS[0] || '', http: false};
+st.sel = walk(st.steps, st.from).cur;
+const onPreset = () => st.p >= 0 && entryOf(PRE[st.p]) === st.from && prefix(st.steps, PRE[st.p].steps);
+const chip = o => o.code ? `<span class="code${/^2/.test(o.code) ? '' : ' bad'}">${E(o.code)}</span>` : '';
+const dest = (k, o) => o.end ? '→ ' + o.end : o.to && o.to !== k ? `→ ${D[o.to].id} ${D[o.to].short}` : 'Stays here';
+const conds = (x, o) => (x.cond ? ` <em>[${E(x.cond)}]</em>` : '') + (o && o.cond ? ` <em>[${E(o.cond)}]</em>` : '');
+const low = s => s.charAt(0).toLowerCase() + s.slice(1);
+const VERBS = ['Tap', 'Double-tap', 'Long-press', 'Press', 'Type', 'Enter', 'Paste', 'Clear', 'Select', 'Choose', 'Pick', 'Toggle', 'Check', 'Uncheck', 'Swipe', 'Scroll', 'Drag', 'Pull', 'Open', 'Close', 'Change', 'Submit', 'Scan', 'Upload', 'Copy', 'Share', 'Allow', 'Deny', 'Dismiss', 'Refresh', 'Wait', 'Go', 'Click', 'Follow', 'Launch', 'Reopen', 'Return', 'Resume', 'Receive', 'Visit'];
+const third = v => /[^aeiou]y$/i.test(v) ? v.slice(0, -1) + 'ies' : /(s|sh|ch|x|z|o)$/i.test(v) ? v + 'es' : v + 's';
+const who = a => { if (a === 'Back') return 'the user goes back'; const m = a.match(/^(\S+)(.*)$/); return m && VERBS.includes(m[1]) ? `the user ${third(m[1]).toLowerCase()}${m[2]}` : 'the ' + low(a); };
+const by = x => x.evBy === 'server' ? ' <span class="by">sent by the server</span>' : '';
+// The events of an enter, an outcome or a way in: 'ev' is text, or a list of texts and {ev, evBy} objects.
+// A text item has the sender of its object; an object item has its own evBy, else the evBy of its object.
+const evs = x => (Array.isArray(x.ev) ? x.ev : x.ev ? [x.ev] : [])
+  .map(i => typeof i === 'string' ? {ev: i, evBy: x.evBy} : i && typeof i.ev === 'string' ? {ev: i.ev, evBy: i.evBy || x.evBy} : null)
+  .filter(i => i && i.ev).map(i => ({ev: i.ev, evBy: i.evBy === 'server' ? 'server' : 'app'}));
+const gist = s => { const t = plain(s); return t.length > 110 ? t.slice(0, 107).replace(/\s+\S*$/, '') + '…' : t; };
+const say = m => { $('#say').textContent = m; };
+const safe = u => /^(https?:|mailto:)/i.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : '#';
+const zoom = (k, i) => { const im = D[k].images[i]; return `<button class="zoom" data-img="${E(k)}" data-i="${i}" aria-label="${E('Enlarge: ' + (im.alt || im.caption || D[k].name))}"><img src="${E(im.src)}" alt="${E(im.alt || '')}" loading="lazy"></button>`; };
+const gallery = k => (D[k].images || []).length ? `<div class="gal">${D[k].images.map((im, i) => `<figure>${zoom(k, i)}${im.caption ? `<figcaption>${E(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '';
+const linkRow = list => (list || []).length ? `<div class="links">${list.map(l => `<a href="${E(safe(l.url))}" target="_blank" rel="noopener noreferrer">${E(l.label || l.url)}</a>`).join('')}</div>` : '';
+const forPl = n => typeof n === 'string' || !n.on || !st.pl || n.on.includes(st.pl);
+const noteText = n => typeof n === 'string' ? n : n.text;
+const aidOf = el => (el.ids && el.ids[st.pl]) || el.aid;
+const reader = () => st.pl && st.pl !== 'web' ? PLAT[st.pl].reader : 'the screen reader';
+const findEl = (k, f) => ((D[k] || {}).elements || []).find(e => e.aid === f);
+const focusText = (k, f) => { const el = findEl(k, f); return el ? `the ${/^[A-Z][a-z]/.test(el.name || '') ? low(el.name) : el.name || 'element'} (${aidOf(el)})` : f === (D[k] || {}).aid ? `the screen (${f})` : f; };
+const focusHtml = (k, f) => { const el = findEl(k, f); return el ? `${E(el.name || '')} <code>${E(aidOf(el))}</code>` : f === (D[k] || {}).aid ? `the screen <code>${E(f)}</code>` : F(f); };
+const landsOn = (k, o) => o.to && !o.end && D[o.to] ? o.to : k;
+const wayKind = v => v.kind || 'way in';
+function wayHtml(v, button) {
+  const n = D[v.to], on = v.on && v.on.length ? ` · ${v.on.map(x => PLAT[x] ? PLAT[x].name : x).join(', ')} only` : '';
+  return `<li><div class="er"><b>${E(v.label || v.id)}</b><span class="role">${E(wayKind(v))}${E(on)}</span></div><div class="sub">Opens ${E(n.id)} ${E(n.name)}${v.cond ? ` <em>[${E(v.cond)}]</em>` : ''}</div>${v.url ? `<code>${E(v.url)}</code>` : ''}${v.note ? `<div>${F(v.note)}</div>` : ''}${evs(v).map(it => `<div>Event <code>${E(it.ev)}</code>${by(it)}</div>`).join('')}${button ? `<div class="btns"><button class="btn" data-entry="${E(v.id)}">Walk from here</button></div>` : ''}</li>`;
+}
+const elId = (k, x) => { const el = (D[k].elements || []).find(e => e.aid === x.el); return el ? aidOf(el) : x.el; };
+const aidTag = (k, x) => x.el ? ` <code class="aid">${E(elId(k, x))}</code>` : '';
+const pretty = v => typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+const lands = n => { const en = n.enter || {}, p = []; if (en.api) p.push(`calls ${en.api}`); for (const it of evs(en)) p.push(it.evBy === 'server' ? `the server sends ${it.ev}` : `fires ${it.ev}`); return p.length ? ', which ' + p.join(' and ') : ''; };
+
+function http(summary, api, req, res) {
+  const rs = res.filter(r => r[1] !== undefined);
+  if (req === undefined && !rs.length) return '';
+  let h = `<details class="http"${st.http ? ' open' : ''}><summary>${E(summary)}</summary>`;
+  if (req !== undefined) {
+    h += `<div class="hh">Request <code>${E(api || '')}</code></div>`;
+    if (req && typeof req === 'object' && !Array.isArray(req)) {
+      for (const [key, label] of [['path', 'Path params'], ['query', 'Query params'], ['headers', 'Headers'], ['body', 'Body']]) if (req[key] !== undefined) h += `<div class="hl">${label}</div><pre>${E(pretty(req[key]))}</pre>`;
+    } else h += `<pre>${E(pretty(req))}</pre>`;
+  }
+  for (const [code, body] of rs) h += `<div class="hh">Response ${chip({code: code || '200'})}</div><pre>${E(pretty(body))}</pre>`;
+  return h + '</details>';
+}
+const httpBtn = show => show ? `<button class="btn" data-http="1" aria-pressed="${st.http}">${st.http ? 'Hide' : 'Show'} HTTP details</button>` : '';
+const enterHttp = n => { const en = n.enter || {}; return http('Request and response', en.api, en.req, en.res !== undefined ? [[en.code || '200', en.res]] : []); };
+
+function tally(w) {
+  const t = [0, 0, 0, 0];
+  for (const e of w.log) {
+    if (e.enter) { const en = D[e.enter].enter || {}; if (en.api) t[1]++; t[2] += evs(en).length; if (e.via) t[2] += evs(ENTRY[e.via]).length; continue; }
+    const {x, o} = OUT[e.id];
+    t[0]++; if (x.api) t[1]++; t[2] += evs(o).length; if (o.save) t[3]++;
+  }
+  return t;
+}
+
+const list = v => Array.isArray(v) ? v : v ? [v] : [];
+const SAYS = new Set(['shows', 'sends', 'skips', 'clears', 'asks', 'opens', 'keeps', 'returns', 'saves', 'hides', 'disables', 'enables', 'moves', 'starts', 'stops', 'retries', 're-checks', 'rechecks', 'redirects', 'adds', 'removes', 'updates', 'lists', 'marks', 'sets', 'logs', 'displays', 'focuses', 'announces', 'reads', 'calls', 'loads', 'reloads', 'refreshes', 'navigates', 'goes', 'closes', 'resets', 'uses', 'blocks', 'prefills', 'pre-fills', 'remembers', 'stores', 'creates', 'deletes', 'emails', 'notifies', 'prompts', 'requests', 'validates', 'checks', 'resends', 're-sends', 'takes', 'puts', 'toggles', 'highlights', 'scrolls', 'expands', 'collapses', 'copies', 'downloads', 'uploads', 'shares', 'tracks', 'fetches', 'polls', 'waits', 'locks', 'unlocks', 'signs', 'plays', 'vibrates', 'reverts', 'restores', 'replaces', 'fills', 'applies', 'offers', 'suggests', 'warns', 'confirms', 'cancels', 'submits', 'selects', 'sorts', 'filters', 'counts', 'falls', 'jumps', 'leaves', 'stays', 'returns', 'shakes', 'disconnects', 'reconnects', 'queues', 'syncs', 'caches', 'charges', 'refunds', 'books', 'reserves', 'releases', 'expires', 'renews']);
+function sentences(t) {
+  const out = [];
+  let cur = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    cur += c;
+    if (c === '“') q = true; else if (c === '”') q = false; else if (c === '"') q = !q;
+    if (!q && c === '.' && t[i + 1] === ' ' && /[A-Z“"`]/.test(t[i + 2] || '') && !/\b(e\.g|i\.e|etc|vs)\.$/i.test(cur)) { out.push(cur.slice(0, -1).trim()); cur = ''; }
+  }
+  if (cur.trim()) out.push(cur.trim().replace(/\.$/, ''));
+  return out;
+}
+const said = t => SAYS.has(t.split(/\s/)[0].toLowerCase()) ? 'it ' + low(t) : /^[A-Z]([a-z]|\s)/.test(t) ? low(t) : t;
+function arrive(k, focusSet) {
+  const n = D[k], en = n.enter || {}, p = [];
+  if (en.api) p.push(`the app calls ${en.api}`);
+  for (const it of evs(en)) p.push(it.evBy === 'server' ? `the server sends ${it.ev}` : `${it.ev} fires`);
+  if (en.focus && !focusSet) p.push(`focus starts on ${focusText(k, en.focus)}`);
+  if (en.announce) p.push(`${reader()} announces “${en.announce}”`);
+  return p;
+}
+const named = n => `${n.id} ${n.name}${n.aid ? ` (${n.aid})` : ''}`;
+function scenario(steps, name, givens, pad, tags, tagPlatform, from) {
+  const w = walk(steps, from), v = from && ENTRY[from], sk = w.path[0], s = D[sk], L = [], first = arrive(sk), step = (word, lines) => lines.forEach((t, i) => L.push(`${pad}  ${i ? 'And' : word} ${t}`));
+  if (tags) L.push(`${pad}${tags}`);
+  L.push(`${pad}Scenario: ${name}${tagPlatform && st.pl ? ` (${PLAT[st.pl].name})` : ''}`);
+  if (v) {
+    step('Given', givens);
+    L.push(`${pad}  When ${v.act ? who(v.act) : `the user opens the ${wayKind(v)} “${v.label || v.id}”`}${v.url ? ` (${v.url})` : ''}${v.cond ? ` [${v.cond}]` : ''}`);
+    step('Then', [`they land on ${named(s)}`, ...(v.note ? sentences(plain(v.note)).map(said) : []), ...evs(v).map(it => it.evBy === 'server' ? `the server sends ${it.ev}` : `${it.ev} fires`), ...first]);
+  } else if (first.length) { step('Given', givens); L.push(`${pad}  When the user opens ${named(s)}`); step('Then', first); }
+  else step('Given', [...givens, `the user is on ${named(s)}`]);
+  for (const e of w.log) {
+    if (!e.id) continue;
+    const {k, x, o} = OUT[e.id], t = [];
+    if (x.api) t.push(o.code === 'Timeout' ? `${x.api} times out` : `${x.api} returns ${o.code}`);
+    if (o.note) sentences(plain(o.note)).forEach(n => t.push(said(n)));
+    for (const it of evs(o)) t.push(it.evBy === 'server' ? `the server sends ${it.ev}` : `${it.ev} fires`);
+    if (o.save) t.push(`it saves ${plain(o.save)}`);
+    if (o.announce) t.push(`${reader()} announces “${o.announce}”`);
+    if (o.end) t.push(`they leave the flow: ${o.end}`);
+    else if (o.to && o.to !== k) t.push(`they land on ${named(D[o.to])}`, ...arrive(o.to, !!o.focus));
+    else t.push(`they stay on ${D[k].id}`);
+    if (o.focus && !o.end) t.push(`focus moves to ${focusText(landsOn(k, o), o.focus)}`);
+    L.push(`${pad}  When ${who(x.act)}${x.el ? ` (${elId(k, x)})` : ''}${x.cond ? ` [${x.cond}]` : ''}${o.cond ? ` [${o.cond}]` : ''}`);
+    step('Then', t);
+  }
+  return L.join('\n');
+}
+const testCase = () => scenario(st.steps, onPreset() ? PRE[st.p].full : st.from && ENTRY[st.from] ? `Custom path from ${ENTRY[st.from].label || st.from}` : 'Custom path', [...list(FLOW.given), ...(onPreset() ? list(PRE[st.p].given) : [])], '', '', true, st.from);
+function routes() {
+  // How each screen is reached in the exported scenarios: the shortest start of an example path that gets there
+  // (with its preconditions and setup steps), preferring paths from the usual start; else the shortest route
+  // through the tree, from the usual start or a way in.
+  const cost = r => r.steps.length + (r.from ? 1000 : 0) + (r.guess ? 100000 : 0);
+  const r = {[START]: {steps: [], given: [], from: ''}};
+  const offer = (k, c) => { if (!r[k] || cost(c) < cost(r[k])) r[k] = c; };
+  for (const p of PRE) {
+    const from = entryOf(p), base = {from, given: list(p.given)};
+    let cur = from ? ENTRY[from].to : START;
+    if (from) offer(cur, {steps: [], ...base});
+    p.steps.forEach((id, i) => {
+      const o = OUT[id] && OUT[id].o;
+      if (!o || !cur) return;
+      if (o.end) { cur = null; return; }
+      if (o.to && D[o.to]) cur = o.to;
+      offer(cur, {steps: p.steps.slice(0, i + 1), ...base});
+    });
+  }
+  for (const e of ENTRIES) offer(e.to, {steps: [], given: [], from: e.id, guess: true});
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const k of Object.keys(r)) for (const x of D[k].exits || []) for (const o of x.out || []) {
+      if (!o.to || o.end || o.to === k || !D[o.to]) continue;
+      const c = {steps: r[k].steps.concat(o.id), given: r[k].given, from: r[k].from, guess: true};
+      if (!r[o.to] || (r[o.to].guess && cost(c) < cost(r[o.to]))) { r[o.to] = c; changed = true; }
+    }
+  }
+  return r;
+}
+function allTests() {
+  const R = routes(), walked = new Set(), skipped = [], bg = list(FLOW.given), out = [], tags = PRE.map(p => ['@example', ...(entryOf(p) ? ['@entry-' + entryOf(p)] : [])]);
+  const L = [`Feature: ${$('h1').textContent.trim()}${st.pl ? ` (${PLAT[st.pl].name})` : ''}`];
+  if (bg.length) { L.push('', '  Background:'); bg.forEach((g, i) => L.push(`    ${i ? 'And' : 'Given'} ${g}`)); }
+  PRE.forEach(p => walk(p.steps, entryOf(p)).log.forEach(e => { if (e.id) walked.add(e.id); }));
+  const rank = i => (entryOf(PRE[i]) ? 1000 : 0) + i;
+  for (const k of KEYS) for (const x of D[k].exits || []) for (const o of x.out || []) {
+    let best = -1;
+    PRE.forEach((p, i) => { const at = p.steps.indexOf(o.id); if (at >= 0 && (best < 0 || rank(i) + at < rank(best) + PRE[best].steps.indexOf(o.id))) best = i; });
+    const tag = '@' + o.id.replace(/\s+/g, '-');
+    if (best >= 0 && PRE[best].steps.indexOf(o.id) === PRE[best].steps.length - 1) { tags[best].push(tag); continue; }
+    const route = best >= 0 ? {steps: PRE[best].steps.slice(0, PRE[best].steps.indexOf(o.id) + 1), given: list(PRE[best].given), from: entryOf(PRE[best])} : R[k] ? {steps: R[k].steps.concat(o.id), given: R[k].given, from: R[k].from} : null;
+    if (!route) { skipped.push(o.id); continue; }
+    out.push(scenario(route.steps, `${D[k].id}: ${plain(x.act)}${x.cond ? ` [${x.cond}]` : ''}${o.cond ? ` [${o.cond}]` : ''}${o.code ? ' → ' + o.code : ''}`, route.given, '  ', tag, false, route.from));
+  }
+  const used = new Set(PRE.map(entryOf).filter(Boolean)), ways = ENTRIES.filter(forPl), extra = ways.filter(e => !used.has(e.id));
+  PRE.forEach((p, i) => L.push('', scenario(p.steps, p.full, list(p.given), '  ', tags[i].join(' '), false, entryOf(p))));
+  extra.forEach(e => L.push('', scenario([], `Way in: ${e.label || e.id} (${wayKind(e)})`, [], '  ', '@entry-' + e.id, false, e.id)));
+  out.forEach(t => L.push('', t));
+  if (skipped.length) L.push('', `  # No scenario, because their screen can't be reached from ${D[START].id} or a way in: ${skipped.join(', ')}`);
+  return {text: L.join('\n'), n: PRE.length + extra.length + out.length, walked: walked.size, total: Object.keys(OUT).length, ways: ways.length, waysWalked: ways.filter(e => used.has(e.id)).length, guessed: KEYS.filter(k => R[k] && R[k].guess && R[k].steps.length).map(k => D[k].id)};
+}
+
+const fig = $('#fig'), svg = $('#tree');
+const R = 22, TOP = 36, ROW = 110;
+const COLS = Math.min(3, Math.max(1, ...KEYS.map(k => (D[k].col || 0) + 1)));
+const MAXROW = Math.max(0, ...KEYS.map(k => D[k].row || 0));
+const XF = [[.5], [.3, .74], [.22, .55, .86]][COLS - 1];
+function draw(w) {
+  const W = fig.clientWidth;
+  if (!W || !KEYS.length) return;
+  const X = c => Math.round(c === 0 && COLS > 1 ? Math.max(76, W * XF[0]) : W * XF[c]);
+  const P = k => ({x: X(Math.min(D[k].col || 0, COLS - 1)), y: TOP + (D[k].row || 0) * ROW});
+  const H = TOP + MAXROW * ROW + R + 34;
+  const f = n => Math.round(n * 10) / 10;
+  const has = (a, b) => EDGES.some(e => e[0] === a && e[1] === b);
+  const blocked = (a, b) => { const p = P(a), q = P(b); return KEYS.some(k => k !== a && k !== b && P(k).x === p.x && P(k).y > Math.min(p.y, q.y) && P(k).y < Math.max(p.y, q.y)); };
+  const looped = (a, b) => { const p = P(a), q = P(b); return p.x === q.x && (q.y < p.y || blocked(a, b)); };
+  const outer = (a, b, via) => via === 'left' || via === 'right' ? via : looped(a, b) ? (P(a).x < W / 2 ? 'left' : 'right') : '';
+  const lane = {}, used = {};
+  EDGES.forEach(([a, b, , via], i) => { const sd = outer(a, b, via); if (sd) { used[sd] = used[sd] || 0; lane[i] = used[sd]++; } });
+  const line = (a, b, i, via) => {
+    const p = P(a), q = P(b), sd = outer(a, b, via);
+    if (sd) {
+      const side = sd === 'left' ? -1 : 1, v = q.y < p.y ? -10 : q.y > p.y ? 10 : 0;
+      const g = side < 0 ? Math.max(6, Math.min(p.x, q.x) - R - 46 - lane[i] * 8) : Math.min(W - 6, Math.max(p.x, q.x) + R + 46 + lane[i] * 8);
+      return `M${p.x + side * (R + 3)} ${p.y}H${g - side * 10}Q${g} ${p.y} ${g} ${p.y + v}V${q.y - v}Q${g} ${q.y} ${g - side * 10} ${q.y}H${q.x + side * (R + 8)}`;
+    }
+    if (p.x === q.x) return `M${p.x} ${p.y + R + 30}V${q.y - R - 8}`;
+    const dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+    const off = has(b, a) ? -4 : 0, ox = -uy * off, oy = ux * off;
+    return `M${f(p.x + ux * (R + 3) + ox)} ${f(p.y + uy * (R + 3) + oy)}L${f(q.x - ux * (R + 8) + ox)} ${f(q.y - uy * (R + 8) + oy)}`;
+  };
+  const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="ah ${c}" d="M0 0L10 5L0 10z"/></marker>`;
+  let s = `<defs>${mk('am', '')}${mk('ac', 'c')}${mk('aw', 'w')}</defs>`;
+  EDGES.forEach(([a, b, t, via], i) => { s += `<path class="e ${t}" d="${line(a, b, i, via)}" marker-end="url(#a${t === 'r' ? 'c' : 'm'})"/>`; });
+  EDGES.forEach(([a, b, t, via], i) => { if (w.edges.has(a + '>' + b)) s += `<path class="on ${t}${fresh === a + '>' + b ? ' fresh' : ''}" pathLength="1" d="${line(a, b, i, via)}" marker-end="url(#a${t === 'r' ? 'c' : 'w'})"/>`; });
+  for (const k of KEYS) {
+    const n = D[k], p = P(k), cur = k === w.cur && !w.end, on = w.seen.has(k);
+    const nw = waysTo(k).length, label = `${n.id} ${n.name}${cur ? ', current step' : on ? ', walked' : ''}${nw ? `, ${nw} way${nw > 1 ? 's' : ''} in` : ''}`;
+    const way = nw ? `<g class="way"><circle cx="${p.x - 15}" cy="${p.y - 15}" r="7"/><path d="M${p.x - 18} ${p.y - 18}L${p.x - 12.5} ${p.y - 12.5}M${p.x - 16} ${p.y - 12.5}H${p.x - 12.5}V${p.y - 16}"/></g>` : '';
+    s += `<g class="n ${E(n.kind || 'main')}${on ? ' on' : ''}${cur ? ' cur' : ''}${k === st.sel ? ' sel' : ''}" data-k="${E(k)}" tabindex="0" role="button" aria-label="${E(label)}"><circle class="halo" cx="${p.x}" cy="${p.y}" r="${R + 7}"/><circle class="ring" cx="${p.x}" cy="${p.y}" r="${R}"/><g class="ic" transform="translate(${p.x - 12} ${p.y - 12})">${ICON[n.icon] || '<circle cx="12" cy="12" r="4"/>'}</g>${way}<text x="${p.x}" y="${p.y + R + 21}" text-anchor="middle">${E(n.short || n.name)}</text></g>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  svg.innerHTML = s;
+}
+
+function item(e) {
+  if (e.enter) {
+    const n = D[e.enter], en = n.enter || {}, v = e.via && ENTRY[e.via];
+    const via = v ? `${v.url ? `<dt>Link</dt><dd><code>${E(v.url)}</code></dd>` : ''}${v.cond ? `<dt>When</dt><dd>${F(v.cond)}</dd>` : ''}${v.note ? `<dt>Result</dt><dd>${F(v.note)}</dd>` : ''}${evs(v).length ? `<dt>Event</dt><dd>${evs(v).map(it => `<code>${E(it.ev)}</code>${by(it)}`).join('<br>')}</dd>` : ''}` : '';
+    return `<li class="en"><b>${v ? `${E(v.label || v.id)} (${E(wayKind(v))}) opens` : 'Opens'} ${E(n.id)} ${E(n.name)}</b><dl class="kv">${via}${n.aid ? `<dt>Screen</dt><dd><code>${E(n.aid)}</code></dd>` : ''}${en.api ? `<dt>API</dt><dd><code>${E(en.api)}</code></dd>` : ''}${evs(en).length ? `<dt>Event</dt><dd>${evs(en).map(it => `<code>${E(it.ev)}</code>${by(it)}`).join('<br>')}</dd>` : ''}${en.focus ? `<dt>Focus</dt><dd>${focusHtml(e.enter, en.focus)}</dd>` : ''}${en.announce ? `<dt>Announces</dt><dd>“${E(en.announce)}”</dd>` : ''}</dl>${enterHttp(n)}</li>`;
+  }
+  const {k, x, o} = OUT[e.id];
+  return `<li><b>${E(D[k].id)}: ${E(x.act)}</b>${conds(x, o)}<dl class="kv">${x.el ? `<dt>Element</dt><dd><code>${E(elId(k, x))}</code></dd>` : ''}${x.api ? `<dt>API</dt><dd><code>${E(x.api)}</code> ${chip(o)}</dd>` : ''}${o.note ? `<dt>Result</dt><dd>${F(o.note)}</dd>` : ''}${evs(o).length ? `<dt>Event</dt><dd>${evs(o).map(it => `<code>${E(it.ev)}</code>${by(it)}`).join('<br>')}</dd>` : ''}${o.save ? `<dt>Saves</dt><dd>${F(o.save)}</dd>` : ''}${o.announce ? `<dt>Announces</dt><dd>“${E(o.announce)}”</dd>` : ''}${o.focus ? `<dt>Focus</dt><dd>${focusHtml(landsOn(k, o), o.focus)}</dd>` : ''}<dt>Then</dt><dd>${E(dest(k, o))}</dd></dl>${x.api ? http('Request and response', x.api, x.req, [[o.code, o.res]]) : ''}</li>`;
+}
+
+function journey(w) {
+  const n = D[w.cur], count = st.steps.length;
+  const v = st.from && ENTRY[st.from];
+  const where = onPreset() ? `${PRE[st.p].full}, step ${count} of ${PRE[st.p].steps.length}` : `Your own path${v ? ` from ${v.label || v.id}` : ''}, ${count} step${count === 1 ? '' : 's'}`;
+  const stuck = !w.end && !(n.exits || []).length;
+  let h = w.end ? `<h2 class="now" tabindex="-1">Path complete</h2><p class="sub">Left the flow from ${E(n.id)}: ${E(w.end)}.</p>` : stuck ? `<h2 class="now" tabindex="-1">Path complete</h2><p class="sub">Reached ${E(n.id)} ${E(n.name)}, the end of this flow.</p>` : `<h2 class="now" tabindex="-1">Now on ${E(n.id)} · ${E(n.name)}</h2><p class="sub">${E(where)}</p>`;
+  h += `<ol class="crumbs" aria-label="Screens walked">${v ? `<li class="via">${E(v.label || v.id)}</li>` : ''}${w.path.map(k => `<li>${E(D[k].id)}</li>`).join('')}</ol>`;
+  h += `<div class="btns"><button class="btn" id="undo"${count ? '' : ' disabled'}>Undo step</button><button class="btn" id="reset">Start over</button>${httpBtn(logHas(w))}</div>`;
+  const pic = (n.images || []).length ? zoom(w.cur, 0) : '';
+  const next = !w.end && (n.exits || []).length ? `<div><h3>What happens next?</h3><div class="choices">${n.exits.map(x => x.out.map(o => `<button class="ch" data-o="${E(o.id)}"><span>${E(x.act)}${conds(x)}${aidTag(w.cur, x)}</span><span class="r">${chip(o)}${o.cond ? `<em>[${E(o.cond)}]</em> ` : ''}${E(dest(w.cur, o))}</span>${o.note ? `<span class="g">${E(gist(o.note))}</span>` : ''}</button>`).join('')).join('')}</div></div>` : '';
+  if (pic || next) h += `<div class="step${pic && next ? ' pic' : ''}">${pic}${next}</div>`;
+  if (!count && ENTRIES.length) h += `<h3>Other ways in</h3><div class="btns">${st.from ? `<button class="btn" data-entry="">Usual start: ${E(D[START].short || D[START].name)}</button>` : ''}${ENTRIES.filter(e => e.id !== st.from).map(e => `<button class="btn" data-entry="${E(e.id)}">${E(e.label || e.id)}</button>`).join('')}</div>`;
+  h += `<h3>Journey log</h3><ol class="log">${w.log.map(item).join('')}</ol>`;
+  h += `<div class="btns"><button class="btn main" id="copy">Copy as test case</button></div><details id="tcd"><summary>Show the test case</summary><pre id="tc">${E(testCase())}</pre></details>`;
+  return h;
+}
+
+function a11y(k) {
+  const n = D[k], P0 = st.pl ? PLAT[st.pl] : null, els = n.elements || [], notes = (n.a11y || []).filter(forPl);
+  let h = '<h3>Accessibility</h3>';
+  if (n.system) h += '<p class="sub">Shown by the operating system, so it has no IDs of ours. UI tests answer it with the platform’s system-alert handling.</p>';
+  if (P0 && els.length) h += `<p class="sub">${P0.name}: the ID goes in ${E(P0.id)}; the label is the ${E(P0.label)}, read by ${P0.reader}.</p>`;
+  const en = n.enter || {};
+  if (en.focus || en.announce) h += `<p>When it opens: ${[en.focus ? `focus starts on ${focusHtml(k, en.focus)}` : '', en.announce ? `${E(reader())} announces “${E(en.announce)}”` : ''].filter(Boolean).join('; ')}.</p>`;
+  if (els.length) h += `<p class="sub">In reading order, the order ${E(reader())} reaches them.</p><ol class="els">${els.map((el, i) => `<li><div class="er"><b><span class="num">${i + 1}</span>${E(el.name || el.aid)}</b>${el.role ? `<span class="role">${E(el.role)}</span>` : ''}</div><code>${E(aidOf(el))}</code>${el.label ? `<div class="sub">Label “${E(el.label)}”</div>` : ''}${el.note ? `<div class="sub">${F(el.note)}</div>` : ''}</li>`).join('')}</ol>`;
+  if (notes.length) h += `<ul class="ul">${notes.map(a => `<li>${F(noteText(a))}</li>`).join('')}</ul>`;
+  if (!els.length && !notes.length && !en.focus && !en.announce && !n.system) h += '<p class="sub">Only the rules for every screen.</p>';
+  return h;
+}
+
+function card(k) {
+  const n = D[k], en = n.enter || {};
+  const badge = (n.system ? '<span class="badge">System</span>' : '') + (n.kind === 'detour' || n.kind === 'goal' ? `<span class="badge">${n.kind === 'goal' ? 'Goal' : 'Detour'}</span>` : '');
+  let h = `<h2 class="now" tabindex="-1">${E(n.id)} · ${E(n.name)}${badge}</h2>${n.intro ? `<p class="sub">${F(n.intro)}</p>` : ''}${gallery(k)}${linkRow(n.links)}`;
+  if (screenHas(k)) h += `<div class="btns">${httpBtn(true)}</div>`;
+  const ways = waysTo(k);
+  if (ways.length || (k === START && ENTRIES.length)) h += `<h3>Ways in</h3><ul class="ways">${k === START ? '<li><b>The usual start of the flow</b></li>' : ''}${ways.map(v => wayHtml(v, true)).join('')}</ul>`;
+  h += `<h3>On enter</h3><dl class="kv">${n.aid ? `<dt>Screen</dt><dd><code>${E(n.aid)}</code></dd>` : ''}<dt>API</dt><dd>${en.api ? `<code>${E(en.api)}</code>` : 'None'}${en.note ? `<div class="sub">${F(en.note)}</div>` : ''}</dd><dt>Event</dt><dd>${evs(en).length ? evs(en).map(it => `<code>${E(it.ev)}</code>${by(it)}`).join('<br>') : 'None'}</dd></dl>${enterHttp(n)}`;
+  if (en.warn) h += `<p class="note warn">${F(en.warn)}</p>`;
+  h += a11y(k) + '<h3>Exits</h3>';
+  h += (n.exits || []).map(x => `<div class="exit"><p><b>${E(x.act)}</b>${conds(x)}${aidTag(k, x)}</p>${x.api ? `<p class="api"><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''}</p>` : ''}<ul class="outs">${x.out.map(o => `<li>${chip(o)}${o.cond ? `<em>[${E(o.cond)}]</em> ` : ''}${o.to && o.to !== k ? `→ <button class="go" data-go="${E(o.to)}">${E(D[o.to].id)} ${E(D[o.to].name)}</button>` : E(o.end ? '→ ' + o.end : 'Stays here')}${o.note ? `<div>${F(o.note)}</div>` : ''}${evs(o).map(it => `<div>Event <code>${E(it.ev)}</code>${by(it)}</div>`).join('')}${o.save ? `<div>Saves ${F(o.save)}</div>` : ''}${o.announce ? `<div>Announces “${E(o.announce)}”</div>` : ''}${o.focus ? `<div>Focus → ${focusHtml(landsOn(k, o), o.focus)}</div>` : ''}</li>`).join('')}</ul>${x.api ? http('Request and responses', x.api, x.req, x.out.map(o => [o.code, o.res])) : ''}</div>`).join('') || '<p class="sub">No exits: the flow ends here.</p>';
+  if (n.extra) h += `<p class="note">${F(n.extra)}</p>`;
+  return h;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const day = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}` : String(d || ''); };
+const csvCell = v => /[",\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+const toCsv = (head, rows) => [head, ...rows].map(r => r.map(csvCell).join(',')).join('\n');
+const tableHtml = (head, rows, code) => `<div class="tw"><table class="stack"><thead><tr>${head.map(x => `<th>${E(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-l="${E(head[i])}">${i === code && c ? `<code>${E(c)}</code>` : E(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const cbtn = (kind, label, main) => `<div class="btns"><button class="btn${main ? ' main' : ''}" data-copy="${kind}" data-label="${E(label)}">${E(label)}</button></div>`;
+function parseEv(ev) {
+  const m = /^\s*([^\s{]+)\s*(?:\{(.*)\})?\s*$/.exec(ev || '');
+  if (!m) return {name: String(ev).trim(), props: []};
+  return {name: m[1], props: (m[2] || '').split(',').map(p => p.trim()).filter(Boolean).map(p => { const i = p.indexOf(':'), key = (i < 0 ? p : p.slice(0, i)).trim(); return [key.replace(/\?$/, ''), i < 0 ? '' : p.slice(i + 1).trim(), key.endsWith('?')]; })};
+}
+function events() {
+  const map = new Map();
+  const add = (ev, evBy, where) => {
+    if (!ev) return;
+    const {name, props} = parseEv(ev);
+    if (!map.has(name)) map.set(name, {props: new Map(), by: new Set(), where: []});
+    const e = map.get(name);
+    for (const [key, val, opt] of props) { if (!e.props.has(key)) e.props.set(key, {vals: new Set(), opt: false}); const pr = e.props.get(key); if (val) pr.vals.add(val); if (opt) pr.opt = true; }
+    e.by.add(evBy === 'server' ? 'server' : 'app');
+    e.where.push(where);
+  };
+  for (const k of KEYS) {
+    const n = D[k], en = n.enter || {};
+    for (const it of evs(en)) add(it.ev, it.evBy, `${n.id} on enter`);
+    for (const x of n.exits || []) for (const o of x.out || []) for (const it of evs(o)) add(it.ev, it.evBy, `${n.id} ${plain(x.act)}${o.code ? ' → ' + o.code : ''}`);
+  }
+  return [...map].map(([name, e]) => [name, [...e.props].map(([key, pr]) => { const bits = [...pr.vals].join(', ') + (pr.opt ? `${pr.vals.size ? '; ' : ''}optional` : ''); return bits ? `${key} (${bits})` : key; }).join(', '), [...e.by].join(' and '), e.where.join('; ')]);
+}
+function endpoints() {
+  const groups = new Map();
+  const add = (api, row) => { if (!groups.has(api)) groups.set(api, []); groups.get(api).push([api, ...row]); };
+  for (const k of KEYS) {
+    const n = D[k], en = n.enter || {};
+    if (en.api) add(en.api, [en.code || '200', `Loads ${n.id} ${n.name}`, `${n.id} on enter`]);
+    for (const x of n.exits || []) if (x.api) for (const o of x.out || []) {
+      const go = o.end ? '→ ' + o.end : o.to && o.to !== k ? `→ ${D[o.to].id} ${D[o.to].short}` : '';
+      const what = [o.note ? gist(o.note) : '', go].filter(Boolean).join(' ') || 'Stays here';
+      add(x.api, [o.code || '', what, `${n.id} ${plain(x.act)}`]);
+    }
+  }
+  return [...groups.values()].flat();
+}
+function ids() {
+  const rows = [];
+  for (const k of KEYS) {
+    const n = D[k];
+    if (n.aid) rows.push([n.id, n.aid, 'Screen root', '', 'screen']);
+    for (const el of n.elements || []) rows.push([n.id, aidOf(el), el.name || '', el.label || '', el.role || '']);
+  }
+  return rows;
+}
+function rules() {
+  const r = FLOW.rules || {}, open = FLOW.open || [], a = (r.a11y || []).filter(forPl), on = st.pl ? ` for ${PLAT[st.pl].name}` : '';
+  let h = '<h2>All screens</h2><p class="sub">Rules that apply to every screen, plus tables and exports built from the screen cards.</p>';
+  if ((FLOW.links || []).length) h += `<h3>References</h3>${linkRow(FLOW.links)}`;
+  const sc = FLOW.scope || {};
+  if (list(sc.in).length || list(sc.out).length) h += `<h3>Scope</h3><div class="scope">${list(sc.in).length ? `<div><h4>In scope</h4><ul class="ul">${list(sc.in).map(t => `<li>${F(t)}</li>`).join('')}</ul></div>` : ''}${list(sc.out).length ? `<div><h4>Out of scope</h4><ul class="ul">${list(sc.out).map(t => `<li>${F(t)}</li>`).join('')}</ul></div>` : ''}</div>`;
+  if (ENTRIES.length) h += `<h3>Ways in</h3><p class="sub">Besides the usual start on ${E(D[START].id)} ${E(D[START].name)}, users can arrive here.</p><ul class="ways">${ENTRIES.map(v => wayHtml(v, true)).join('')}</ul>`;
+  if (PRE.length || Object.keys(OUT).length) {
+    const t = allTests();
+    const one = PRE.length === 1, wayBit = t.ways ? ` and ${t.waysWalked} of the ${t.ways} way${t.ways === 1 ? '' : 's'} in` : '', cover = PRE.length ? `The example path${one ? ' covers' : 's cover'} ${t.walked} of the ${t.total} outcomes${wayBit}. The export has ${t.n} Gherkin scenarios${on}: ${one ? 'the example path' : `the ${PRE.length} example paths`}, plus one for each other outcome${t.ways > t.waysWalked ? ' and way in' : ''}, tagged with its id.` : `There are no example paths yet. The export has ${t.n} Gherkin scenarios${on}, one for each outcome, tagged with its outcome id.`;
+    const guess = !t.guessed.length ? '' : PRE.length ? ` No example path reaches ${t.guessed.join(', ')}, so those scenarios take the shortest route, which can skip setup steps.` : ' Each takes the shortest route through the tree, which can skip setup steps, so add example paths.';
+    h += `<h3>Test cases</h3><p>${cover}${guess}</p>${cbtn('tests', 'Copy all test cases', true)}<details class="exp"><summary>Show all ${t.n} scenarios</summary><pre>${E(t.text)}</pre></details>`;
+  }
+  if ((r.nav || []).length) h += `<h3>Navigation and errors</h3><table><thead><tr><th>Situation</th><th>What happens</th></tr></thead><tbody>${r.nav.map(([x, y]) => `<tr><td>${F(x)}</td><td>${F(y)}</td></tr>`).join('')}</tbody></table>`;
+  const sec = (FLOW.security || []).filter(forPl);
+  if (sec.length) h += `<h3>Security and privacy${st.pl ? ' on ' + PLAT[st.pl].name : ''}</h3><ul class="ul">${sec.map(x => `<li>${F(noteText(x))}</li>`).join('')}</ul>`;
+  if (a.length) h += `<h3>Accessibility${st.pl ? ' on ' + PLAT[st.pl].name : ''}</h3><ul class="ul">${a.map(x => `<li>${F(noteText(x))}</li>`).join('')}</ul>`;
+  const idr = ids();
+  if (r.ids || PLATS.length || idr.length) {
+    h += `<h3>Accessibility IDs</h3>${r.ids ? `<p>${F(r.ids)}</p>` : ''}`;
+    if (PLATS.length) h += tableHtml(['Platform', 'ID goes in', 'Label is the'], PLATS.map(p => [PLAT[p].name, PLAT[p].id, PLAT[p].label]));
+    if (idr.length) h += `<p class="sub">${idr.length} IDs on ${KEYS.length} screens${on}.</p>${cbtn('ids', 'Copy IDs as CSV')}<details class="exp"><summary>Show every ID</summary>${tableHtml(['Screen', 'ID', 'Element', 'Label', 'Role'], idr, 1)}</details>`;
+  }
+  const evr = events();
+  if (r.analytics || evr.length) {
+    h += `<h3>Analytics</h3>${r.analytics ? `<p>${F(r.analytics)}</p>` : ''}`;
+    if (evr.length) h += `<p class="sub">Tracking plan: ${evr.length} events, ${evr.filter(e => e[2].includes('server')).length} of them sent by the server.</p>${cbtn('events', 'Copy events as CSV')}<details class="exp"><summary>Show the tracking plan</summary>${tableHtml(['Event', 'Properties', 'Sent by', 'Fires on'], evr, 0)}</details>`;
+  }
+  const epr = endpoints();
+  if (epr.length) h += `<h3>Endpoints</h3><p class="sub">${new Set(epr.map(e => e[0])).size} endpoints and ${epr.length} responses the app handles.</p>${cbtn('endpoints', 'Copy endpoints as CSV')}<details class="exp"><summary>Show endpoints and responses</summary>${tableHtml(['Endpoint', 'Code', 'What happens', 'Called from'], epr, 0)}</details>`;
+  const changes = FLOW.changes || [];
+  if (changes.length) h += `<h3 id="changelog" tabindex="-1">Changelog</h3><ul class="ul">${changes.map(c => `<li><b>${E(c.version || '')}</b>${c.date ? `, ${E(day(c.date))}` : ''}<ul class="ul">${list(c.items).map(i => `<li>${F(i)}</li>`).join('')}</ul></li>`).join('')}</ul>`;
+  if (open.length) h += `<h3>Open questions</h3><ul class="ul">${open.map(q => `<li>${F(q)}</li>`).join('')}</ul>`;
+  return h;
+}
+
+function render() {
+  const w = walk(st.steps, st.from);
+  st.steps = w.log.filter(e => e.id).map(e => e.id);
+  if (!D[st.sel]) st.sel = w.cur;
+  if (PLATS.length && !PLATS.includes(st.pl)) st.pl = PLATS[0];
+  draw(w);
+  tally(w).forEach((v, i) => { $('#s' + i).textContent = v; });
+  for (const b of document.querySelectorAll('[data-p]')) b.setAttribute('aria-pressed', String(onPreset() && +b.dataset.p === st.p));
+  for (const b of document.querySelectorAll('[data-pl]')) b.setAttribute('aria-pressed', String(b.dataset.pl === st.pl));
+  for (const t of ['journey', 'screen', 'rules']) {
+    const on = st.tab === t, tab = $('#t-' + t);
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    $('#p-' + t).hidden = !on;
+  }
+  if (st.tab === 'journey') $('#p-journey').innerHTML = journey(w);
+  if (st.tab === 'screen') $('#p-screen').innerHTML = card(st.sel);
+  if (st.tab === 'rules') { const p = $('#p-rules'), was = [...p.querySelectorAll('details')].map(d => d.open); p.innerHTML = rules(); p.querySelectorAll('details').forEach((d, i) => { if (was[i]) d.open = true; }); }
+}
+
+const focusNow = () => { const h = $('[role=tabpanel]:not([hidden]) .now'); if (h) h.focus({preventScroll: true}); };
+function advance(id) {
+  const from = walk(st.steps, st.from).cur;
+  st.steps = st.steps.concat(id);
+  const w = walk(st.steps, st.from);
+  fresh = w.cur !== from ? from + '>' + w.cur : '';
+  clearTimeout(freshTimer);
+  freshTimer = setTimeout(() => { fresh = ''; }, 800);
+  st.sel = w.cur;
+  return w;
+}
+function step(id) {
+  clearTimeout(timer);
+  const r = OUT[id], w = advance(id);
+  if (st.p >= 0 && !prefix(st.steps, PRE[st.p].steps)) st.p = -1;
+  st.tab = 'journey';
+  render();
+  const stuck = !w.end && !(D[w.cur].exits || []).length;
+  say(w.end ? `Path complete: ${w.end}` : stuck ? `Path complete: reached ${D[w.cur].id} ${D[w.cur].name}` : w.cur !== r.k ? `Moved to ${D[w.cur].id} ${D[w.cur].name}` : `Stayed on ${D[w.cur].id}${r.o.code ? ', ' + r.o.code : ''}`);
+  focusNow();
+}
+function play(i) {
+  clearTimeout(timer);
+  st = Object.assign({}, st, {steps: [], from: entryOf(PRE[i]), tab: 'journey', p: i});
+  st.sel = walk([], st.from).cur;
+  fresh = '';
+  const list = PRE[i].steps;
+  if (still) { st.steps = list.slice(); st.sel = walk(st.steps, st.from).cur; render(); say(PRE[i].full); return; }
+  render();
+  let j = 0;
+  const next = () => { if (j >= list.length) { say(PRE[i].full + ', done'); return; } advance(list[j++]); render(); timer = setTimeout(next, 450); };
+  timer = setTimeout(next, 250);
+}
+function select(k) {
+  clearTimeout(timer);
+  st.sel = k;
+  st.tab = 'screen';
+  render();
+  if (innerWidth < 700) $('#panel').scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
+  focusNow();
+}
+function copyText(b, text, target) {
+  const label = b.dataset.label || (b.dataset.label = b.textContent);
+  const done = m => { b.textContent = m; say(m); setTimeout(() => { b.textContent = label; }, 1800); };
+  const manual = () => {
+    let pre = target;
+    if (pre) { const d = pre.closest('details'); if (d) d.open = true; }
+    else {
+      const row = b.closest('.btns') || b;
+      pre = row.nextElementSibling;
+      if (!pre || !pre.classList.contains('fb')) { pre = document.createElement('pre'); pre.className = 'fb'; row.after(pre); }
+      pre.textContent = text;
+    }
+    const r = document.createRange(), sel = getSelection();
+    r.selectNodeContents(pre);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    done('Selected below, copy it from there');
+  };
+  try { navigator.clipboard.writeText(text).then(() => done('Copied'), manual); } catch (err) { manual(); }
+}
+function exportText(kind) {
+  if (kind === 'tests') return allTests().text;
+  if (kind === 'events') return toCsv(['event', 'properties', 'sent_by', 'fires_on'], events());
+  if (kind === 'endpoints') return toCsv(['endpoint', 'code', 'what_happens', 'called_from'], endpoints());
+  if (kind === 'ids') return toCsv(['screen', 'id', 'element', 'label', 'role', 'platform'], ids().map(r => [...r, st.pl ? PLAT[st.pl].name : '']));
+  return '';
+}
+
+const paths = $('.paths'), platBox = $('#plat');
+if (PRE.length) paths.insertAdjacentHTML('beforeend', PRE.map((p, i) => `<button class="chip" data-p="${i}" aria-pressed="false">${E(p.label)}</button>`).join(''));
+else paths.hidden = true;
+if (PLATS.length > 1) platBox.innerHTML = `<span>Platform:</span>${PLATS.map(p => `<button class="chip" data-pl="${p}" aria-pressed="false">${PLAT[p].name}</button>`).join('')}`;
+else if (PLATS.length === 1) platBox.innerHTML = `<span>Platform: ${PLAT[PLATS[0]].name}</span>`;
+else platBox.hidden = true;
+const verBox = $('#ver'), verBits = [FLOW.version && `Version ${FLOW.version}`, FLOW.status, FLOW.updated && `Updated ${day(FLOW.updated)}`].filter(Boolean).map(x => E(String(x)));
+if (verBits.length) { verBox.innerHTML = `<span>${verBits.join(' · ')}</span>` + ((FLOW.changes || []).length ? '<button class="go" id="whatnew">What changed</button>' : ''); verBox.hidden = false; }
+verBox.addEventListener('click', e => { if (!e.target.closest('#whatnew')) return; st.tab = 'rules'; render(); const h = $('#changelog'); if (h) { h.scrollIntoView({block: 'start'}); h.focus({preventScroll: true}); } });
+
+svg.addEventListener('click', e => { const g = e.target.closest('.n'); if (g) select(g.dataset.k); });
+svg.addEventListener('keydown', e => { const g = e.target.closest('.n'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(g.dataset.k); } });
+paths.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) play(+b.dataset.p); });
+platBox.addEventListener('click', e => { const b = e.target.closest('[data-pl]'); if (b) { st.pl = b.dataset.pl; render(); say('Showing ' + PLAT[st.pl].name); } });
+$('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { st.tab = b.dataset.t; render(); } });
+$('.tabs').addEventListener('keydown', e => {
+  const order = ['journey', 'screen', 'rules'], d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!d) return;
+  e.preventDefault();
+  st.tab = order[(order.indexOf(st.tab) + d + 3) % 3];
+  render();
+  $('#t-' + st.tab).focus();
+});
+
+const lb = $('#lb');
+let lbk = '', lbi = 0, lbBack = null;
+function lbShow() {
+  const list = D[lbk].images, im = list[lbi];
+  $('#lb-img').src = im.src;
+  $('#lb-img').alt = im.alt || '';
+  $('#lb-t').textContent = `${D[lbk].id} · ${D[lbk].name}`;
+  $('#lb-c').textContent = (im.caption || '') + (list.length > 1 ? `${im.caption ? ', ' : ''}${lbi + 1} of ${list.length}` : '');
+  $('#lb-prev').hidden = $('#lb-next').hidden = list.length < 2;
+}
+function lbOpen(k, i) {
+  if (!(D[k].images || []).length) return;
+  lbk = k; lbi = i; lbBack = document.activeElement;
+  lbShow();
+  lb.hidden = false;
+  $('#lb-x').focus();
+}
+function lbClose() { lb.hidden = true; if (lbBack && lbBack.isConnected) lbBack.focus(); }
+const lbMove = d => { const n = D[lbk].images.length; lbi = (lbi + d + n) % n; lbShow(); };
+lb.addEventListener('click', e => {
+  if (e.target === lb || e.target.id === 'lb-x') lbClose();
+  else if (e.target.id === 'lb-prev') lbMove(-1);
+  else if (e.target.id === 'lb-next') lbMove(1);
+});
+document.addEventListener('keydown', e => {
+  if (lb.hidden) return;
+  const many = D[lbk].images.length > 1;
+  if (e.key === 'Escape') { e.preventDefault(); lbClose(); }
+  else if (e.key === 'ArrowLeft' && many) lbMove(-1);
+  else if (e.key === 'ArrowRight' && many) lbMove(1);
+  else if (e.key === 'Tab') {
+    const f = [...lb.querySelectorAll('button:not([hidden])')], i = f.indexOf(document.activeElement);
+    e.preventDefault();
+    f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+  }
+});
+
+$('#panel').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.img) lbOpen(b.dataset.img, +b.dataset.i);
+  else if (b.dataset.http) { st.http = !st.http; render(); const t = $('[role=tabpanel]:not([hidden]) [data-http]'); if (t) t.focus(); }
+  else if (b.dataset.o) step(b.dataset.o);
+  else if (b.dataset.go) select(b.dataset.go);
+  else if (b.id === 'undo') { clearTimeout(timer); st.steps = st.steps.slice(0, -1); fresh = ''; st.sel = walk(st.steps, st.from).cur; render(); say('Step undone'); focusNow(); }
+  else if (b.id === 'reset') { clearTimeout(timer); st = Object.assign({}, st, {steps: [], from: '', sel: START, tab: 'journey', p: -1}); fresh = ''; render(); say('Back at the start'); focusNow(); }
+  else if (b.dataset.entry !== undefined) { clearTimeout(timer); const id = ENTRY[b.dataset.entry] ? b.dataset.entry : ''; st = Object.assign({}, st, {steps: [], from: id, tab: 'journey', p: -1}); st.sel = walk([], id).cur; fresh = ''; render(); say(id ? `Opened from ${ENTRY[id].label || id}: ${D[st.sel].id} ${D[st.sel].name}` : 'Back at the start'); focusNow(); }
+  else if (b.id === 'copy') copyText(b, testCase(), $('#tc'));
+  else if (b.dataset.copy) copyText(b, exportText(b.dataset.copy));
+});
+
+const ro = new ResizeObserver(() => draw(walk(st.steps, st.from)));
+ro.observe(fig);
+window.claude?.hot?.snapshot?.(() => st);
+const start = d => { if (d && Array.isArray(d.steps)) st = Object.assign({}, st, d); render(); };
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

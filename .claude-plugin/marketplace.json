@@ -19,6 +19,13 @@
       "source": "./plugins/writing-ste",
       "category": "productivity",
       "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/writing-ste"
+    },
+    {
+      "name": "flow-tree",
+      "description": "Make an HTML page that shows a user flow as a tree of screens. The page gives the API requests, events, accessibility IDs, and test cases of the user flow.",
+      "source": "./plugins/flow-tree",
+      "category": "productivity",
+      "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/flow-tree"
     }
   ]
 }

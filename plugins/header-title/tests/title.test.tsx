@@ -498,7 +498,7 @@ test('the path line adds the branch, or the worktree, and nothing outside git', 
   expect(await pathLine()).toBe('../Projects/my-app  |  ⎇ main')
 
   state.git = () => ({ exitCode: 0, stdout: 'feat/x\n/repo/.git/worktrees/wt-feat\n/repo/.git\n/Users/me/wt-feat\n' })
-  expect(await pathLine()).toBe('../Projects/my-app  |  worktree wt-feat (feat/x)')
+  expect(await pathLine()).toBe('../Projects/my-app  |  🌳 worktree wt-feat (feat/x)')
 
   state.git = () => ({ exitCode: 128, stdout: '' })
   expect(await pathLine()).toBe('../Projects/my-app')

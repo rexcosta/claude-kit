@@ -3,7 +3,7 @@
 The `header-title` mod shows a band above the prompt of Claude Code. The band shows these items:
 
 - The name of the session.
-- The folder, and the git branch or the worktree.
+- The folder, and the git branch (⎇) or the worktree (🌳).
 - The part of the context window that the session uses, the model, and the effort level.
 - The 5-hour limit, the 7-day limit, and the Fable limit. Refer to [The Fable Limit](#the-fable-limit).
 - The status of the turn and of the subagents.

@@ -50,7 +50,7 @@ const readGit = async ($: EngineInterface) => {
   const [branch = '', gitDir, commonDir, top = ''] = lines
   const label = branch === 'HEAD' ? 'detached' : branch
 
-  return gitDir === commonDir ? `⎇ ${label}` : `worktree ${top.split('/').pop()} (${label})`
+  return gitDir === commonDir ? `⎇ ${label}` : `🌳 worktree ${top.split('/').pop()} (${label})`
 }
 
 const toLimit = (window: SessionRateLimit | undefined) =>

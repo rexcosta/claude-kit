@@ -160,6 +160,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | expiry date | TN | 9 | | The last month in which a person can use a card |
 | explainer | TN | 19 | | A sheet that gives the meaning of a label to the user |
 | export file | TN | 19 | | A file that a source makes with a copy of its data |
+| Fable | TN | 19 | | A group of Claude models |
 | failed state | TN | 19 | | The state of a UI component after an operation that gave no result |
 | fallback | TN | 19 | | A different model that the Claude API uses after a refusal |
 | field | TN | 19 | | |
@@ -474,6 +475,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | TypeScript | TN | 19 | | |
 | UI | TN | 19 | | User interface |
 | UK | TN | 19 | | Unique key |
+| ultracode | TN | 19 | | A setting of Claude Code. The `/effort` command can change it. |
 | Unicode | TN | 15 | | |
 | unique key | TN | 19 | | |
 | unit test | TN | 19 | | A test of one function or one type |

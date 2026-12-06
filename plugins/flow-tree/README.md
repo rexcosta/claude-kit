@@ -136,10 +136,10 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
 6. If you changed `flow-tree-template.html`, do a check of `flow-tree-template.html` in a browser:
 
    ```bash
-   python3 -I plugins/flow-tree/skills/flow-tree/scripts/shoot.py plugins/flow-tree/skills/flow-tree/assets/flow-tree-template.html /tmp/flow-tree-shots
+   python3 plugins/flow-tree/skills/flow-tree/scripts/shoot.py plugins/flow-tree/skills/flow-tree/assets/flow-tree-template.html /tmp/flow-tree-shots
    ```
 
-   NOTE: This step uses `Playwright`. The output must show `No script errors or sideways scrolling.` Then examine the screenshots in `/tmp/flow-tree-shots`.
+   NOTE: This step uses `Playwright`. This command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors or sideways scrolling.` Then examine the screenshots in `/tmp/flow-tree-shots`.
 
 7. Do a check of the plugin:
 

@@ -25,6 +25,7 @@ declare module 'claude-code' {
       effort: string | null
       ultracode: boolean
       ultracodeSeen: UltracodeSeen | null
+      fable: Limit | null
     }
   }
 }

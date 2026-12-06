@@ -1,6 +1,6 @@
 {
   "name": "header-title",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A band above the prompt: the session name from /rename, path, usage and status",
   "author": {
     "name": "rexcosta",
@@ -9,5 +9,8 @@
   "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/header-title",
   "repository": "https://github.com/rexcosta/claude-kit",
   "license": "MIT",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": ["api.anthropic.com"]
+  }
 }

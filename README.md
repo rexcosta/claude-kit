@@ -9,6 +9,7 @@ This repository is a marketplace of plugins for Claude Code. The plugins add ski
 | [`header-title`](plugins/header-title) | Mod | Shows a band above the prompt. The band shows the name of the session, the folder, the limits, and the status. |
 | [`writing-ste`](plugins/writing-ste) | Skill | Writes texts in ASD-STE100 Simplified Technical English (STE). It also does the STE check of a text. |
 | [`flow-tree`](plugins/flow-tree) | Skill | Makes an HTML page that shows a user flow as a tree of screens. The page gives the API requests, the events, the accessibility IDs, and the test cases of the user flow. |
+| [`lens`](plugins/lens) | Mod | Adds the `/lens` command. The command has 10 prompts that help you with a plan, a decision, a text, or a new subject. |
 
 The `README.md` file of each plugin gives the full procedure to install it and to use it.
 

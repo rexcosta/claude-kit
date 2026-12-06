@@ -26,6 +26,13 @@
       "source": "./plugins/flow-tree",
       "category": "productivity",
       "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/flow-tree"
+    },
+    {
+      "name": "lens",
+      "description": "One command, /lens, for 10 thinking prompts: list them, show one to copy, or run one on your topic",
+      "source": "./plugins/lens",
+      "category": "productivity",
+      "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/lens"
     }
   ]
 }

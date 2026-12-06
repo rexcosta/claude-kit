@@ -9,6 +9,12 @@ The `header-title` mod shows a band above the prompt of Claude Code. The band sh
 - The status of the turn and of the subagents.
 - The `Bash` commands that did not complete.
 
+The band can show these symbols after the name of the model:
+
+- 📖: The model is a Fable model.
+- 💪: The effort level is `max`.
+- 🤔: Ultracode is on.
+
 ## Before You Start
 
 The Mac must have these items:

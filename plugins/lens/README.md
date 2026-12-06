@@ -66,6 +66,16 @@ The full name can have a small error. For example, `pre mortem` and `pre-mortum`
 
 When you start a session in the terminal, the mod shows this line: `Want a prompt reminder? Type /lens`. The mod shows the line a maximum of one time each day.
 
+## The Sources of the Prompts
+
+The prompts are from these sources:
+
+- [`Awa K. Penn`](https://www.facebook.com/people/Awa-K-Penn/61562708253269/): all 10 prompts. The mod has a different text for `80-20`, `decision-matrix`, `reverse-engineer`, and `pre-mortem`.
+
+When the mod shows a full prompt, it also shows the source of the prompt.
+
+The `LICENSE` file is for the code of the mod. It is not for the text of the prompts.
+
 ## Get a New Version of the Mod
 
 1. Get the new version of the marketplace:
@@ -113,7 +123,7 @@ When you start a session in the terminal, the mod shows this line: `Want a promp
 
 3. Make the changes in the `plugins/lens` folder.
 
-   NOTE: The `hooks/lenses.ts` file contains the prompts and their names. The `hooks/match.ts` file finds the prompt for the name that you type.
+   NOTE: The `hooks/lenses.ts` file contains the prompts and their names. The `hooks/match.ts` file finds the prompt for the name that you type. If you add a prompt, write its source in `hooks/lenses.ts` and in [The Sources of the Prompts](#the-sources-of-the-prompts).
 
 4. Do a check of the mod:
 

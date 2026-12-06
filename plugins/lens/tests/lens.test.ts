@@ -109,6 +109,17 @@ test('/lens with a full name, a short version or a number shows that prompt, as 
   expect(prompts).toEqual([])
 })
 
+test('a shown prompt names its source, and says when the mod changed the text', async ($, on) => {
+  const { lens } = setup($, on)
+
+  for (const [name] of LENSES) {
+    expect((await lens(name)).split('\n\n')[0], name).toEndWith(' by Awa K. Penn')
+  }
+
+  expect(await lens('editor')).toStartWith('**The Editor**, by Awa K. Penn\n\n')
+  expect(await lens('pre-mortem')).toStartWith('**The Pre-Mortem**, based on a prompt by Awa K. Penn\n\n')
+})
+
 test('/lens with a topic submits that prompt once, with the topic, and answers which lens it is', async ($, on) => {
   const { prompts, lens } = setup($, on)
 

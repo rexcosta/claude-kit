@@ -85,7 +85,9 @@ export const register: Register = on => {
     const { lens, topic } = found
 
     if (!topic) {
-      return { text: `**${lens.title}**\n\n${lens.prompt}` }
+      const credit = `${lens.isChanged ? 'based on a prompt by' : 'by'} ${lens.source}`
+
+      return { text: `**${lens.title}**, ${credit}\n\n${lens.prompt}` }
     }
 
     await submit($, fill(lens, topic))

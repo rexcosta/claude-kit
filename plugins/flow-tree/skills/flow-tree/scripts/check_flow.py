@@ -131,6 +131,7 @@ def placeholder(v):
 EDGE_KINDS = {"m", "d", "r"}
 R, TOP, ROW = 22, 36, 110
 WIDTHS = (342, 480)          # tree width on a phone and in the laptop column
+FLAT_WIDTHS = (630, 1106)    # width of the horizontal tree in a 720px pane and on a laptop
 CHAR = 8.2                   # px per character of a 14px semibold label
 
 
@@ -195,6 +196,93 @@ def geometry(screens, edges, W):
             u = ((q[0] - p[0]) / L, (q[1] - p[1]) / L)
             segs.append((a, b, [((p[0] + u[0] * (R + 3), p[1] + u[1] * (R + 3)), (q[0] - u[0] * (R + 8), q[1] - u[1] * (R + 8)))]))
     return pos, segs
+
+
+def flat(screens, edges, W):
+    """Mirror flat() of the page: the horizontal tree of the layouts Top, Bottom and Tree only.
+
+    Returns its size, the node centres, the side of each node that has its label, and each edge as a list of points.
+    The rows go from left to right and the columns from top to bottom. The step between two rows fills the width, but
+    never gets too small for the labels: a long path makes the tree wider than W.
+    """
+    row = {k: s.get("row") or 0 for k, s in screens.items()}
+    col = {k: min(2, s.get("col") or 0) for k, s in screens.items()}
+    half = {k: len(s.get("short") or s.get("name") or "") * CHAR / 2 for k, s in screens.items()}
+    reach = {k: max(half[k] + 10, R + 22) for k in screens}  # a line around the tree starts this far beside the label
+    rows, cols = max(row.values()), max(col.values())
+    step = 60
+    for c in range(cols + 1):
+        line = sorted((k for k in screens if col[k] == c), key=row.get)
+        for a, b in zip(line, line[1:]):
+            if row[b] > row[a]:
+                step = max(step, (reach[a] + reach[b] + 8) / (row[b] - row[a]))
+    pad = max(40, max(half.values()) + 8)
+    if rows:
+        step = max(step, min(260, (W - 2 * pad) / rows))
+    w = max(W, 2 * pad + rows * step)
+
+    def around(a, b, via):
+        """-1: the edge goes around the top of the tree, 1: around the bottom, 0: straight."""
+        if via:
+            return -1 if via == "left" else 1
+        lo, hi = min(row[a], row[b]), max(row[a], row[b])
+        if col[a] == col[b] and (row[b] < row[a] or any(col[k] == col[a] and lo < row[k] < hi for k in screens)):
+            return -1 if cols and not col[a] else 1
+        return 0
+
+    sides = [around(*e) for e in edges]
+    top = R + 34 + (4 + 8 * sides.count(-1) if -1 in sides else 0)
+    low = top + cols * 95 + R + (26 if cols else 4)
+    h = low + 8 + (4 + 8 * sides.count(1) if 1 in sides else 0)
+    pos = {k: ((w - rows * step) / 2 + row[k] * step, top + col[k] * 95) for k in screens}
+    straight = [(pos[a], pos[b]) for (a, b, _), sd in zip(edges, sides) if not sd]
+
+    # Labels: above the first column, below the last one. In a middle column, on the side with the least in the way.
+    spot = {k: "below" if col[k] else "above" for k in screens}
+    for k in sorted((k for k in screens if 0 < col[k] < cols), key=row.get):
+        def in_the_way(side):
+            x0, y0, x1, y1 = label_box(pos[k], half[k], side, 4)
+            n = 99 if x0 < 0 or x1 > w else 0  # a line across a label is better than a label that is cut off
+            n += sum(seg_hits_box(p, q, (x0, y0, x1, y1)) for p, q in straight)
+            for o in screens:
+                if o != k:
+                    (x, y), b = pos[o], label_box(pos[o], half[o], spot[o])
+                    n += x0 - R < x < x1 + R and y0 - R < y < y1 + R
+                    n += x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1
+            return n
+        spot[k] = min(("below", "above", "right", "left"), key=in_the_way)
+
+    pairs, used, lines = {(a, b) for a, b, _ in edges}, {-1: 0, 1: 0}, []
+    for (a, b, _), v in zip(edges, sides):
+        (px, py), (qx, qy) = pos[a], pos[b]
+        if v:
+            lane = top - R - 34 - 8 * used[v] if v < 0 else low + 10 + 8 * used[v]
+            used[v] += 1
+            d = 1 if qx >= px else -1
+
+            def end(k, s, gap):
+                x, y = pos[k]
+                if spot[k] != ("above" if v < 0 else "below"):
+                    return [(x, y + v * gap), (x, lane)]
+                return [(x + s * gap, y + v * 10), (x + s * reach[k], y + v * 10), (x + s * reach[k], lane)]
+            lines.append(end(a, d, R + 3) + end(b, -d, R + 8)[::-1])
+        elif py == qy:
+            lines.append([(px + R + 3, py), (qx - R - 8, qy)])
+        else:
+            L = math.hypot(qx - px, qy - py)
+            ux, uy = (qx - px) / L, (qy - py) / L
+            off = -4 if (b, a) in pairs else 0  # two opposite edges: two parallel lines
+            lines.append([(px + ux * (R + 3) - uy * off, py + uy * (R + 3) + ux * off),
+                          (qx - ux * (R + 8) - uy * off, qy - uy * (R + 8) + ux * off)])
+    return w, h, pos, spot, lines
+
+
+def label_box(centre, half, side, pad=0):
+    """The box of a label on this side of its node: x0, y0, x1, y1."""
+    x, y = centre
+    x0, y0 = {"above": (x - half, y - R - 26), "below": (x - half, y + R + 7),
+              "right": (x + R + 10, y - 10), "left": (x - R - 10 - 2 * half, y - 10)}[side]
+    return x0 - pad, y0 - pad, x0 + 2 * half + pad, y0 + 19 + pad
 
 
 def seg_point_dist(a, b, p):
@@ -773,31 +861,38 @@ def main(path):
     # Layout: lines through other nodes or labels, labels overlapping or off the edge
     if errors:
         return report(errors, warnings, flow, infos)
+    half = {k: len(s.get("short") or s.get("name", "")) * CHAR / 2 for k, s in screens.items()}
+    drawings = []
     for W in WIDTHS:
         pos, segs = geometry(screens, good_edges, W)
-
-        def label_box(k, pad=0):
-            x, y = pos[k]
-            half = len(screens[k].get("short") or screens[k].get("name", "")) * CHAR / 2
-            return (x - half - pad, y + R + 7 - pad, x + half + pad, y + R + 26 + pad)
-
+        drawings.append((f"at {W}px", W, pos, dict.fromkeys(screens, "below"), segs))
+    for W in FLAT_WIDTHS:
+        w, _, pos, spot, lines = flat(screens, good_edges, W)
+        segs = [(a, b, list(zip(pts, pts[1:]))) for (a, b, _), pts in zip(good_edges, lines)]
+        drawings.append(("in the horizontal tree", w, pos, spot, segs))
+    for where, W, pos, spot, segs in drawings:
+        box = {k: label_box(pos[k], half[k], spot[k]) for k in screens}
         for k in screens:
-            x0, _, x1, _ = label_box(k)
+            x0, _, x1, _ = box[k]
             if x0 < 4 or x1 > W - 4:
-                warn(f"at {W}px the label of '{k}' runs past the edge of the tree; shorten 'short'.")
+                warn(f"{where} the label of '{k}' runs past the edge of the tree; shorten 'short'.")
         ks = list(screens)
         for i, a in enumerate(ks):
             for b in ks[i + 1:]:
-                A, B = label_box(a), label_box(b)
+                A, B = box[a], box[b]
                 if A[0] < B[2] and B[0] < A[2] and A[1] < B[3] and B[1] < A[3]:
-                    warn(f"at {W}px the labels of '{a}' and '{b}' overlap; move one or shorten them.")
+                    warn(f"{where} the labels of '{a}' and '{b}' overlap; move one or shorten them.")
         for a, b, parts in segs:
             for s0, s1 in parts:
                 for k in screens:
                     if k not in (a, b) and seg_point_dist(s0, s1, pos[k]) < R + 6:
-                        warn(f"at {W}px the line {a}->{b} runs through the node '{k}'; move a node, add rows, or route the edge \"left\"/\"right\".")
-                    if seg_hits_box(s0, s1, label_box(k, 4)):
-                        warn(f"at {W}px the line {a}->{b} crosses the label of '{k}'; move a node, add rows, or route the edge \"left\"/\"right\".")
+                        warn(f"{where} the line {a}->{b} runs through the node '{k}'; move a node, add rows, or route the edge \"left\"/\"right\".")
+                    if seg_hits_box(s0, s1, label_box(pos[k], half[k], spot[k], 4)):
+                        crossing = f"{where} the line {a}->{b} crosses the label of '{k}'"
+                        if where.startswith("at "):
+                            warn(f"{crossing}; move a node, add rows, or route the edge \"left\"/\"right\".")
+                        elif f"{crossing}." not in infos:  # not the default tree, and the label has an outline: it stays readable
+                            info(f"{crossing}.")
 
     return report(errors, warnings, flow, infos)
 

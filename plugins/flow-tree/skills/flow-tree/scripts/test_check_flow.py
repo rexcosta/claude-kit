@@ -196,5 +196,22 @@ class MacTest(unittest.TestCase):
         self.assert_clean(check(mac_flow(act="Press ⌘R", el=None)))
 
 
+class HorizontalTreeTest(unittest.TestCase):
+    def test_a_line_through_a_node_of_the_horizontal_tree_has_a_warning(self):
+        flow = load_example()
+        flow["screens"]["signin"]["row"] = 3  # then the line from welcome to signin goes through verify
+        result = check(flow)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("in the horizontal tree the line welcome->signin runs through the node 'verify'", result.stdout)
+
+    def test_a_line_across_a_label_of_the_horizontal_tree_is_only_information(self):
+        # The vertical tree is the default, and its author cannot always correct the two trees together.
+        flow = load_example()
+        flow["screens"]["notif"]["short"] = "Turn on the push messages"  # then the line up to home goes through this label
+        lines = check(flow).stdout.splitlines()
+        about = [line for line in lines if "in the horizontal tree the line signin->home crosses the label of 'notif'" in line]
+        self.assertEqual([line.split()[0] for line in about], ["info"], "one info line, and no warning")
+
+
 if __name__ == "__main__":
     unittest.main()

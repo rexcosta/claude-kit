@@ -1977,6 +1977,59 @@ const R = 22, TOP = 36, ROW = 110;
 const COLS = Math.min(3, Math.max(1, ...KEYS.map(k => (D[k].col || 0) + 1)));
 const MAXROW = Math.max(0, ...KEYS.map(k => D[k].row || 0));
 const XF = [[.5], [.3, .74], [.22, .55, .86]][COLS - 1];
+// The horizontal tree of the layouts Top, Bottom and Tree only: rows go from left to right, columns from top to bottom.
+// Gives its size, the node centres (pos), the side of each node that has its label (spot) and each edge as points (lines).
+// scripts/check_flow.py has the same function in Python, and a test compares the two: change them together.
+function flat(S, edges, W) {
+  const ks = Object.keys(S), row = k => S[k].row || 0, col = k => Math.min(2, S[k].col || 0), byRow = list => list.sort((a, b) => row(a) - row(b));
+  const half = k => [...(S[k].short || S[k].name || '')].length * 4.1, reach = k => Math.max(half(k) + 10, R + 22);
+  const rows = Math.max(...ks.map(row)), cols = Math.max(...ks.map(col)), pad = Math.max(40, Math.max(...ks.map(half)) + 8);
+  let step = 60;
+  for (let c = 0; c <= cols; c++) byRow(ks.filter(k => col(k) === c)).forEach((b, i, line) => { const a = line[i - 1], d = i && row(b) - row(a); if (d) step = Math.max(step, (reach(a) + reach(b) + 8) / d); });
+  if (rows) step = Math.max(step, Math.min(260, (W - 2 * pad) / rows));
+  const w = Math.max(W, 2 * pad + rows * step);
+
+  const between = (k, a, b) => col(k) === col(a) && row(k) > Math.min(row(a), row(b)) && row(k) < Math.max(row(a), row(b));
+  const around = (a, b, via) => via ? (via === 'left' ? -1 : 1) : col(a) === col(b) && (row(b) < row(a) || ks.some(k => between(k, a, b))) ? (cols && !col(a) ? -1 : 1) : 0;
+  const sides = edges.map(([a, b, , via]) => around(a, b, via)), up = sides.filter(v => v < 0).length, down = sides.filter(v => v > 0).length;
+  const top = R + 34 + (up ? 4 + 8 * up : 0), low = top + cols * 95 + R + (cols ? 26 : 4), pos = {}, spot = {};
+  for (const k of ks) { pos[k] = [(w - rows * step) / 2 + row(k) * step, top + col(k) * 95]; spot[k] = col(k) ? 'below' : 'above'; }
+
+  // Labels: above the first column, below the last one. In a middle column, on the side with the least in the way.
+  const box = (k, side, m) => {
+    const [x, y] = pos[k], h = half(k), [x0, y0] = {above: [x - h, y - R - 26], below: [x - h, y + R + 7], right: [x + R + 10, y - 10], left: [x - R - 10 - 2 * h, y - 10]}[side];
+    return [x0 - m, y0 - m, x0 + 2 * h + m, y0 + 19 + m];
+  };
+  const straight = edges.filter((e, i) => !sides[i]).map(([a, b]) => [pos[a], pos[b]]);
+  for (const k of byRow(ks.filter(k => col(k) && col(k) < cols))) {
+    const inTheWay = side => {
+      const [x0, y0, x1, y1] = box(k, side, 4);
+      let n = (x0 < 0 || x1 > w ? 99 : 0) + straight.filter(([p, q]) => [...Array(61).keys()].some(i => { const t = i / 60, x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t; return x >= x0 && x <= x1 && y >= y0 && y <= y1; })).length;
+      for (const o of ks) if (o !== k) {
+        const [x, y] = pos[o], b = box(o, spot[o], 0);
+        n += (x > x0 - R && x < x1 + R && y > y0 - R && y < y1 + R) + (x0 < b[2] && b[0] < x1 && y0 < b[3] && b[1] < y1);
+      }
+      return n;
+    };
+    spot[k] = ['below', 'above', 'right', 'left'].map(side => [inTheWay(side), side]).reduce((best, s) => s[0] < best[0] ? s : best)[1];
+  }
+
+  const used = {'-1': 0, 1: 0};
+  const lines = edges.map(([a, b], i) => {
+    const v = sides[i], [px, py] = pos[a], [qx, qy] = pos[b];
+    if (v) {
+      // Around the tree. If the label is on this side of the node, the line starts beside the label, not through it.
+      const lane = v < 0 ? top - R - 34 - 8 * used[v] : low + 10 + 8 * used[v], d = qx >= px ? 1 : -1;
+      used[v]++;
+      const end = (k, s, gap) => { const [x, y] = pos[k], far = x + s * reach(k); return spot[k] !== (v < 0 ? 'above' : 'below') ? [[x, y + v * gap], [x, lane]] : [[x + s * gap, y + v * 10], [far, y + v * 10], [far, lane]]; };
+      return [...end(a, d, R + 3), ...end(b, -d, R + 8).reverse()];
+    }
+    if (py === qy) return [[px + R + 3, py], [qx - R - 8, qy]];
+    const L = Math.hypot(qx - px, qy - py), ux = (qx - px) / L, uy = (qy - py) / L, off = edges.some(e => e[0] === b && e[1] === a) ? -4 : 0;
+    return [[px + ux * (R + 3) - uy * off, py + uy * (R + 3) + ux * off], [qx - ux * (R + 8) - uy * off, qy - uy * (R + 8) + ux * off]];
+  });
+  return {W: w, H: low + 8 + (down ? 4 + 8 * down : 0), pos, spot, lines};
+}
 function draw(w) {
   const W = fig.clientWidth;
   if (!W || !KEYS.length) return;

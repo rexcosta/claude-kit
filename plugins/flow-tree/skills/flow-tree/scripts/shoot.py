@@ -6,11 +6,14 @@ reports script errors and sideways scrolling, plays every example path, opens
 every screen card, starts from every way in, switches platforms, opens the HTTP
 details, and checks the
 All screens tab: the version line and What changed link, the test case export
-and the generated tables (also as stacked tables on the phone). Needs
+and the generated tables (also as stacked tables on the phone). Then it selects
+each layout at laptop width and in a 720px pane. Needs
 Playwright with Chromium (pip install playwright && python -m playwright install chromium).
 
 Look at phone-tree.png (the tree alone) and phone-1.png, phone-2.png... (the
 phone page one screen at a time); phone.png is the whole page in one tall image.
+layout-top.png and pane-top.png show the horizontal tree; there is one
+layout-NAME.png and one pane-NAME.png for each layout.
 
 Usage: python3 shoot.py page.html out_dir
 """
@@ -19,6 +22,32 @@ import json
 import os
 import re
 import sys
+
+
+def open_page(browser, url, name, w, h, problems):
+    page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
+    page.on("pageerror", lambda e: problems.append(f"{name}: script error: {e}"))
+    # The page loads nothing from the network. Block the network so the check works offline.
+    page.route("**/*", lambda r: r.abort() if r.request.url.startswith("http") else r.continue_())
+    page.goto(url)
+    page.wait_for_timeout(500)
+    return page
+
+
+def check_layouts(browser, url, out_dir, problems):
+    """Select each layout of the title band, and save a screenshot of it."""
+    for name, w in (("layout", 1280), ("pane", 720)):
+        page = open_page(browser, url, name, w, 860, problems)
+        layouts = page.evaluate("[...document.querySelectorAll('#lay button')].map(b => b.dataset.lay)")
+        for layout in layouts:
+            page.click(f'#lay [data-lay="{layout}"]')
+            page.wait_for_timeout(200)
+            page.screenshot(path=os.path.join(out_dir, f"{name}-{layout}.png"))
+            over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            if over > 0:
+                problems.append(f"{name} at {w}px, layout '{layout}': page scrolls sideways by {over}px")
+        page.close()
+    print("layouts:", ", ".join(layouts) or "none (older page code; build_page.py --upgrade adds them)")
 
 
 def main(page_path, out_dir):
@@ -35,12 +64,7 @@ def main(page_path, out_dir):
         except Exception:
             browser = p.chromium.launch(executable_path="/usr/bin/google-chrome")
         for name, w, h, full in (("phone", 390, 844, True), ("laptop", 1280, 860, False)):
-            page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
-            page.on("pageerror", lambda e, n=name: problems.append(f"{n}: script error: {e}"))
-            # The page loads nothing from the network. Block the network so the check works offline.
-            page.route("**/*", lambda r: r.abort() if r.request.url.startswith("http") else r.continue_())
-            page.goto(url)
-            page.wait_for_timeout(500)
+            page = open_page(browser, url, name, w, h, problems)
             page.screenshot(path=os.path.join(out_dir, f"{name}.png"), full_page=full)
             over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
             if over > 0:
@@ -167,6 +191,7 @@ def main(page_path, out_dir):
                 page.wait_for_timeout(150)
                 page.screenshot(path=os.path.join(out_dir, "laptop-all-screens.png"), full_page=True)
             page.close()
+        check_layouts(browser, url, out_dir, problems)
         browser.close()
     print("\n".join(problems) or "No script errors or sideways scrolling.")
     print("Screenshots in", out_dir, "(start with phone-tree.png and phone-1.png). The test export and tables are saved there too.")

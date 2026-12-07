@@ -238,6 +238,7 @@ The page shows the types in different colors.
 
 - If a connection goes up in a column, or across a node in the same column, the page automatically puts it around the tree. It uses the side nearer to the column: the left side for `col` 0, and the right side for `col` 1 and `col` 2. In a tree with one column, it uses the right side.
 - To put a different connection around the tree, add `"left"` or `"right"` as the last item. Do this for a long connection that goes across the middle of the tree.
+- The layouts `Top`, `Bottom`, and `Tree only` show a horizontal tree. In this tree, the left side becomes the top, and the right side becomes the bottom. Thus, a connection with `"left"` goes above the tree, and a connection with `"right"` goes below it.
 - The page shows two opposite connections (`a → b` and `b → a`) as two parallel connections.
 - Give a connection for each important movement of an outcome. A movement with `Back` usually does not have a connection. The checker gives the movements that have no connection.
 

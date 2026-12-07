@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="flow-tree 1">
+<meta name="generator" content="flow-tree 2">
 <!-- EDIT: page name, two to four words -->
 <title>Purchase Flow Tree</title>
 <style>
@@ -1766,6 +1766,7 @@ const ICON = {
 const PLAT = {
   ios: {name: 'iOS', id: 'accessibilityIdentifier', label: 'accessibilityLabel', reader: 'VoiceOver'},
   android: {name: 'Android', id: 'testTag (Compose) or resource-id (Views)', label: 'contentDescription, or the visible text', reader: 'TalkBack'},
+  mac: {name: 'macOS', id: 'accessibilityIdentifier', label: 'accessibilityLabel', reader: 'VoiceOver'},
   web: {name: 'Web', id: 'data-testid', label: 'accessible name (label or aria-label)', reader: 'screen readers'}
 };
 const PLATS = (FLOW.platforms || []).filter(p => PLAT[p]);
@@ -1807,7 +1808,7 @@ const chip = o => o.code ? `<span class="code${/^2/.test(o.code) ? '' : ' bad'}"
 const dest = (k, o) => o.end ? '→ ' + o.end : o.to && o.to !== k ? `→ ${D[o.to].id} ${D[o.to].short}` : 'Stays here';
 const conds = (x, o) => (x.cond ? ` <em>[${E(x.cond)}]</em>` : '') + (o && o.cond ? ` <em>[${E(o.cond)}]</em>` : '');
 const low = s => s.charAt(0).toLowerCase() + s.slice(1);
-const VERBS = ['Tap', 'Double-tap', 'Long-press', 'Press', 'Type', 'Enter', 'Paste', 'Clear', 'Select', 'Choose', 'Pick', 'Toggle', 'Check', 'Uncheck', 'Swipe', 'Scroll', 'Drag', 'Pull', 'Open', 'Close', 'Change', 'Submit', 'Scan', 'Upload', 'Copy', 'Share', 'Allow', 'Deny', 'Dismiss', 'Refresh', 'Wait', 'Go', 'Click', 'Follow', 'Launch', 'Reopen', 'Return', 'Resume', 'Receive', 'Visit'];
+const VERBS = ['Tap', 'Double-tap', 'Long-press', 'Press', 'Type', 'Enter', 'Paste', 'Clear', 'Select', 'Choose', 'Pick', 'Toggle', 'Check', 'Uncheck', 'Swipe', 'Scroll', 'Drag', 'Pull', 'Open', 'Close', 'Change', 'Submit', 'Scan', 'Upload', 'Copy', 'Share', 'Allow', 'Deny', 'Dismiss', 'Refresh', 'Wait', 'Go', 'Click', 'Double-click', 'Right-click', 'Follow', 'Launch', 'Reopen', 'Return', 'Resume', 'Receive', 'Visit'];
 const third = v => /[^aeiou]y$/i.test(v) ? v.slice(0, -1) + 'ies' : /(s|sh|ch|x|z|o)$/i.test(v) ? v + 'es' : v + 's';
 const who = a => { if (a === 'Back') return 'the user goes back'; const m = a.match(/^(\S+)(.*)$/); return m && VERBS.includes(m[1]) ? `the user ${third(m[1]).toLowerCase()}${m[2]}` : 'the ' + low(a); };
 const by = x => x.evBy === 'server' ? ' <span class="by">sent by the server</span>' : '';

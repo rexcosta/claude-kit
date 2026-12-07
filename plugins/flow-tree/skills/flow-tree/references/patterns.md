@@ -31,7 +31,7 @@ Write the code in these parts of the flow:
   - The app user tried too many times (`429`).
 
   Each error outcome keeps the app user on the screen. Put the `focus` on the field or on the message. Add an `announce` that tells how many more times the app user can try.
-- **Autofill.** iOS uses `textContentType` `.oneTimeCode`. Android uses the `SMS Retriever API` or the `SMS User Consent API`, and the `smsOTPCode` value of `autofillHints`. On the web, use `autocomplete="one-time-code"` with `inputmode="numeric"`. On Android, `Chrome` also has the `WebOTP API`. Put a line such as `@shop.example.com #123456` at the end of the SMS. Then iOS and `Chrome` show the code only on that domain.
+- **Autofill.** iOS and macOS use `textContentType` `.oneTimeCode`. Android uses the `SMS Retriever API` or the `SMS User Consent API`, and the `smsOTPCode` value of `autofillHints`. On the web, use `autocomplete="one-time-code"` with `inputmode="numeric"`. On Android, `Chrome` also has the `WebOTP API`. Put a line such as `@shop.example.com #123456` at the end of the SMS. Then iOS and `Chrome` show the code only on that domain.
 - **Events.** Use one event for all the errors of the code, with the cause: `otp_failed {reason, attempts_left?}`. Then the tracking plan stays short.
 - **Security rules.** Write these rules in `security`:
   - The time after which a code is expired.
@@ -86,11 +86,12 @@ These dialogs get the permission of the app user, for example for `notifications
   - The other selections of the platform, for example "Allow Once" for the location, or `provisional` notifications on iOS.
 - **The dialog of the system shows only one time.** Thus, the exit that opens it has two outcomes:
   - `[not asked yet]` goes to the dialog.
-  - `[denied before]` tells how to give the permission in `Settings`. A button opens the page of the app in `Settings`.
-- **The dialog of the system has no IDs.** The app cannot put IDs on it. Thus, it has no `aid` and no `elements`, and its exits have no `el`. `"system": true` tells this to the checker. UI tests select a button of the dialog with `addUIInterruptionMonitor` of `XCUITest`, with `UI Automator` on Android, or with `autoGrantPermissions` and `autoAcceptAlerts` of `Appium`.
+  - `[denied before]` tells how to give the permission in `Settings` (`System Settings` on macOS). A button opens the page of the app in `Settings`, or the page of the permission in `System Settings`.
+- **The dialog of the system has no IDs.** The app cannot put IDs on it. Thus, it has no `aid` and no `elements`, and its exits have no `el`. `"system": true` tells this to the checker. UI tests on iOS and macOS select a button of the dialog with `addUIInterruptionMonitor` of `XCUITest`. UI tests on Android use `UI Automator`. `Appium` has `autoGrantPermissions` (Android) and `autoAcceptAlerts` (iOS).
 - **Write these rules of the platforms in the notes of the screen:**
   - iOS shows the dialog one time for each permission. After "Don't Allow", only `Settings` can change the permission. Each permission must have its text in `Info.plist`, for example `NSCameraUsageDescription`. The dialog shows this text, thus write it in the specification. Notifications can be `provisional`: iOS shows them without a sound, and with no dialog.
   - Android 13 and higher versions use `POST_NOTIFICATIONS` for the permission for notifications. Versions before Android 13 give the permission without a dialog. Thus, do not show your screen on these versions. After the app user does not give the permission two times, Android does not show the dialog again. Thus, use `shouldShowRequestPermissionRationale`, and show a button that opens `Settings`. For the location, the dialog gives "Approximate" or "Precise", and "Only this time".
+  - For most permissions, macOS also shows the dialog one time, with the text from `Info.plist`. After "Don't Allow", only `System Settings` can change the permission. Most of the permissions are in `Privacy & Security`. The permission for notifications is in `Notifications`. macOS shows the request for notifications as a notification, not as a dialog. The app user can ignore it, thus add an outcome for no selection. Some permissions have no dialog that gives them, for example `Full Disk Access`. For these permissions, tell the app user which setting to change in `System Settings`.
   - On the web, show the request of the browser only after the app user selects a control. Some browsers stop a request that shows without a selection, or do not show it. The `camera` and the `microphone` must have `HTTPS`. The `Permissions API` tells if the permission is `granted`, `denied`, or `prompt` (the browser did not show the request before).
 - **Events.** Use one event with the same properties for all the selections: `permission_answered {permission, prompt, result}`. The value of `prompt` is `own` or `system`.
 
@@ -183,10 +184,10 @@ A deep link, a notification, or a saved session can open a screen in the middle 
 
 - **The app user did not log in:** tell where the app user goes. Also tell if the app user comes back to the same screen after the app user logs in. Usually, this is a row in `rules.nav`.
 - **The data is not available:** tell the result when the data of the link is not available, for example an expired checkout. Write a row in `rules.nav` ("Deep link into checkout with no open checkout: CART-01"), or write it in the `note` of the entry point.
-- **Platforms:** on iOS, a universal link opens the app only if these conditions are correct:
+- **Platforms:** on iOS and macOS, a universal link opens the app only if these conditions are correct:
   - The app is installed.
   - The domain has the file that connects it to the app (`apple-app-site-association`).
 
-  On Android, an app link operates the same with `assetlinks.json`. If not, the link opens the web page. Notifications are only in the apps. Thus, add `"on": ["ios", "android"]` to them, and tell the result for the app users on the web.
+  On Android, an app link operates the same with `assetlinks.json`. If not, the link opens the web page. Notifications are only in the apps. Thus, add `on` to them with the app platforms of the flow (`["ios", "android", "mac"]`). Tell the result for the app users on the web. On macOS, an icon in the `menu bar` or a file that the app user opens can also be an entry point.
 - **Events:** send an event that tells how the app user came to the screen (`deep_link_opened {path}`, `push_opened {campaign}`). The app also sends the event of the screen.
 - **An example path from the entry point** (`"entry"` on the example path): add it if the entry point is important to the company. Then the persons who read the page can go along the example path, and it gets a test scenario with its preconditions.

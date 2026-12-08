@@ -1,16 +1,16 @@
 # Platform Notes
 
-Read the sections for the platforms of the user flow before you write `elements`, the accessibility notes, and `rules`. If the procedure is different on each platform, add `"on": ["ios"]` (or `android`, or `web`) to the note. If a note is correct for all the platforms, do not add `on`.
+Read the sections for the platforms of the user flow before you write `elements`, the accessibility notes, and `rules`. If the procedure is different on each platform, add `"on": ["ios"]` (or `android`, `mac`, or `web`) to the note. If a note is correct for all the platforms, do not add `on`.
 
 ## Where to Put the IDs and the Labels
 
-| | iOS | Android | Web |
-| --- | --- | --- | --- |
-| Accessibility ID. UI tests use it to find the element. The screen reader does not speak it. | `accessibilityIdentifier` (`UIKit`) or `.accessibilityIdentifier(_:)` (`SwiftUI`) | `Compose`: `Modifier.testTag(...)`. Set `testTagsAsResourceId = true` on the top element of the screen. Then `UI Automator` and `Appium` find the tag as a `resource-id`. `Views`: `android:id` (the `resource-id`) | `data-testid`, or an `id` that does not change |
-| Label. The screen reader speaks it. | `accessibilityLabel`. A text element uses its text if it has no label. | `contentDescription` for icons and images. The screen reader speaks the text of a text element. | A `<label>` element, the text on the screen, or `aria-label` |
-| Role | `accessibilityTraits`: `.button`, `.header`, `.selected`, `.notEnabled`, `.adjustable` | `semantics` with `Role` (`Role.Button`, `Role.RadioButton`, `Role.Switch`), and `heading()` | The HTML element (`button`, `input type=radio`), or the `role` of `ARIA` |
-| Screen reader | VoiceOver | TalkBack | `NVDA`, `JAWS`, VoiceOver, and TalkBack in a browser |
-| How UI tests find the element | `XCUITest`: `app.buttons["pay_submit_button"]`. `Appium`: `accessibility id`. | `Espresso` and `Compose` tests: `onNodeWithTag`. `Appium`: `id` (the `resource-id`). | `Playwright`: `getByTestId`. `Cypress`: `[data-testid=...]`. |
+| | iOS | Android | macOS | Web |
+| --- | --- | --- | --- | --- |
+| Accessibility ID. UI tests use it to find the element. The screen reader does not speak it. | `accessibilityIdentifier` (`UIKit`) or `.accessibilityIdentifier(_:)` (`SwiftUI`) | `Compose`: `Modifier.testTag(...)`. Set `testTagsAsResourceId = true` on the top element of the screen. Then `UI Automator` and `Appium` find the tag as a `resource-id`. `Views`: `android:id` (the `resource-id`) | `.accessibilityIdentifier(_:)` (`SwiftUI`) or `setAccessibilityIdentifier(_:)` (`AppKit`) | `data-testid`, or an `id` that does not change |
+| Label. The screen reader speaks it. | `accessibilityLabel`. A text element uses its text if it has no label. | `contentDescription` for icons and images. The screen reader speaks the text of a text element. | `accessibilityLabel`: `.accessibilityLabel(_:)` (`SwiftUI`) or `setAccessibilityLabel(_:)` (`AppKit`). A text element uses its text if it has no label. | A `<label>` element, the text on the screen, or `aria-label` |
+| Role | `accessibilityTraits`: `.button`, `.header`, `.selected`, `.notEnabled`, `.adjustable` | `semantics` with `Role` (`Role.Button`, `Role.RadioButton`, `Role.Switch`), and `heading()` | `SwiftUI`: `.accessibilityAddTraits(_:)` with `.isButton`, `.isHeader`, or `.isSelected`. `AppKit`: `setAccessibilityRole(_:)`. The controls of the system have their role. | The HTML element (`button`, `input type=radio`), or the `role` of `ARIA` |
+| Screen reader | VoiceOver | TalkBack | VoiceOver | `NVDA`, `JAWS`, VoiceOver, and TalkBack in a browser |
+| How UI tests find the element | `XCUITest`: `app.buttons["pay_submit_button"]`. `Appium`: `accessibility id`. | `Espresso` and `Compose` tests: `onNodeWithTag`. `Appium`: `id` (the `resource-id`). | `XCUITest`: `app.buttons["pay_submit_button"].click()` | `Playwright`: `getByTestId`. `Cypress`: `[data-testid=...]`. |
 
 CAUTION: Do not put test IDs in `contentDescription` on Android. TalkBack speaks this text to the app user.
 
@@ -50,6 +50,45 @@ An ID must not contain data of the app user or text that the app user sees. An I
 - Autofill uses these values of `autofillHints`: `emailAddress`, `password`, `personName`, `postalAddress`, `postalCode`.
 - To go back, the app user selects the button of the system, or does the movement of the system. All the screens have it. Tell the result of `Back` on each screen. This is very important during a payment.
 - Storage on the device: keep tokens in a storage that uses a key of the `Keystore`. Keep the settings in `DataStore`.
+
+## macOS
+
+In the data, the name of this platform is `mac`.
+
+- A screen of the flow is a window, a page of a window, a `sheet`, or a dialog. Put the ID of the screen on the element that contains the other elements. In `SwiftUI`, also set `.accessibilityElement(children: .contain)` on it. Then the other elements keep their IDs.
+- The app user has a `pointer`, not a touch screen. If the flow is also for iOS or Android, refer to "Verbs for `act`" in `references/data-format.md`. If it is not, start `act` with `Click`, `Double-click`, or `Right-click`. For a command in the `menu bar`, use `Choose` ("Choose View > Refresh"). For a `keyboard shortcut`, use `Press` ("Press ⌘R").
+- Each area that the app user can select with the `pointer` must be a minimum of `20×20 pt`. The default dimensions of a control are `28×28 pt`.
+- macOS does not have the `Dynamic Type` of iOS. The text setting in `System Settings` changes the text of only some apps. If the app lets the app user make the text larger, write the setting or the command for it. The default text is `13 pt`, and the minimum is `10 pt`.
+- The app user can change the dimensions of a window. Give the minimum dimensions of the window, and do the tests with them. Tell which parts do not show in a small window. In `SwiftUI`, use `.frame(minWidth:minHeight:)` with `.windowResizability(.contentMinSize)`.
+- The cursor of VoiceOver and the focus of the keyboard are different:
+  - The cursor of VoiceOver goes to all the elements, also to a title or a message.
+  - The focus of the keyboard goes only to the elements that the app user can use with the keyboard.
+
+  If `focus` is a field or a button, move the focus of the keyboard. If `focus` is a title or a message, move the cursor of VoiceOver.
+- To move the focus of the keyboard, use `@FocusState` with `.focused(_:)` in `SwiftUI`. In `AppKit`, use `makeFirstResponder(_:)` of the window.
+- To move the cursor of VoiceOver in `SwiftUI`, use `@AccessibilityFocusState` with `.accessibilityFocused(_:)`. In `AppKit`, the app tells VoiceOver about a change with `NSAccessibility.post(element:notification:)`. If the focus goes to an element that is not a control of the system, send `.focusedUIElementChanged`. For a part of the window that changes, send `.layoutChanged`, with the elements in `.uiElements` of `userInfo`.
+- For a status message in `SwiftUI`, use `AccessibilityNotification.Announcement("Refresh completed").post()` (macOS 14 or a higher version). In `AppKit`, send `.announcementRequested` with `NSApp` as the element. Put the text in `.announcement` of `userInfo`, and its priority in `.priority`.
+- The screen reader speaks the elements in the sequence of the layout. If the sequence must be different, use `.accessibilitySortPriority(_:)` in `SwiftUI`. In `AppKit`, use `setAccessibilityChildrenInNavigationOrder(_:)`. The `Tab` key must go to the controls in the same sequence.
+- Make sure that the app user can do each step with only the keyboard. Do the tests with the `Keyboard navigation` setting, and then with the `Full Keyboard Access` setting.
+- Each action must have a command in the `menu bar`. In `SwiftUI`, use `.commands` with `CommandMenu` or `CommandGroup`. Give a `keyboard shortcut` to the frequent commands with `.keyboardShortcut(_:modifiers:)`. Write it in the `note` of the element. Do not use a `keyboard shortcut` of the system for a different action.
+- Some actions show only when the `pointer` is on an element, or only in a `context menu`. These actions must also have a command in the `menu bar`. For VoiceOver, also add `.accessibilityAction(named:_:)` to the element.
+- In a `sheet` or a dialog, the `Return` key selects the default button, and the `Esc` key selects "Cancel". Tell the result of the two keys:
+  - In a `sheet` of `SwiftUI`, set `.keyboardShortcut(.defaultAction)` and `.keyboardShortcut(.cancelAction)` on the two buttons.
+  - In `.alert` and `.confirmationDialog`, give the role `.cancel` to "Cancel". Give the role `.destructive` to a button that removes data.
+  - In `NSAlert`, the first button gets the `Return` key. A button with the title "Cancel" gets the `Esc` key.
+  - Do not make a button that removes data the default button.
+
+  When the `sheet` or the dialog closes, the focus of the keyboard must go back to the element that opened it.
+- Autofill uses `.textContentType(_:)` in `SwiftUI`, and `contentType` in `AppKit`: `.username`, `.password`, `.oneTimeCode`. From macOS 14, it also has `.newPassword`, `.name`, `.fullStreetAddress`, `.postalCode`, and `.addressCity`.
+- Most macOS apps do not have `Back`. To go back, the app user closes the `sheet`, uses the `Esc` key, or selects a different item in the `sidebar`. Write each of these steps as an exit ("Press Esc", "Click “Cancel”"). If the exit opens a different screen, also give its connection, because the checker ignores only the movements with `Back`. Use `Back` only if the window has a button to go back.
+- The app user can close the window (`⌘W`) or stop the app (`⌘Q`) during a step. Tell the result if a request is not completed. Tell if the app keeps the text that the app user typed.
+- Storage on the device: keep tokens and passwords in the `Keychain`. Keep the settings in `UserDefaults` (`@AppStorage` in `SwiftUI`). Do not keep tokens or passwords in `UserDefaults`.
+- An app in the `Mac App Store` must use the `App Sandbox`. With the `App Sandbox`, the app can use only its folder and the items that its `entitlements` give:
+  - `com.apple.security.network.client` lets the app send API requests.
+  - `com.apple.security.files.user-selected.read-write` lets the app read and change the files that the app user selects.
+
+  A program that the app starts has the same limits. Tell in `security` if the app uses the `App Sandbox`, and give its `entitlements`.
+- `XCUITest` uses `click()`, `doubleClick()`, `rightClick()`, and `hover()` on an element. For a `keyboard shortcut`, use `app.typeKey("r", modifierFlags: .command)`. For a command in the `menu bar`, use `app.menuBars.menuItems["Refresh"].click()`.
 
 ## Web
 

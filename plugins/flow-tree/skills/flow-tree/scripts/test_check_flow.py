@@ -131,5 +131,70 @@ class EventListTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+def mac_flow(act="Click “Refresh”", el="repos_refresh_button", platforms=("mac",)):
+    """A small flow with two screens. The exit of the first screen has this act and this element."""
+    exit_ = {"act": act, "out": [{"id": "repos-open", "to": "repo", "ev": "repo_opened"}]}
+    if el:
+        exit_["el"] = el
+    return {
+        "version": "1.0", "status": "Draft", "updated": "2026-12-07",
+        "changes": [{"version": "1.0", "date": "2026-12-07", "items": ["First version."]}],
+        "start": "repos", "platforms": list(platforms),
+        "screens": {
+            "repos": {
+                "id": "REP-01", "name": "Repositories", "short": "Repos", "icon": "list", "kind": "main",
+                "col": 0, "row": 0, "aid": "repos_screen",
+                "enter": {"ev": "repos_viewed", "focus": "repos_refresh_button"},
+                "elements": [{"aid": "repos_refresh_button", "name": "Refresh button", "label": "Refresh",
+                              "role": "button", "ids": {"mac": "reposRefresh"}}],
+                "a11y": [{"text": "Refresh is also in the View menu (⌘R).", "on": ["mac"]}],
+                "exits": [exit_]},
+            "repo": {
+                "id": "REP-02", "name": "Repository", "short": "Repo", "icon": "box", "kind": "goal",
+                "col": 0, "row": 1, "aid": "repo_screen", "enter": {"ev": "repo_viewed"},
+                "elements": [{"aid": "repo_title_text", "name": "Title", "label": "{repo}", "role": "heading"}]}},
+        "edges": [["repos", "repo", "m"]],
+        "presets": [{"label": "Open", "full": "User opens a repository", "steps": ["repos-open"]}]}
+
+
+class MacTest(unittest.TestCase):
+    def assert_clean(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(result.stdout.rstrip().endswith("0 errors, 0 warnings"), result.stdout)
+
+    def test_a_flow_only_for_mac_passes(self):
+        self.assert_clean(check(mac_flow()))
+
+    def test_a_flow_for_mac_and_the_other_platforms_passes(self):
+        self.assert_clean(check(mac_flow(platforms=("ios", "android", "mac", "web"))))
+
+    def test_an_unknown_platform_is_an_error(self):
+        for name in ("macos", "windows"):
+            with self.subTest(name):
+                result = check(mac_flow(platforms=("mac", name)))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"platforms ['{name}'] must be ios, android, mac or web", result.stdout)
+
+    def test_mac_notes_and_ids_in_a_flow_without_mac_have_a_warning(self):
+        result = check(mac_flow(platforms=("ios",)))
+        self.assertIn("a note is for 'mac', which isn't in platforms", result.stdout)
+        self.assertIn("has an ID for 'mac', which isn't in platforms", result.stdout)
+
+    def test_the_click_verbs_pass_on_an_element(self):
+        for verb in ("Click", "Double-click", "Right-click"):
+            with self.subTest(verb):
+                self.assert_clean(check(mac_flow(act=f"{verb} “Refresh”")))
+
+    def test_a_tap_or_a_click_without_an_element_has_a_warning(self):
+        for verb in ("Tap", "Click", "Double-click", "Right-click"):
+            with self.subTest(verb):
+                result = check(mac_flow(act=f"{verb} “Refresh”", el=None))
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn(f"exit '{verb} “Refresh”' has no 'el'", result.stdout)
+
+    def test_a_keyboard_shortcut_without_an_element_passes(self):
+        self.assert_clean(check(mac_flow(act="Press ⌘R", el=None)))
+
+
 if __name__ == "__main__":
     unittest.main()

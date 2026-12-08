@@ -21,7 +21,7 @@ import sys
 ICONS = {"tag", "cart", "user", "box", "card", "shield", "check", "home", "search", "list", "form",
          "mail", "lock", "bell", "gear", "chat", "calendar", "upload", "star", "pin", "alert", "phone"}
 KINDS = {"main", "detour", "goal"}
-PLATFORMS = {"ios", "android", "web"}
+PLATFORMS = {"ios", "android", "mac", "web"}
 ROLES = {"button", "link", "text field", "checkbox", "radio", "switch", "slider", "tab", "image", "heading",
          "text", "list", "container", "dialog", "alert", "progress", "other"}
 INTERACTIVE = {"button", "link", "text field", "checkbox", "radio", "switch", "slider", "tab"}
@@ -30,8 +30,10 @@ REQ_KEYS = {"path", "query", "headers", "body"}
 # Keep in sync with VERBS in assets/flow-tree-template.html.
 VERBS = ["Tap", "Double-tap", "Long-press", "Press", "Type", "Enter", "Paste", "Clear", "Select", "Choose", "Pick",
          "Toggle", "Check", "Uncheck", "Swipe", "Scroll", "Drag", "Pull", "Open", "Close", "Change", "Submit", "Scan",
-         "Upload", "Copy", "Share", "Allow", "Deny", "Dismiss", "Refresh", "Wait", "Go", "Click", "Follow", "Launch",
-         "Reopen", "Return", "Resume", "Receive", "Visit"]
+         "Upload", "Copy", "Share", "Allow", "Deny", "Dismiss", "Refresh", "Wait", "Go", "Click", "Double-click",
+         "Right-click", "Follow", "Launch", "Reopen", "Return", "Resume", "Receive", "Visit"]
+# Verbs of a step on an element with a finger or the pointer, and the word for it in the message about a missing "el".
+POINTED = {"Tap": "tapped", "Click": "clicked", "Double-click": "double-clicked", "Right-click": "right-clicked"}
 FAIL_CODE = re.compile(r"^(4\d\d|5\d\d|4xx|5xx|timeout|offline|network|error)", re.I)
 GENERIC_FAIL = re.compile(r"5\d\d|5xx|network|offline|server error|timeout|any call|every call", re.I)
 LOOKS_LIKE_ID = re.compile(r"^[A-Za-z0-9_.{}-]+$")
@@ -282,9 +284,9 @@ def main(path):
 
     platforms = flow.get("platforms")
     if not platforms:
-        warn("no 'platforms': ask which platforms the flow targets (ios, android, web) and list them.")
+        warn("no 'platforms': ask which platforms the flow targets (ios, android, mac, web) and list them.")
     elif [p for p in platforms if p not in PLATFORMS]:
-        err(f"platforms {[p for p in platforms if p not in PLATFORMS]} must be ios, android or web.")
+        err(f"platforms {[p for p in platforms if p not in PLATFORMS]} must be ios, android, mac or web.")
     plats = set(platforms or []) & PLATFORMS
 
     def check_notes(notes, where):
@@ -434,12 +436,12 @@ def main(path):
                 err(f"{where}: an exit has no 'act'.")
             if x.get("el") and x["el"] not in local:
                 err(f"{where}: exit '{x.get('act')}' points at element '{x['el']}', which isn't in this screen's elements.")
-            if not x.get("el") and elements and str(x.get("act", "")).startswith("Tap "):
-                warn(f"{where}: exit '{x.get('act')}' has no 'el'; link it to the element it's tapped on so test cases can find it.")
-            first = str(x.get("act", "")).split(" ", 1)[0]
+            first, _, rest = str(x.get("act", "")).partition(" ")
+            if not x.get("el") and elements and rest and first in POINTED:
+                warn(f"{where}: exit '{x.get('act')}' has no 'el'; link it to the element it's {POINTED[first]} on so test cases can find it.")
             if x.get("el") and first not in VERBS:
                 warn(f"{where}: exit '{x.get('act')}' happens on an element but starts with '{first}'; start it with a verb "
-                     "from the list in data-format.md (Tap, Type, Select…) so test cases read well.")
+                     "from the list in data-format.md (Tap, Click, Type, Select…) so test cases read well.")
             check_req(x.get("api"), x.get("req"), f"{where} exit '{x.get('act')}'")
             for o in x.get("out") or []:
                 if o.get("evBy") not in (None, "app", "server"):

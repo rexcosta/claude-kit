@@ -14,7 +14,7 @@ The page reads one JSON object from `<script type="application/json" id="flow">`
 | `start` | Yes | The key of the screen on which a path starts. |
 | `screens` | Yes | An object with one screen for each key. A key is short, in lowercase, and does not change (`pay`, `ship`). |
 | `edges` | Yes | The connections that the tree shows: `[from, to, kind]`, `[from, to, kind, "left"]`, or `[from, to, kind, "right"]`. |
-| `platforms` | Yes | The platforms of the user flow, in the sequence of the platform buttons: `"ios"`, `"android"`, `"web"`, or more than one. Get them from the user. If the user does not give them and you select them, tell this to the user. |
+| `platforms` | Yes | The platforms of the user flow, in the sequence of the platform buttons: `"ios"`, `"android"`, `"mac"` (macOS), `"web"`, or more than one. Get them from the user. If the user does not give them and you select them, tell this to the user. |
 | `presets` | No | The example paths. The page shows them as buttons: `{"label": "Sold out", "full": "Item sells out at payment", "given": ["the user is signed in as ana@example.com"], "steps": [outcome ids]}`. `given` gives the preconditions and the test data of the scenario. `"entry": "push-cart"` starts the path at an entry point, not at `start`. Refer to "Test Cases". |
 | `initial` | No | `{"preset": 1, "steps": 5}` opens the page after the first 5 steps of example path 1. To do all the steps of the example path, do not give `steps`. |
 | `rules` | No | `{"nav": [[situation, what happens], ...], "a11y": [notes], "ids": "the ID convention", "analytics": "..."}` for the `All screens` tab. |
@@ -50,7 +50,7 @@ The page reads one JSON object from `<script type="application/json" id="flow">`
 
 | Field | Necessary | Information |
 | --- | --- | --- |
-| `act` | Yes | The step that the app user (or the system) does. Start a step of the app user with a verb from "Verbs for `act`". The test cases change the form of the verb ("Type the code" becomes "the user types the code"). Use `Back` to go back. For a different first word, the test cases put "the" before it. This is correct for a step of the system (`Bank approves` becomes "the bank approves"). The checker shows a warning if a step on an element starts with a different word. |
+| `act` | Yes | The step that the app user (or the system) does. Start a step of the app user with a verb from "Verbs for `act`". The test cases change the form of the verb ("Type the code" becomes "the user types the code"). Use `Back` to go back (most macOS apps do not have `Back`: refer to `platforms.md`). For a different first word, the test cases put "the" before it. This is correct for a step of the system (`Bank approves` becomes "the bank approves"). The checker shows a warning if a step on an element starts with a different word. |
 | `el` | If the step is on an element | The `aid` of the element of the step (`pay_submit_button`). The page shows it on the card, in the `Journey` tab, and in the test cases. Do not give it for `Back` and for the steps of the system. |
 | `cond` | No | The condition that must be correct before the step can occur. The page shows it as `[cond]`. |
 | `api` | No | The API request that the step sends (`POST /checkouts/{id}/payment`). |
@@ -65,8 +65,13 @@ Start the `act` of a step of the app user with one of these verbs:
 ```text
 Tap, Double-tap, Long-press, Press, Type, Enter, Paste, Clear, Select, Choose, Pick,
 Toggle, Check, Uncheck, Swipe, Scroll, Drag, Pull, Open, Close, Change, Submit, Scan,
-Upload, Copy, Share, Allow, Deny, Dismiss, Refresh, Wait, Go
+Upload, Copy, Share, Allow, Deny, Dismiss, Refresh, Wait, Go, Click, Double-click,
+Right-click
 ```
+
+If the flow is only for macOS, use `Click`, `Double-click`, and `Right-click`, not `Tap`, `Double-tap`, and `Long-press`. For a `keyboard shortcut`, use `Press` ("Press ⌘R").
+
+All the platforms of the flow have the same `act`. If the flow is for macOS and also for iOS or Android, use `Select` ("Select “Refresh”"). This verb is correct for a touch screen and for a `pointer`. An exit does not have `on`. Thus, put a `keyboard shortcut` of macOS in the `note` of its element, not in an exit.
 
 ## Outcome
 
@@ -111,7 +116,7 @@ Each item in the `elements` of a screen:
 | `note` | No | Other information: the states, a label that changes, or a field of a different company. |
 | `ids` | No | The ID on one platform, if it is different from `aid`: `{"android": "payButton"}`. |
 
-The card tells the developer where to put the ID and the label on the selected platform (refer to `references/platforms.md`). If an exit occurs on an element, write the element in `el`. The checker shows a warning for a "Tap" exit that has no `el`.
+The card tells the developer where to put the ID and the label on the selected platform (refer to `references/platforms.md`). If an exit occurs on an element, write the element in `el`. The checker shows a warning for an exit with `Tap`, `Click`, `Double-click`, or `Right-click` that has no `el`.
 
 ## Entry Points
 
@@ -134,7 +139,7 @@ Each entry point also gets a test scenario.
 | `cond` | No | The condition in which it occurs ("push allowed, cart untouched for 24 hours"). |
 | `note` | No | The result when the app user gets to the screen. Also tell the result if the item of the link is not available. |
 | `ev`, `evBy` | No | The event that records how the app user came to the screen (`push_opened {campaign: cart_reminder}`). |
-| `on` | No | The platforms that have it (`["ios", "android"]` for notifications). If all the platforms have it, do not give `on`. |
+| `on` | No | The platforms that have it (`["ios", "android"]` for notifications that are only on phones). If all the platforms have it, do not give `on`. |
 
 ## Focus and Spoken Text
 
@@ -392,4 +397,4 @@ The page shows the types in different colors.
 }
 ```
 
-`assets/examples/signup-flow.json` shows a larger flow, only for the web. It has 3 columns, a connection that goes around a screen on the left side, two opposite connections, and a connection with `"right"`. The example flow in the template shows all three platforms, but it has no images.
+`assets/examples/signup-flow.json` shows a larger flow, only for the web. It has 3 columns, a connection that goes around a screen on the left side, two opposite connections, and a connection with `"right"`. The example flow in the template is for iOS, Android, and the web. It has no images.

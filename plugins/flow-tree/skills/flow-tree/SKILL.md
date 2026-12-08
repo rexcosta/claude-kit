@@ -1,6 +1,6 @@
 ---
 name: flow-tree
-description: Use when the user tells you to make, change, "extend", "version", or correct a flow tree. A flow tree is an HTML page that shows a user flow for iOS, Android, or the web as a tree of screens. It gives the API requests, events, accessibility IDs, and Gherkin test cases of each screen. Use it when the user tells you to "map", "spec", "document", or "visualize" a "user flow", "screen flow", "journey", or "funnel". Examples are "checkout", "signup", "onboarding", and "booking" flows, flows that must be "interactive" or "like a skill tree", and the events or endpoints of each screen. Use it also when the user does not write "flow tree".
+description: Use when the user tells you to make, change, "extend", "version", or correct a flow tree. A flow tree is an HTML page that shows a user flow for iOS, Android, macOS, or the web as a tree of screens. It gives the API requests, events, accessibility IDs, and Gherkin test cases of each screen. Use it when the user tells you to "map", "spec", "document", or "visualize" a "user flow", "screen flow", "journey", or "funnel". Examples are "checkout", "signup", "onboarding", and "booking" flows, flows that must be "interactive" or "like a skill tree", and the events or endpoints of each screen. Use it also when the user does not write "flow tree".
 ---
 
 # Flow Tree
@@ -22,7 +22,7 @@ All the specification is in one JSON section in the page. The template gives the
   - `On enter`: the API request that loads the screen, and the event that the screen sends.
   - `Accessibility`: where the focus starts, and the text that the screen reader speaks when the screen opens. Then each element in the sequence of the screen reader, with a number. Each element has its accessibility ID, the label that the screen reader speaks, and its role. Then the notes for the selected platform. The card also shows if the operating system shows the screen, for example a permission dialog.
   - `Exits`: all the exits, as step [condition] on an element → API request → one outcome for each response code. Each outcome tells the next screen, the event, the saved data, the spoken text, and the movement of the focus.
-- **The platform buttons.** If the flow is for more than one platform (iOS, Android, web), the top of the page has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
+- **The platform buttons.** If the flow is for more than one platform (iOS, Android, macOS, web), the top of the page has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
 - **The HTTP examples.** An API request can have example requests (`path` and `query` parameters, headers, and a body) and a response body for each status code. The page does not show them at the start. The reader opens them one at a time, or with a `Show HTTP details` button.
 - **Images and links of the screens.** A card can show screenshots or designs of the screen and its states (empty, error, and other states). The reader taps an image to make it larger. The card can also have links to the design frame, the ticket, or the API specification. When the reader goes along a path, the image of the screen is near the selections. Thus, the reader sees the app one screen at a time.
 - **The `Journey` tab.** This tab shows these items:
@@ -47,7 +47,7 @@ All the specification is in one JSON section in the page. The template gives the
 - `assets/flow-tree-template.html`: the page, with an example flow for iOS, Android, and the web in its JSON section. Change the data. Do not change the code of the page.
 - `assets/examples/signup-flow.json`: a second example, only for the web. It has 3 columns, a connection that goes around a screen, and a connection around the tree.
 - `references/data-format.md`: all the fields of the flow JSON, with a short example. Read it before you write data.
-- `references/platforms.md`: where to put the accessibility IDs and the labels on iOS, Android, and the web. It also gives the rules of each platform for touch areas, text dimensions, spoken text, the focus, and the sequence of the screen reader. It also gives the rules for autofill, `Back`, and storage on the device. Read the sections for the platforms of the flow.
+- `references/platforms.md`: where to put the accessibility IDs and the labels on iOS, Android, macOS, and the web. It also gives the rules of each platform for touch areas, text dimensions, spoken text, the focus, and the sequence of the screen reader. It also gives the rules for the `pointer` and the keyboard, autofill, `Back`, and storage on the device. Read the sections for the platforms of the flow.
 - `references/patterns.md`: how to write one-time codes, permission dialogs, screen states, timeouts, and entry points in the middle of a flow. Each part has a JSON example. If the flow has one of these parts, read its section.
 - `scripts/build_page.py`: puts a flow JSON into the template, or into a page that you made before. Its flags for the texts of the page:
   - `--title`: the title of the browser tab.
@@ -127,9 +127,9 @@ If you wrote items without a source, tell this in the note below the tree (for e
 
 ## Make a New Flow Tree
 
-1. **Find the platforms of the flow:** iOS, Android, the web, or more than one.
+1. **Find the platforms of the flow:** iOS, Android, macOS, the web, or more than one.
    - If the user did not give the platforms, tell the user to select them. Do this step before you write other data.
-   - If the session has a tool that shows selections to the user, use it with these three selections. Let the user select more than one.
+   - If the session has a tool that shows selections to the user, use it with these four selections. Let the user select more than one.
    - If the session does not have this tool, tell the user to select the platforms in one short line.
    - The platforms tell where to put the IDs and the labels. They also tell the accessibility notes, the result of `Back`, and the location of the data on the device.
    - Then read the sections of `references/platforms.md` for these platforms.
@@ -146,7 +146,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
 3. **Make a plan of the layout** in some lines. Write the screens of the primary path, the `detour` screens, and the connections that go up. Refer to "Layout Rules".
 4. **Write `flow.json`.** Obey `references/data-format.md`:
    - `version` (`"1.0"`, or `"0.1"` if the specification has many missing items), `status` (usually `Draft`), `updated` (the date of today), and a first entry in `changes`.
-   - `platforms`.
+   - `platforms`: `ios`, `android`, `mac`, `web`, or more than one.
    - Each screen with its `aid`, `elements`, notes, exits (with `el`), and HTTP examples.
    - 2 to 5 example paths (`presets`): the usual path, an alternative path, an error and its correction, and a special condition. Give each example path its `given`. Together, the example paths must go to all the screens. Then each test case has a correct path.
    - The preconditions of all the scenarios in `given` at the top of the data.
@@ -244,7 +244,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
   - If the procedure is different on each platform, add `on` to the note.
   - In `announce`, write the same words as the text on the screen.
 - The `alt` text of an image tells which items the screen shows and its state. Do not write "screenshot". The label of a link tells where the link goes ("Figma: payment frame", "PROJ-142", "Payments API reference").
-- Start each `act` with a verb from the list in `references/data-format.md` (`Tap`, `Type`, `Select`, `Swipe`, `Open`, and the other verbs). The test cases change the form of the verb ("the user types the code"). For a step that the app user does not do, the test cases put "the" before it ("Bank approves" becomes "the bank approves").
+- Start each `act` with a verb from the list in `references/data-format.md` (`Tap`, `Click`, `Type`, `Select`, `Swipe`, `Open`, and the other verbs). If the flow is only for macOS, use `Click`, not `Tap`. The test cases change the form of the verb ("the user types the code"). For a step that the app user does not do, the test cases put "the" before it ("Bank approves" becomes "the bank approves").
 - Write the preconditions (`given`) as short text with example data. Do not use the data of a person. The page adds `Given` and `And`.
 - For an event that the server sends, write `"evBy": "server"`. Then the test cases write "the server sends …". If one outcome sends an event of the app and an event of the server, write `ev` as a list. Refer to "A List of Events" in `references/data-format.md`. Also tell where an event must not occur, for example on a `goal` page that the app user can load again.
 - For a screen that the operating system shows (a permission dialog, or the dialog that sends an item to a different app), write `"system": true`. This screen has no IDs from the team.
@@ -255,7 +255,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
 `references/patterns.md` gives more information and a JSON example for each part:
 
 - **One-time codes:** a send step with the same response for all the emails, one code field, and an outcome for each response (correct, incorrect, expired, too many tries). Also a button for a new code that operates again after some seconds, autofill for each platform, and the limits in `security`.
-- **Permission dialogs of the system:** your screen first, then the dialog of the system as a `detour` with `"system": true` and an outcome for each selection. Also an outcome for a permission that the app user did not give before, with a button that opens `Settings`. Also the rules of each platform.
+- **Permission dialogs of the system:** your screen first, then the dialog of the system as a `detour` with `"system": true` and an outcome for each selection. Also an outcome for a permission that the app user did not give before, with a button that opens `Settings` (`System Settings` on macOS). Also the rules of each platform.
 - **Screen states:** the states of one screen, with an image for each state and a "Try again" exit. They are not different screens.
 - **Timeouts:** a `Timeout` outcome on each request that writes data. An `Idempotency-Key`, and a check of the status before the app sends again a request that must not occur two times. The app sends a request again automatically only if the request reads data.
 - **Entry points in the middle of a flow:** the result if the app user did not log in. Also the result if the data of the link is not available, and an example path from the most important entry point.

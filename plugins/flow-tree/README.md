@@ -1,6 +1,6 @@
 # Flow Tree Skill for Claude Code
 
-The `flow-tree` plugin gives the `flow-tree` skill to Claude Code. With this skill, Claude makes a flow tree. A flow tree is an HTML page that shows a user flow as a tree of screens. The user flow can be for iOS, Android, the web, or more than one of these platforms.
+The `flow-tree` plugin gives the `flow-tree` skill to Claude Code. With this skill, Claude makes a flow tree. A flow tree is an HTML page that shows a user flow as a tree of screens. The user flow can be for iOS, Android, macOS, the web, or more than one of these platforms.
 
 ## The Parts of a Flow Tree
 

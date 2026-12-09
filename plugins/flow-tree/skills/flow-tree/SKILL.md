@@ -27,39 +27,26 @@ All the specification is in one JSON section in the page. The template gives the
   - `--title`: the title of the browser tab.
   - `--heading`: the title on the page.
   - `--intro`: the line of text at the top of the `ⓘ` panel.
-  - `--note`: the note about the source.
+  - `--note`: the note about the source, below the tree.
 
   Its other flags:
+  - `--base` gives the page that you made before.
   - `--extract` gets the JSON from a page.
   - `--embed` puts the images into the page, for a page that is one file.
   - `--upgrade` puts a page that you made before on the newest code of the template. It keeps the texts and the colors of the page.
-- `scripts/check_flow.py`: examines the data. It finds these errors:
-  - Links that do not go to a screen, and the same ID on two items.
-  - Example paths that the page cannot do.
-  - Missing accessibility IDs and labels.
-  - Exits on elements that are not on the screen.
-  - Example requests that do not agree with their endpoint.
+- `scripts/check_flow.py`: examines the data of a page or of a JSON file. It finds these errors:
+  - Incorrect structure: links that do not go to a screen, the same ID on two items, and example paths that the page cannot do.
+  - Missing items of the specification: accessibility IDs, labels, error outcomes, and the version.
+  - Items that do not agree: an example request and its endpoint, the properties of one event, and the version and the list of changes.
   - Example values that can be secrets or data about a person.
-  - Events with different properties in different locations.
-  - API requests with no error outcome.
-  - A `focus` on an element that is not on the screen.
-  - Entry points that do not open a screen.
-  - A missing version, or a version that does not agree with the list of changes.
-  - Connections that go across nodes or labels at the width of a phone and at the width of a computer.
-  - Connections that go across nodes in the horizontal tree.
+  - Connections that go across nodes or labels.
 
-  Its `info` lines tell how many outcomes the example paths include, and which screens no example path goes to. Do this check before you publish the page.
+  Its `info` lines tell how many outcomes the example paths include, and which screens no example path goes to.
 - `scripts/diff_flow.py`: compares two versions of a flow (pages or JSON). It gives the breaking changes first: changed or removed accessibility IDs, outcome IDs, screen keys, events, and event properties. Then it gives the other changes and a possible entry for `changes`. Use it for each change of a flow tree.
 - `scripts/prep_images.py`: makes screenshots and design files into small `WebP` files. It writes the `images` entries for the flow JSON. It uses `Pillow`.
-- `scripts/shoot.py`: an optional check of the page in a browser. It uses `Playwright`. It does these steps:
-  - It makes screenshots.
-  - It does all the example paths, opens all the cards, selects each platform, and opens the HTTP examples.
-  - It examines the version line, the test cases, and the tables.
-  - It selects each layout.
-  - In `Tree only`, it points at each node and at each connection, and it examines the dialog.
-  - It tells you about script errors and images that do not show.
+- `scripts/shoot.py`: an optional check of the page in a browser. It uses `Playwright`. It makes screenshots of the page on a phone and on a computer. It does all the example paths, opens all the cards, and selects each platform and each layout. It tells you about script errors and images that do not show. It also saves the test cases in `all-tests.feature` and the tables as CSV files.
 
-  Examine `phone-tree.png`, the screenshots `phone-1.png`, `phone-2.png`, and the subsequent files, and `phone-all-screens.png`. Also examine `layout-tree.png`, which shows the page as it opens on a computer, and `layout-popup.png`, which shows a card in the dialog. Then examine `layout-line-popup.png`, which shows the outcomes of a connection in the dialog. The script also saves the test cases in `all-tests.feature` and the tables as CSV files.
+The scripts use Python 3.9 or a higher version. `build_page.py`, `check_flow.py`, and `diff_flow.py` use only the standard library of Python.
 
 In the commands below, `<skill>` is the folder of this skill (the `Base directory` that shows when the skill loads). You cannot always write in this folder. Thus, write `flow.json`, `page.html`, and the images in the folder in which you work.
 

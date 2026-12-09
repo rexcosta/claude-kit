@@ -15,15 +15,16 @@ All the specification is in one JSON section in the page. The template gives the
 
 ## The Parts of the Page
 
-- **The version line** below the title: the version, the status, the date of the last change, and a `What changed` link to the list of changes.
+- **The header line** at the top of the page: the title, the status of the flow (for example `Draft`), the platform buttons, and the `ⓘ` button. On a phone, the platform buttons are on a line below the title.
+- **The `ⓘ` panel.** The `ⓘ` button opens a panel with a line of text about the page, the version line, and the layout buttons. The version line gives the version, the status, the date of the last change, and a `What changed` link to the list of changes. The `Esc` key closes the panel. A tap on a different part of the page also closes it.
 - **The tree.** Each screen is a node with an icon. In the vertical tree, the primary path goes from the top to the bottom, and the `detour` screens are on the right. In the horizontal tree, the primary path goes from the left to the right, and the `detour` screens are below it. A connection back to a screen before, to correct an error, has a different color (for example `sold out → cart`). The page shows the path that the reader goes along in a different color. A small arrow shows the screens that have entry points.
 - **The card of a screen** (tap a node):
   - `Ways in`: the deep links, the notifications, or the saved sessions that open this screen. Each one has a `Walk from here` button.
   - `On enter`: the API request that loads the screen, and the event that the screen sends.
   - `Accessibility`: where the focus starts, and the text that the screen reader speaks when the screen opens. Then each element in the sequence of the screen reader, with a number. Each element has its accessibility ID, the label that the screen reader speaks, and its role. Then the notes for the selected platform. The card also shows if the operating system shows the screen, for example a permission dialog.
   - `Exits`: all the exits, as step [condition] on an element → API request → one outcome for each response code. Each outcome tells the next screen, the event, the saved data, the spoken text, and the movement of the focus.
-- **The platform buttons.** If the flow is for more than one platform (iOS, Android, macOS, web), the top of the page has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
-- **The layout buttons.** The header of the page has six layout buttons. `Tree only` is the default: the tree fills the window. In the other layouts, the tree is adjacent to the text (`Left`, `Right`, `Top`, or `Bottom`), or the page shows only the text (`Text only`). In `Tree only`, `Top`, and `Bottom`, the tree is horizontal. The page does not keep the selected layout: each time that the page opens, it shows `Tree only`. On a phone, the page has no layout buttons, and the vertical tree is above the text.
+- **The platform buttons.** If the flow is for more than one platform (iOS, Android, macOS, web), the header line has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
+- **The layout buttons.** The `ⓘ` panel has six layout buttons. `Tree only` is the default: the tree fills the window. In the other layouts, the tree is adjacent to the text (`Left`, `Right`, `Top`, or `Bottom`), or the page shows only the text (`Text only`). In `Tree only`, `Top`, and `Bottom`, the tree is horizontal. The page does not keep the selected layout: each time that the page opens, it shows `Tree only`. On a phone, the page has no layout buttons, and the vertical tree is above the text.
 - **The card in `Tree only`.** When the reader points at a node, a dialog near the node shows its card. If the reader taps the node, the dialog stays open and also shows the `Journey` tab and the `All screens` tab. The `Esc` key closes the dialog. A tap on a different part of the page also closes it.
 - **The HTTP examples.** An API request can have example requests (`path` and `query` parameters, headers, and a body) and a response body for each status code. The page does not show them at the start. The reader opens them one at a time, or with a `Show HTTP details` button.
 - **Images and links of the screens.** A card can show screenshots or designs of the screen and its states (empty, error, and other states). The reader taps an image to make it larger. The card can also have links to the design frame, the ticket, or the API specification. When the reader goes along a path, the image of the screen is near the selections. Thus, the reader sees the app one screen at a time.
@@ -54,7 +55,7 @@ All the specification is in one JSON section in the page. The template gives the
 - `scripts/build_page.py`: puts a flow JSON into the template, or into a page that you made before. Its flags for the texts of the page:
   - `--title`: the title of the browser tab.
   - `--heading`: the title on the page.
-  - `--intro`: the line below the title.
+  - `--intro`: the line of text at the top of the `ⓘ` panel.
   - `--note`: the note about the source.
 
   Its other flags:

@@ -6,8 +6,8 @@ The page reads one JSON object from `<script type="application/json" id="flow">`
 
 | Field | Necessary | Information |
 | --- | --- | --- |
-| `version` | Yes | The version of the specification, as text (`"1.0"`, `"1.4"`). The page shows it below the title. Increase it for each change that you publish. Refer to "Versions and the List of Changes". |
-| `status` | No | The status of the specification, for example `Draft`, `In review`, `Approved`, or `Built`. The page shows it near the version. |
+| `version` | Yes | The version of the specification, as text (`"1.0"`, `"1.4"`). The page shows it in the `ⓘ` panel. Increase it for each change that you publish. Refer to "Versions and the List of Changes". |
+| `status` | No | The status of the specification, for example `Draft`, `In review`, `Approved`, or `Built`. The page shows it adjacent to the title and in the version line. |
 | `updated` | No | The date of the last change, `YYYY-MM-DD`. |
 | `changes` | If you give `version` | The list of changes, with the newest change first: `[{"version": "1.1", "date": "2026-12-05", "items": ["…"]}]`. `diff_flow.py` gives a possible entry for each version. |
 | `given` | No | The preconditions of all the test scenarios, for example the test system or a flag: `["the payment provider is in test mode"]`. They become the `Background` of the test cases that the page writes. |
@@ -190,7 +190,7 @@ The screen reader must know where to go and which items changed. The test team m
   - A changed screen key causes errors in paths and links.
   - A removed event, or a removed property of an event, causes errors in dashboards.
 - `scripts/diff_flow.py old new` gives all the changes, with the breaking changes first. It also writes a possible entry with the next version and the date of today.
-- The page shows "Version 1.4 · Draft · Updated 5 Dec 2026 · What changed" below the title. It shows the full list of changes in the `All screens` tab.
+- The page shows "Version 1.4 · Draft · Updated 5 Dec 2026 · What changed" in the `ⓘ` panel. It shows the full list of changes in the `All screens` tab.
 
 ## Test Cases
 

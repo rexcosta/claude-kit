@@ -12,7 +12,7 @@ The `flow-tree` plugin gives the `flow-tree` skill to Claude Code. With this ski
 - The flow tree makes test cases in Gherkin. It also gives the tables of the accessibility IDs, the events, and the endpoints as CSV.
 - The flow tree shows its version and the changes of each version.
 - On a computer, the tree fills the window. When you point at a screen, the flow tree shows its card. If you tap the screen, the card stays open, and you can also see the other tabs.
-- You can select a different layout: the tree on the left, on the right, above the text, or below the text. You can also show only the text.
+- The `ⓘ` button at the top of the page shows a line of text about the page, the version, and the layout buttons. You can select a different layout: the tree on the left, on the right, above the text, or below the text. You can also show only the text.
 
 One JSON section in the HTML file contains all the data of the flow tree. To change the flow tree, Claude changes the data. Claude does not change the HTML code.
 

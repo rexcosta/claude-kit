@@ -135,6 +135,8 @@ If you wrote items without a source, tell this in the note below the tree (for e
    python3 <skill>/scripts/build_page.py flow.json page.html --title "Signup Flow Tree" --heading "Signup flow tree" --intro "Walk a path to see each screen's API calls, events and writes. Tap a screen for its spec card." --note "Draft spec from the onboarding kickoff"
    ```
 
+   Give the four texts each time. If you do not give them, the page keeps the texts of the example flow in the template.
+
    The script gives a list of the image files of the page. If the page must be one file, add `--embed`. Then the script puts the images into the page. Use this flag for a page that you attach to a message, or that a tool publishes as one file.
 7. **Do a check of the page:** `python3 <skill>/scripts/check_flow.py page.html`
    - Correct each `ERROR`.
@@ -142,7 +144,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - Add the missing IDs, labels, and `el` fields that the script tells you about.
    - Do the check again until the script shows 0 errors and 0 warnings.
    - Do the visual check of the page one time:
-     1. Do `python3 <skill>/scripts/shoot.py page.html shots`. If it operates, examine `phone-tree.png`, `phone-1.png`, `phone-all-screens.png`, and `layout-tree.png`. Then read `all-tests.feature` quickly.
+     1. Do `python3 <skill>/scripts/shoot.py page.html shots`. If it operates, correct each problem that it shows. Then examine `phone-tree.png`, `phone-1.png`, `phone-all-screens.png`, and `layout-tree.png`. Then read `all-tests.feature` quickly.
      2. If `shoot.py` stops with an error about `Playwright` or the browser, and the session has a browser tool, open `page.html` with that tool. Examine the tree, one card, and the `All screens` tab.
      3. If not, tell the user that the visual check uses `Playwright`. Give the commands to install it: `python3 -m pip install playwright` and `python3 -m playwright install chromium`. If the user does not want it, tell the user to open `page.html` in a browser and examine it.
 
@@ -151,8 +153,8 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - If the session has a tool that publishes artifacts or pages, publish `page.html` with it. Use the title of the page and a short icon word, for example "tree".
    - Include each image file that the build gave, with the same path (for example `screens/pdp.webp`).
    - If the tool has instructions, obey them.
-   - If the session does not have this tool, send the file. Build it with `--embed`.
-   - Tell the user about the page in one sentence.
+   - If the session does not have this tool, send the file to the user, or tell the user its path. If you send the file and the page has images, build it with `--embed`.
+   - Tell the user about the page in one sentence. Then tell the user which parts you wrote without a source, and how many items `open` has.
 
 ## Change a Flow Tree
 

@@ -167,14 +167,18 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - The page has the newest data. Thus, if the folder has a `flow.json` file from before, do not use that file.
    - If the page has no flow JSON (a page from before the template), write its data in `flow.json`. Then build the page from the template.
    - If the data has no `platforms`, get the platforms from the user before you add IDs or platform notes.
-3. **Make only the change that the user told you to make.** Obey `references/data-format.md` for the new data.
+3. **Make only the change that the user told you to make.** Do not change the parts of the flow that the change is not about. Obey `references/data-format.md` for the new data.
    - Keep the IDs that the flow has: screen keys, screen `id` values, outcome IDs, and accessibility IDs. Example paths, links, tickets, UI tests, test tags, and dashboards use them.
+   - Write a new screen or a new exit with all the items of the method. If the user did not give an item, write the best possible item, and add an item to `open`.
    - To change the name of a screen, change `name` and `short`. Do not change its key.
+   - A change can make other text of the flow incorrect, for example a label that contains the name of a screen, `scope`, or a rule. Correct this text also, and tell the user.
+   - If a new outcome must have different test data, add an example path for it.
    - When you remove a screen, also remove its connections and the outcomes that have it in `to`. Also remove the steps of the example paths that go through it. Then examine `initial`.
 4. **Compare the two versions:** `python3 <skill>/scripts/diff_flow.py current.html flow.json`
    - Read the `BREAKING` list first.
    - If the user did not tell you to make a breaking change, remove it.
    - For each breaking change from the user, tell the user which UI tests, test tags, or dashboards must change.
+   - `diff_flow.py` does not show a changed label or a changed name of a screen as a breaking change. But a UI test can examine this text, and the text of the test cases changes. Tell the user about each one.
 5. **Give the flow a new version:**
    - Increase `version` (`1.3` → `1.4`).
    - Set `updated` to the date of today.
@@ -194,7 +198,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - For a small error in the text, you can change the text of the published page. For a change to the structure, build the page again and do the check.
    - When you publish only the changed files, the artifact keeps its other image files. Thus, send only the new or changed images.
    - The build and the checker tell you about images that they cannot find in your folder. This is correct for the files that the artifact has.
-8. **Tell the user about the change** in one or two lines. Give the new version and the lines of the list of changes. Tell the user which changes are breaking changes.
+8. **Tell the user about the change.** Give the new version and the lines of the list of changes. Tell the user which changes are breaking changes, and which items you wrote without a source.
 
 ## A Written Specification
 

@@ -2,6 +2,26 @@
 
 The page reads one JSON object from `<script type="application/json" id="flow">`. `scripts/build_page.py` writes this object into the page. `scripts/check_flow.py` examines it.
 
+## Contents
+
+- The Fields of the JSON Object
+- Screen
+- Exit, with the verbs for `act`
+- Outcome, with a list of events
+- Accessibility
+- Entry Points
+- Focus and Spoken Text
+- `scope` and `security`
+- HTTP Examples
+- Versions and the List of Changes
+- Test Cases
+- Tables That the Page Makes
+- Layout
+- Connections (`edges`)
+- Images and Links
+- Text
+- A Short Example
+
 ## The Fields of the JSON Object
 
 | Field | Necessary | Information |
@@ -226,6 +246,17 @@ The `All screens` tab also makes these tables from the data of the screens. Each
 - **Endpoints:** each API request with each response code of the specification, the result, and the screens that send it. If a code is not in this table, the specification does not give a procedure for that response.
 - **Accessibility IDs:** the ID of each screen and of each element for the selected platform, with its label and its role.
 
+## Layout
+
+The fields `col` and `row` of each screen and the `edges` list give the layout of the tree.
+
+- **Columns:** `col` 0 is the primary path. `col` 1 (and `col` 2, if necessary) contains the `detour` screens on the right. Use a maximum of 2 columns, because the layout on a phone has more space with 2 columns. Use 3 columns only if the flow must have them.
+- **Rows:** the screens of the primary path are on rows without decimals (0, 1, 2, and the subsequent rows). A `detour` screen between the rows N and N+1 is on the row N + 0.5. Then its connections stay almost horizontal, and they do not go across the labels below each node.
+- **Labels:** use a maximum of approximately 12 characters for `short` (10 characters in a tree with 3 columns), and 8 characters for `id`.
+- **The horizontal tree:** on a computer, the page opens with this tree. The page makes it from the same `col`, `row`, and `edges`. Thus, you do not write other data for it. Its rows go from the left to the right, and its columns go from the top to the bottom.
+- **The checker:** `check_flow.py` makes the layout of the page at the width of a phone and at the width of a computer. It tells you which connection goes across which node or label. Use the result of the script.
+- `check_flow.py` also makes the horizontal tree. If a connection goes across a label of this tree, the script shows an `info` line. If you can correct this with a small change and no new warning, correct it. If not, ignore the line, because the label stays easy to read.
+
 ## Connections (`edges`)
 
 `[from, to, kind]` shows a connection from one screen to a different screen. The types are:
@@ -241,7 +272,7 @@ The page shows the types in different colors.
 - The layouts `Top`, `Bottom`, and `Tree only` show a horizontal tree. In this tree, the left side becomes the top, and the right side becomes the bottom. Thus, a connection with `"left"` goes above the tree, and a connection with `"right"` goes below it.
 - The page shows two opposite connections (`a → b` and `b → a`) as two parallel connections.
 - In `Tree only`, when the reader points at a connection, the page shows the outcomes that go along it. These are the outcomes of the first screen that have the second screen in `to`. Thus, you do not write other data for them. If no outcome goes along a connection, the dialog tells this.
-- Give a connection for each important movement of an outcome. A movement with `Back` usually does not have a connection. The checker gives the movements that have no connection.
+- Give a connection for each important movement of an outcome. A movement with `Back` usually does not have a connection, because the path operates without it. The checker gives the movements that have no connection.
 
 ## Images and Links
 

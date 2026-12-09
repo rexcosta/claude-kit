@@ -19,7 +19,7 @@ All the specification is in one JSON section in the page. The template gives the
 
 - `assets/flow-tree-template.html`: the page, with an example flow for iOS, Android, and the web in its JSON section. Change the data. Do not change the code of the page.
 - `assets/examples/signup-flow.json`: a second example, only for the web. It has 3 columns, a connection that goes around a screen, and a connection around the tree.
-- `references/data-format.md`: all the fields of the flow JSON, with a short example. Read it before you write data.
+- `references/data-format.md`: all the fields of the flow JSON, the rules for the layout of the tree, and a short example. Read it before you write data.
 - `references/platforms.md`: where to put the accessibility IDs and the labels on iOS, Android, macOS, and the web. It also gives the rules of each platform for touch areas, text dimensions, spoken text, the focus, and the sequence of the screen reader. It also gives the rules for the `pointer` and the keyboard, autofill, `Back`, and storage on the device. Read the sections for the platforms of the flow.
 - `references/patterns.md`: how to write one-time codes, permission dialogs, screen states, timeouts, and entry points in the middle of a flow. Each part has a JSON example. If the flow has one of these parts, read its section.
 - `references/page.md`: each part of the page and its function. If the user tells you about a part of the page, read this file. Read it also before you tell the user how to use the page.
@@ -120,7 +120,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - The elements of each screen.
 
    If the information gives only the primary items, write the other items, and tell this in `open`. After you get the platforms, you can speak to the user about the flow one more time. Do this only if you do not know the structure of the flow.
-3. **Make a plan of the layout** in some lines. Write the screens of the primary path, the `detour` screens, and the connections that go up. Refer to "Layout Rules".
+3. **Make a plan of the layout** in some lines. Write the screens of the primary path, the `detour` screens, and the connections that go up. Obey "Layout" and "Connections (`edges`)" in `references/data-format.md`.
 4. **Write `flow.json`.** Obey `references/data-format.md`:
    - `version` (`"1.0"`, or `"0.1"` if the specification has many missing items), `status` (usually `Draft`), `updated` (the date of today), and a first entry in `changes`.
    - `platforms`: `ios`, `android`, `mac`, `web`, or more than one.
@@ -196,20 +196,6 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - When you publish only the changed files, the artifact keeps its other image files. Thus, send only the new or changed images.
    - The build and the checker tell you about images that they cannot find in your folder. This is correct for the files that the artifact has.
 9. **Tell the user about the change** in one or two lines. Give the new version and the lines of the list of changes. Tell the user which changes are breaking changes.
-
-## Layout Rules
-
-- **Columns:** `col` 0 is the primary path. `col` 1 (and `col` 2, if necessary) contains the `detour` screens on the right. Use a maximum of 2 columns, because the layout on a phone has more space with 2 columns. Use 3 columns only if the flow must have them.
-- **Rows:** the screens of the primary path are on rows without decimals (0, 1, 2, and the subsequent rows). A `detour` screen between the rows N and N+1 is on the row N + 0.5. Then its connections stay almost horizontal, and they do not go across the labels below each node.
-- **Connections:** `[from, to, kind]`. `m` is the primary path, `d` is a `detour`, and `r` is back to a screen before, to correct an error.
-  - If a connection goes up in a column, or across a node in the same column, the page automatically puts it around the tree. It uses the side nearer to the column: the left side for `col` 0, and the right side for `col` 1 and `col` 2. In a tree with one column, it uses the right side.
-  - For a long connection across the tree, add `"left"` or `"right"` as the last item. Then the page puts it around the tree.
-  - The page shows two connections between the same screens in opposite directions as two parallel connections.
-- Give a connection for each important movement. Usually, a movement with `Back` does not have a connection. The path operates without a connection.
-- **Labels:** use a maximum of approximately 12 characters for `short` (10 characters in a tree with 3 columns), and 8 characters for `id`.
-- **The horizontal tree:** on a computer, the page opens with this tree. The page makes it from the same `col`, `row`, and `edges`. Thus, you do not write other data for it. Its rows go from the left to the right, and its columns go from the top to the bottom. A connection with `"left"` goes above the tree, and a connection with `"right"` goes below it.
-- `check_flow.py` makes the layout of the page at the width of a phone and at the width of a computer. It tells you which connection goes across which label. Use the result of the script.
-- `check_flow.py` also makes the horizontal tree. If a connection goes across a label of this tree, the script shows an `info` line. If you can correct this with a small change and no new warning, correct it. If not, ignore the line, because the label stays easy to read.
 
 ## How to Write the Text
 

@@ -986,6 +986,89 @@ class LinePopupTest(PageTest):
         self.assertEqual((now["shut"], now["box"]), (True, before["box"]))
         self.assertTrue(self.away(page, LINE_POPUP)["open"])
 
+    def click_line(self, page, key):
+        """Click a line without pointing at it first, and wait for its card."""
+        page.mouse.move(page.viewport_size["width"] - 4, 4)
+        at = page.evaluate(LINE, [key, None])
+        page.mouse.click(*at)
+        return dict(self.wait_for_line(page, key), at=at)
+
+    def test_a_click_keeps_the_line_pop_up_open_in_its_place(self):
+        page = self.open()
+        before = self.point_at_line(page, "auth|ship")
+        page.mouse.click(*before["at"])
+        now = page.evaluate(LINE_POPUP)
+        self.assertEqual((now["open"], now["line"], now["shut"], now["tabs"], now["hint"], now["box"]), (True, "auth|ship", True, [], "", before["box"]))
+        self.assertTrue(self.away(page, LINE_POPUP)["open"], "the mouse is away, and the pop-up is open")
+
+    def test_a_click_opens_a_line_without_pointing_first(self):
+        page = self.open()
+        now = self.click_line(page, "cart|pay")
+        self.assertEqual((now["open"], now["shut"]), (True, True))
+        self.assertTrue(self.away(page, LINE_POPUP)["open"])
+
+    def test_a_tap_opens_and_closes_the_line_pop_up(self):
+        page = self.open((1024, 768), has_touch=True)
+        page.touchscreen.tap(*page.evaluate(LINE, ["auth|ship", None]))
+        now = self.wait_for_line(page, "auth|ship")
+        self.assertTrue(now["shut"])
+        x0, _, x1, _ = now["box"]
+        page.touchscreen.tap(12 if x0 > 1024 - x1 else 1012, 740)  # far beside the pop-up: the browser moves a tap near it into it
+        self.assertFalse(page.evaluate(LINE_POPUP)["open"])
+
+    def test_a_screen_in_the_line_pop_up_opens_its_card(self):
+        page = self.open()
+        self.click_line(page, "auth|ship")
+        page.click('#p-line .go[data-go="ship"]')
+        self.assertEqual(self.wait_for(page, "ship")["tabs"], ["Journey", "Screen card", "All screens"])
+        self.assertIn("sel", page.get_attribute('#tree .n[data-k="ship"]', "class"))
+        self.assertEqual(page.evaluate(LINE_POPUP)["lit"], [])
+
+    def test_the_open_line_pop_up_closes(self):
+        page = self.open()
+        for how, close in {"Escape": lambda: page.keyboard.press("Escape"), "the close button": lambda: page.click("#shut"),
+                           "the tree": lambda: page.mouse.click(LAPTOP[0] - 10, LAPTOP[1] - 60), "the title": lambda: page.click("h1")}.items():
+            with self.subTest(how):
+                self.click_line(page, "auth|ship")
+                close()
+                now = page.evaluate(LINE_POPUP)
+                self.assertEqual((now["open"], now["lit"]), (False, []))
+
+    def test_escape_puts_the_focus_on_a_screen_of_the_line(self):
+        page = self.open()
+        self.click_line(page, "auth|ship")
+        self.assertTrue(page.evaluate("!!document.activeElement.closest('#p-line')"), "the focus is on the card")
+        page.keyboard.press("Escape")
+        self.assertEqual(page.evaluate("document.activeElement.dataset.k"), "auth")
+
+    def test_a_platform_button_changes_the_ids_in_the_open_line_pop_up(self):
+        flow = template()
+        next(e for e in flow["screens"]["auth"]["elements"] if e["aid"] == "auth_sign_in_button")["ids"] = {"android": "signInButton"}
+        page = self.open(flow=flow)
+        box = self.click_line(page, "auth|ship")["box"]
+        page.click('[data-pl="android"]')
+        now = page.evaluate(LINE_POPUP)
+        self.assertEqual((now["open"], now["box"]), (True, box))
+        self.assertIn("signInButton", now["text"])
+
+    def test_a_click_on_a_line_replaces_an_open_screen_pop_up(self):
+        page = self.open()
+        self.click(page, "pdp")
+        key, at = next((k, p) for k in line_keys(template()) for p in [page.evaluate(LINE, [k, None])] if p)
+        page.mouse.click(*at)
+        self.assertTrue(self.wait_for_line(page, key)["shut"])
+
+    def test_the_line_pop_up_follows_its_line_when_the_window_changes(self):
+        page = self.open()
+        self.click_line(page, "auth|ship")
+        page.set_viewport_size({"width": 1024, "height": 768})
+        page.wait_for_timeout(300)
+        now = page.evaluate(LINE_POPUP)
+        x0, y0, x1, y1 = now["box"]
+        self.assertTrue(now["open"] and 0 <= x0 and 0 <= y0 and x1 <= 1024 and y1 <= 768, f"not in the window: {now['box']}")
+        self.assertLessEqual(x1 - x0, 520, "a line pop-up does not get the size of an open screen card")
+        self.assertEqual(now["lit"], ["auth|ship"])
+
     def test_the_hover_area_is_wider_than_the_line(self):
         beside = self.open().evaluate("""key => { const p = document.querySelector(`#tree .hit[data-line="${key}"]`), L = p.getTotalLength(), m = p.getScreenCTM();
             const a = p.getPointAtLength(L / 2).matrixTransform(m), b = p.getPointAtLength(L / 2 + 1).matrixTransform(m), d = Math.hypot(b.x - a.x, b.y - a.y);

@@ -2636,8 +2636,13 @@ addEventListener('pointermove', e => {
   far = now;
 });
 // A click beside the pop-up closes it. The platform buttons do not: they change its text.
-for (const part of [$('header'), main]) part.addEventListener('click', e => { if (!e.target.closest('#panel,#plat,#tree .n')) shut(); }, true);
-svg.addEventListener('click', e => { const g = topicOf(e.target), k = g && g.dataset.k; if (pointing() && pop.k === k) { keep(); focusNow(); } else if (g) select(k, k); });
+for (const part of [$('header'), main]) part.addEventListener('click', e => { if (!e.target.closest('#panel,#plat,#tree .n,#tree .hit')) shut(); }, true);
+svg.addEventListener('click', e => {
+  // A click or a tap on a line opens its card, and the card stays open.
+  const h = lineOf(e.target);
+  if (h && layNow() === 'tree') { clearTimeout(lineTimer); waiting = ''; if (!(pop && pop.line === h.dataset.line)) peekLine(h.dataset.line, e.clientX, e.clientY); keep(true); focusNow(); return; }
+  const g = topicOf(e.target), k = g && g.dataset.k; if (pointing() && pop.k === k) { keep(); focusNow(); } else if (g) select(k, k);
+});
 svg.addEventListener('keydown', e => { const g = topicOf(e.target); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(g.dataset.k, g.dataset.k); } });
 paths.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) play(+b.dataset.p); });
 platBox.addEventListener('click', e => { const b = e.target.closest('[data-pl]'); if (b) { st.pl = b.dataset.pl; render(); say('Showing ' + PLAT[st.pl].name); } });
@@ -2699,7 +2704,7 @@ panel.addEventListener('click', e => {
   else if (b.dataset.img) lbOpen(b.dataset.img, +b.dataset.i);
   else if (b.dataset.http) { st.http = !st.http; render(); const t = $('[role=tabpanel]:not([hidden]) [data-http]'); if (t) t.focus(); }
   else if (b.dataset.o) step(b.dataset.o);
-  else if (b.dataset.go) select(b.dataset.go);
+  else if (b.dataset.go) select(b.dataset.go, b.dataset.at);  // a screen in the card of a line opens beside that screen
   else if (b.id === 'undo') { clearTimeout(timer); st.steps = st.steps.slice(0, -1); fresh = ''; st.sel = walk(st.steps, st.from).cur; render(); say('Step undone'); focusNow(); }
   else if (b.id === 'reset') { clearTimeout(timer); st = Object.assign({}, st, {steps: [], from: '', sel: START, tab: 'journey', p: -1}); fresh = ''; render(); say('Back at the start'); focusNow(); }
   else if (b.dataset.entry !== undefined) { clearTimeout(timer); const id = ENTRY[b.dataset.entry] ? b.dataset.entry : ''; st = Object.assign({}, st, {steps: [], from: id, tab: 'journey', p: -1}); st.sel = walk([], id).cur; fresh = ''; render(); say(id ? `Opened from ${ENTRY[id].label || id}: ${D[st.sel].id} ${D[st.sel].name}` : 'Back at the start'); focusNow(); }

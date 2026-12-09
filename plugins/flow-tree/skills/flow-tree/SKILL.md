@@ -67,14 +67,15 @@ In the commands below, `<skill>` is the folder of this skill (the `Base director
 
 The page is only as good as its specification. The method gives the same items for each screen, in the same fields. Thus, a missing item shows as an empty field. The test team does not find it during the tests.
 
-- **`On enter`:** the API request that loads the screen, and the event that the screen sends.
+- **`On enter`:** the API request that loads the screen, and the event that the screen sends. Also tell where an event must not occur (`enter.warn`), for example on a `goal` screen that the app user can load again.
 - **Accessibility, as elements:**
-  - Give an accessibility ID, a label, and a role to each element that the app user uses. Also give them to each element that a test examines. The label is the text that VoiceOver, TalkBack, or a different screen reader speaks.
-  - The screen also gets an ID. The IDs are for tests, and the screen reader does not speak them. The labels are for persons.
+  - Give an accessibility ID, a label, and a role to each element that the app user uses. Also give them to each element that a test examines. Do not give them to images that give no information.
+  - The label is the text that VoiceOver, TalkBack, or a different screen reader speaks. It tells the function of the control in the words of the app user. It includes the item of the control ("Remove {product}, size {size}").
   - Put the parts of a label that change between `{` and `}` ("Pay {total}").
+  - The screen also gets an ID. The IDs are for tests, and the screen reader does not speak them. The labels are for persons. Thus, a label does not include an ID.
   - Put the elements in the sequence of the screen reader.
-  - Tell where the focus starts when the screen opens (`enter.focus`). For each outcome that changes the screen, tell where the focus goes or which text the screen reader speaks. Usually, an error gets the focus, and a change of status gets spoken text.
-  - Add the notes that are only for this screen, for example about autofill and dialogs. If the procedure is different on each platform, add the platform to the note.
+  - Tell where the focus starts when the screen opens (`enter.focus`). For each outcome that changes the screen, tell where the focus goes or which text the screen reader speaks. Usually, an error gets the focus, and a change of status gets spoken text. In `announce`, write the same words as the text on the screen.
+  - Add the notes that are only for this screen, for example about autofill and dialogs. Write accurate notes, not general `WCAG` rules. Do not write again the text of `focus` and `announce`. If the procedure is different on each platform, add the platform to the note with `on`.
   - Put the rules for all the screens one time in `rules.a11y`.
 - **Entry points:** the usual start, and all the other entry points: deep links, notifications, a saved session that continues, and links in emails. For each entry point, tell these items:
   - The screen that it opens.
@@ -90,13 +91,14 @@ The page is only as good as its specification. The method gives the same items f
   - `Idempotency-Key` headers and rate limits.
   - The time after which codes and links are expired.
 - **Images and links:** give a screenshot or a design of the screen and of its important states, for example the empty state. Then the reader knows which screen the card is about. Add links to the other information (the design frame, the ticket, the API specification, the tracking plan). Do not write that information again in the page.
-- **Preconditions:** each example path tells the conditions that must be correct before it starts, with test data ("the user is signed in as ana@example.com", "Trail shoe size 42 is in stock"). Put the preconditions of all the scenarios in `given` at the top of the data, for example the test system. They become the `Given` lines of the test cases.
+- **Preconditions:** each example path tells the conditions that must be correct before it starts, with test data ("the user is signed in as ana@example.com", "Trail shoe size 42 is in stock"). Use example data, not the data of a person. Put the preconditions of all the scenarios in `given` at the top of the data, for example the test system. They become the `Given` lines of the test cases.
 - **Versions:** the specification has a version, a status, and a list of changes with dates. Thus, the readers know which version of the specification they use for the work and for the tests. They also know which items changed since the last time that they read it.
 - **Names:**
   - A screen ID is a short code of the flow and a number (`CHK-01`). Tickets, designs, and the names of tests use these IDs.
   - The accessibility IDs use one rule for all the flow. The default rule is `<screen>_<element>_<type>` in `snake_case`, the same on all the platforms (`pay_submit_button`).
   - An event name is `object_action` in `snake_case`, with the other properties between `{` and `}` (`checkout_started {value}`). An event always has the same properties. If the app does not always send a property, put `?` at the end of it.
   - Put the properties that all the events send one time in `rules.analytics`.
+- **Text:** use short and accurate words. A `note` gives the text that the app user sees ("Shows “Email or password is wrong”"). `save` gives the data that the app writes, and the location ("the order (DB)").
 
 If the documents of the user do not give an item, write the best possible item. Then add an item to `open` about it. One item in `open` can be about many parts of the flow. Thus, the team makes a decision about it, and does not find the problem during the work.
 
@@ -133,7 +135,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - `initial`. Then the page opens in the middle of an example path.
    - The rule for IDs in `rules.ids`.
 
-   For one-time codes, permission dialogs, screen states, and timeouts, obey `references/patterns.md`.
+   For one-time codes, permission dialogs, screen states, timeouts, and entry points in the middle of a flow, obey `references/patterns.md`.
 5. **Add the images and the links of the screens** if the user has them. Examples: attached screenshots, design files, or frames from a connected design tool.
    - Put the images in a `screens/` folder in the folder of the page. Make them smaller with this command: `python3 <skill>/scripts/prep_images.py screens shot1.png shot2.png --names pdp,cart`
    - Put the entries that the script writes into the `images` of each screen. Write `alt` text that tells which items the screen shows. If a screen has more than one state, add a `caption`.
@@ -196,34 +198,6 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - When you publish only the changed files, the artifact keeps its other image files. Thus, send only the new or changed images.
    - The build and the checker tell you about images that they cannot find in your folder. This is correct for the files that the artifact has.
 9. **Tell the user about the change** in one or two lines. Give the new version and the lines of the list of changes. Tell the user which changes are breaking changes.
-
-## How to Write the Text
-
-- Use short and accurate words. `cond` is the condition that must be correct. `note` tells the text that the app user sees ("Shows “Email or password is wrong”"). `save` tells the data that the app writes, and the location ("the order (DB)").
-- Put code between two `` ` `` characters. Then the page shows it as code. In the JSON text, use the characters `“ ” ’`. Then the text has no `"` characters, which JSON must have as `\"`.
-- Accessibility:
-  - Give an ID and a label to each element that the app user can use. Do not give them to images that give no information.
-  - A label tells the function of a control in the words of the app user. It includes the item of the control ("Remove {product}, size {size}"). It does not include the ID.
-  - On Android, put the test IDs in `testTag` or `resource-id`. Do not put them in `contentDescription`, because TalkBack speaks it.
-  - Write accurate notes (autofill, `accessibilityTraits`, dialogs). Do not write general `WCAG` rules. Do not write again the text of `focus` and `announce`.
-  - If the procedure is different on each platform, add `on` to the note.
-  - In `announce`, write the same words as the text on the screen.
-- The `alt` text of an image tells which items the screen shows and its state. Do not write "screenshot". The label of a link tells where the link goes ("Figma: payment frame", "PROJ-142", "Payments API reference").
-- Start each `act` with a verb from the list in `references/data-format.md` (`Tap`, `Click`, `Type`, `Select`, `Swipe`, `Open`, and the other verbs). If the flow is only for macOS, use `Click`, not `Tap`. The test cases change the form of the verb ("the user types the code"). For a step that the app user does not do, the test cases put "the" before it ("Bank approves" becomes "the bank approves").
-- Write the preconditions (`given`) as short text with example data. Do not use the data of a person. The page adds `Given` and `And`.
-- For an event that the server sends, write `"evBy": "server"`. Then the test cases write "the server sends …". If one outcome sends an event of the app and an event of the server, write `ev` as a list. Refer to "A List of Events" in `references/data-format.md`. Also tell where an event must not occur, for example on a `goal` page that the app user can load again.
-- For a screen that the operating system shows (a permission dialog, or the dialog that sends an item to a different app), write `"system": true`. This screen has no IDs from the team.
-- Make sure that the note below the tree is correct. Tell the source of the specification, or tell that it is an example or a draft.
-
-## Frequent Parts of a User Flow
-
-`references/patterns.md` gives more information and a JSON example for each part:
-
-- **One-time codes:** a send step with the same response for all the emails, one code field, and an outcome for each response (correct, incorrect, expired, too many tries). Also a button for a new code that operates again after some seconds, autofill for each platform, and the limits in `security`.
-- **Permission dialogs of the system:** your screen first, then the dialog of the system as a `detour` with `"system": true` and an outcome for each selection. Also an outcome for a permission that the app user did not give before, with a button that opens `Settings` (`System Settings` on macOS). Also the rules of each platform.
-- **Screen states:** the states of one screen, with an image for each state and a "Try again" exit. They are not different screens.
-- **Timeouts:** a `Timeout` outcome on each request that writes data. An `Idempotency-Key`, and a check of the status before the app sends again a request that must not occur two times. The app sends a request again automatically only if the request reads data.
-- **Entry points in the middle of a flow:** the result if the app user did not log in. Also the result if the data of the link is not available, and an example path from the most important entry point.
 
 ## A Written Specification
 

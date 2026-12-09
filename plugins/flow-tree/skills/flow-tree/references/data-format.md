@@ -279,8 +279,9 @@ The page shows the types in different colors.
 - `src` is a path from the folder of the page (`screens/cart.webp`), or a `data:image/…` value. Publish these files with the page, with the same paths. `build_page.py` gives a list of them. `--embed` puts them into the page, for a page that is one file.
 - An artifact page does not show images from other servers. Thus, it does not show an `https://` image. Tell the user to attach the file, or put the URL in `links`.
 - Use `WebP`, `PNG`, `JPEG`, or `GIF` files. `prep_images.py` changes other formats (for example `HEIC` screenshots) and makes all the images smaller. Try to keep each image much smaller than `300 KB`.
-- `alt` is the text for the users of screen readers. Tell which items the screen shows, and its state ("Empty cart with a Continue shopping button").
+- `alt` is the text for the users of screen readers. Tell which items the screen shows, and its state ("Empty cart with a Continue shopping button"). Do not write "screenshot".
 - `caption` is a short name of the state below the image (`Default`, `Empty`, `Declined`). Use it if a screen has more than one image.
+- The `label` of a link tells where the link goes ("Figma: payment frame", "PROJ-142", "Payments API reference").
 - The `url` of a link must be a full `https://` URL. `mailto:` links and app links do not open in many browsers and apps.
 
 ## Text

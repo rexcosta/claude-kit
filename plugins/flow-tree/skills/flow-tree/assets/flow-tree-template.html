@@ -12,8 +12,8 @@
    PICTURE the tree itself, drawn live at real size; the walked path lights up lime
    COLOUR deep green ground, white ink, lime-white for unlocked, coral for trouble
    TYPE system sans (700 for titles), system mono for API paths, events and IDs
-   LAYOUT laptop: title band, then only the tree, down to the edges of the window, or another layout that the reader
-   picks in the title band; phone: title, tree, path controls, panel */
+   LAYOUT laptop: one header line, then only the tree, down to the edges of the window, or another layout that the
+   reader picks in the ⓘ panel of the header line; phone: header line, tree, path controls, panel */
 :root{color-scheme:dark;--bg:#00463c;--deep:#003b33;--well:#00302a;--node:#0d5c50;--line:#3f8a7a;--mute:#a9d3c7;--ink:#fff;--lime:#e6f5c8;--dark:#00352d;--coral:#ff6f59;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
@@ -30,33 +30,42 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 <body>
 
 <style>
-.top{padding-block:clamp(20px,3vw,40px) 16px}
-.top h1{font-size:clamp(32px,5vw,48px);text-wrap:balance}
-.top p{margin:10px 0 0;max-width:60ch;color:var(--mute)}
-.ver{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;margin:8px 0 0;color:var(--mute);font-size:15px}
-.ver[hidden]{display:none}
-.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:20px}
-.plat{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding-block:10px}
+.top h1{font-size:24px;line-height:1.15;text-wrap:balance}
+.tag{flex:none;padding:1px 9px;border:1px solid var(--line);border-radius:999px;color:var(--mute);font-size:13px;font-weight:600;white-space:nowrap}
+.tag[hidden],.plat[hidden],.ver[hidden]{display:none}
+.plat{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
 .plat span,.lay>span{color:var(--mute);font-size:15px}
-.lay{display:none;align-items:center;gap:8px;margin-top:14px}
-.lay div{display:flex;border-radius:999px;background:var(--well)}
-.lay button{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 11px;border:0;border-radius:999px;background:none;color:var(--mute);font-size:15px;font-weight:600}
+.about{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--well);color:var(--mute)}
+.about:hover,.top:has(#about-panel:popover-open) .about{border-color:var(--lime);color:var(--ink)}
+.about svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.plat[hidden]+.about{margin-left:auto}
+@media(max-width:699.98px){.top h1{flex:1 1 0}.plat{order:1;flex-basis:100%;margin-left:0}.about{margin-left:auto}}
+/* The panel of the ⓘ button: the browser shows it above the page (popover). The script puts it below the button. */
+.about-panel{position:absolute;inset:auto;margin:0;width:min(380px,calc(100vw - 24px));padding:14px 16px 16px;overflow:auto;border:1px solid var(--line);border-radius:16px;background:var(--deep);color:var(--ink);box-shadow:0 16px 48px rgba(0,20,16,.65)}
+#intro{margin:0;color:var(--mute)}
+.ver{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;margin:10px 0 0;color:var(--mute);font-size:15px}
+.lay{display:none;margin-top:14px}
+.lay>span{display:block;margin-bottom:6px}
+.lay div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:var(--well)}
+.lay button{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px;padding:8px 4px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:14px;font-weight:600;white-space:nowrap}
 .lay button:hover{color:var(--ink)}
 .lay button[aria-pressed=true]{background:var(--lime);color:var(--dark)}
-.lay b{display:none;font-weight:inherit}
-.lay svg{display:block;width:24px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.lay b{font-weight:inherit}
+.lay svg{flex:none;display:block;width:24px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .lay .t{fill:currentColor}
-@media(min-width:700px){.lay{display:flex}}
-@media(min-width:1140px){.lay b{display:inline}}
+@media(min-width:700px){.lay{display:block}}
 </style>
 <header class="top wrap">
-<!-- EDIT: flow name and a one-line intro -->
+<!-- EDIT: flow name (the h1) and a one-line intro (#intro, in the panel of the ⓘ button) -->
 <h1>Purchase flow tree</h1>
-<p>Walk a path to light up each screen and see its API calls, events and writes. Tap a screen for its full spec card.</p>
-<p class="ver" id="ver" hidden></p>
-<div class="bar">
+<span class="tag" id="status" hidden></span>
 <div class="plat" id="plat" role="group" aria-label="Platform"></div>
-<div class="lay" id="lay" role="group" aria-label="Layout"><span>Layout:</span><div>
+<button class="about" id="about" popovertarget="about-panel" aria-label="About this flow tree" title="About this flow tree"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></svg></button>
+<div class="about-panel" id="about-panel" popover role="dialog" aria-label="About this flow tree">
+<p id="intro">Walk a path to light up each screen and see its API calls, events and writes. Tap a screen for its full spec card.</p>
+<p class="ver" id="ver" hidden></p>
+<div class="lay" id="lay" role="group" aria-label="Layout"><span>Layout</span><div>
 <button data-lay="left" aria-label="Tree on the left" title="Tree on the left"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M4.5 4.5h4v9h-4z"/><path d="M12.5 6h7M12.5 9h7M12.5 12h4"/></svg><b>Left</b></button>
 <button data-lay="right" aria-label="Tree on the right" title="Tree on the right"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M15.5 4.5h4v9h-4z"/><path d="M4.5 6h7M4.5 9h7M4.5 12h4"/></svg><b>Right</b></button>
 <button data-lay="top" aria-label="Tree on top" title="Tree on top"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M4.5 4.5h15v2.5h-15z"/><path d="M4.5 10.5h15M4.5 13.5h9"/></svg><b>Top</b></button>
@@ -85,8 +94,10 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 .layout[data-lay=tree] .key{justify-content:flex-end}
 .layout[data-lay=tree] .sample{grid-column:1/-1}
 @media(min-width:1100px){.layout[data-lay=tree] .treebox{grid-template-columns:auto minmax(0,1fr) auto}.layout[data-lay=tree] .key{justify-content:center}.layout[data-lay=tree] .sample{grid-area:3/3}}
-.pinned .treebox{z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 16px 10px;top:8px;box-shadow:0 0 0 16px var(--bg)}
-.layout[data-lay=bottom] .treebox{top:auto;bottom:8px}
+.pinned .treebox{z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 16px 10px;top:8px;box-shadow:0 4px 0 12px var(--bg)}
+.layout[data-lay=bottom] .treebox{top:auto;bottom:8px;box-shadow:0 -4px 0 12px var(--bg)}
+/* The shadow hides the text that moves below the tree: 8 px on the side of the edge of the window, as the gap there, and 16 px on the side of the text.
+   Thus, at the top of the page, it does not cover the header line. */
 .pinned #fig{flex:0 0 100%;max-height:48vh}
 #fig{width:100%}
 #tree{display:block}
@@ -1864,7 +1875,7 @@ function walk(steps, from) {
   return {cur, end, seen, path, edges, log};
 }
 
-// The page opens with only the tree. The reader picks a different layout in the title band, until the page opens again: the browser does not keep it.
+// The page opens with only the tree. The reader picks a different layout in the ⓘ panel, until the page opens again: the browser does not keep it.
 const LAYS = [...document.querySelectorAll('#lay button')].map(b => b.dataset.lay);
 const prefix = (a, b) => !!b && a.length <= b.length && a.every((s, i) => s === b[i]);
 const ini = FLOW.initial && PRE[FLOW.initial.preset] ? FLOW.initial : null;
@@ -2194,6 +2205,7 @@ function putPop() {
   panel.classList.toggle('stay', !!pop && !pointing());
   for (const g of svg.querySelectorAll('.n')) g.classList.toggle('open', !!pop && g.dataset.k === pop.at);
   if (!pop) { panel.removeAttribute('style'); panel.removeAttribute('role'); return; }
+  if (aboutPanel.matches(':popover-open')) aboutPanel.hidePopover();  // it is above the page, and it would hide a part of the card
   panel.setAttribute('role', 'dialog');
   if (pop.still) return;
   const edge = 12, low = innerHeight - edge, own = rect(opener()), cx = (own.left + own.right) / 2, cy = (own.top + own.bottom) / 2;
@@ -2224,7 +2236,7 @@ function putPop() {
   const high = pop.stay ? most : panel.offsetHeight;
   Object.assign(panel.style, {height: px(high), top: px(Math.max(spot.top, Math.min(low - high, cy - high / 2)))});
 }
-const opener = () => nodeOf(pop.at) || $('#whatnew');
+const opener = () => nodeOf(pop.at) || $('#about');
 function peek(k) { pop = {k, at: k, stay: false}; fill(); $('#p-screen').scrollTop = 0; putPop(); }
 function keep(still) {
   // The reader clicked the screen, or something in the pop-up. Then it also stays in its place, and the text does not move under the mouse.
@@ -2504,8 +2516,23 @@ if (PLATS.length > 1) platBox.innerHTML = `<span>Platform:</span>${PLATS.map(p =
 else if (PLATS.length === 1) platBox.innerHTML = `<span>Platform: ${PLAT[PLATS[0]].name}</span>`;
 else platBox.hidden = true;
 const verBox = $('#ver'), verBits = [FLOW.version && `Version ${FLOW.version}`, FLOW.status, FLOW.updated && `Updated ${day(FLOW.updated)}`].filter(Boolean).map(x => E(String(x)));
+const statusTag = $('#status');
+if (FLOW.status) { statusTag.textContent = FLOW.status; statusTag.hidden = false; }
+// The panel of the ⓘ button. The browser opens and closes it (popover). It is below the button and in the page: thus it moves with the page.
+const about = $('#about'), aboutPanel = $('#about-panel');
+// The width of the page does not include a scrollbar. When a scrollbar comes or goes, the button moves, and the panel moves with it.
+function placeAbout() {
+  const b = rect(about), edge = 12, room = document.documentElement.clientWidth, w = Math.min(380, room - 2 * edge);
+  Object.assign(aboutPanel.style, {width: w + 'px', left: f(scrollX + Math.max(edge, Math.min(b.right - w, room - edge - w))) + 'px', top: f(scrollY + b.bottom + 8) + 'px',
+    maxHeight: f(Math.max(120, innerHeight - b.bottom - 8 - edge)) + 'px'});
+}
+const reAbout = () => { if (aboutPanel.matches(':popover-open')) placeAbout(); };
+aboutPanel.addEventListener('beforetoggle', e => { if (e.newState === 'open') placeAbout(); });
+new ResizeObserver(reAbout).observe(document.documentElement);
+// The focus goes out of the panel with the keyboard: the panel closes. A click on its text moves the focus to nothing: the panel stays open.
+aboutPanel.addEventListener('focusout', e => { const to = e.relatedTarget; if (to && to !== about && !aboutPanel.contains(to)) aboutPanel.hidePopover(); });
 if (verBits.length) { verBox.innerHTML = `<span>${verBits.join(' · ')}</span>` + ((FLOW.changes || []).length ? '<button class="go" id="whatnew">What changed</button>' : ''); verBox.hidden = false; }
-verBox.addEventListener('click', e => { if (!e.target.closest('#whatnew')) return; st.tab = 'rules'; showText(''); render(); const h = $('#changelog'); if (h) { h.scrollIntoView({block: 'start'}); h.focus({preventScroll: true}); } });
+verBox.addEventListener('click', e => { if (!e.target.closest('#whatnew')) return; aboutPanel.hidePopover(); st.tab = 'rules'; showText(''); render(); const h = $('#changelog'); if (h) { h.scrollIntoView({block: 'start'}); h.focus({preventScroll: true}); } });
 
 // A short wait, so that a mouse on its way across the tree opens nothing. When the mouse leaves the screen, the pop-up waits too,
 // and as long as the mouse comes nearer (far is its distance), it does not close.
@@ -2539,7 +2566,7 @@ paths.addEventListener('click', e => { const b = e.target.closest('[data-p]'); i
 platBox.addEventListener('click', e => { const b = e.target.closest('[data-pl]'); if (b) { st.pl = b.dataset.pl; render(); say('Showing ' + PLAT[st.pl].name); } });
 layBox.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.lay = b.dataset.lay; render(); say(b.title); } });
 wide.addEventListener('change', render);
-addEventListener('resize', refit);
+addEventListener('resize', () => { refit(); reAbout(); });
 $('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { st.tab = b.dataset.t; render(); } });
 $('.tabs').addEventListener('keydown', e => {
   const order = ['journey', 'screen', 'rules'], d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;

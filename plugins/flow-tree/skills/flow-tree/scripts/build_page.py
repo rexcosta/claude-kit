@@ -47,6 +47,19 @@ def local_images(flow):
 BLOCK = re.compile(r'(<script type="application/json" id="flow">)(.*?)(</script>)', re.S)
 ENGINE = re.compile(r'<meta name="generator" content="flow-tree (\d+)">')
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "flow-tree-template.html")
+# The intro (group 2): in the panel of the ⓘ button, or, in older pages without that panel, right after the heading
+INTRO = (re.compile(r'(<p id="intro">)(.*?)(</p>)', re.S), re.compile(r'(</h1>\s*<p>)(.*?)(</p>)', re.S))
+
+
+def find_intro(page):
+    """The match of the intro of the page, in the first place of INTRO that the page has, or None."""
+    return next(filter(None, (p.search(page) for p in INTRO)), None)
+
+
+def set_intro(page, text):
+    """Put this HTML in the intro of the page. A page without an intro stays the same."""
+    m = find_intro(page)
+    return page[:m.start(2)] + text + page[m.end(2):] if m else page
 
 
 def main():
@@ -57,7 +70,7 @@ def main():
     ap.add_argument("--base", help="existing page to update instead of the template")
     ap.add_argument("--title", help="browser tab title, two to four words")
     ap.add_argument("--heading", help="h1 on the page")
-    ap.add_argument("--intro", help="one line under the heading")
+    ap.add_argument("--intro", help="one line in the ⓘ panel of the page")
     ap.add_argument("--note", help="small source line under the tree; empty string removes it")
     ap.add_argument("--upgrade", action="store_true", help="with --base: use the template's engine, keep the base page's texts and colours")
     ap.add_argument("--embed", action="store_true", help="inline screen images as data: URIs (one self-contained file)")
@@ -100,12 +113,14 @@ def main():
         page = template
         keep = [(r"(<title>).*?(</title>)", r"<title>(.*?)</title>"),
                 (r'(<header class="top wrap">.*?<h1>).*?(</h1>)', r'<header class="top wrap">.*?<h1>(.*?)</h1>'),
-                (r"(</h1>\s*<p>).*?(</p>)", r"</h1>\s*<p>(.*?)</p>"),
                 (r"(:root\{).*?(\})", r":root\{(.*?)\}")]
         for put, get in keep:
             m = re.search(get, old, re.S)
             if m:
                 page = re.sub(put, lambda x: x.group(1) + m.group(1) + x.group(2), page, count=1, flags=re.S)
+        m = find_intro(old)
+        if m:
+            page = set_intro(page, m.group(2))
         m = re.search(r'<p class="sample">(.*?)</p>', old, re.S)
         if m:
             page = re.sub(r'(<p class="sample">).*?(</p>)', lambda x: x.group(1) + m.group(1) + x.group(2), page, count=1, flags=re.S)
@@ -127,7 +142,7 @@ def main():
     if a.heading is not None:
         page = re.sub(r'(<header class="top wrap">.*?<h1>).*?(</h1>)', lambda m: m.group(1) + esc(a.heading) + m.group(2), page, count=1, flags=re.S)
     if a.intro is not None:
-        page = re.sub(r"(</h1>\s*<p>).*?(</p>)", lambda m: m.group(1) + esc(a.intro) + m.group(2), page, count=1, flags=re.S)
+        page = set_intro(page, esc(a.intro))
     if a.note is not None:
         if a.note:
             page = re.sub(r'(<p class="sample">).*?(</p>)', lambda m: m.group(1) + esc(a.note) + m.group(2), page, count=1, flags=re.S)

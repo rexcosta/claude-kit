@@ -69,12 +69,14 @@ def signup():
 @unittest.skipUnless(sync_playwright, "Playwright is not installed")
 class PageTest(unittest.TestCase):
     """The browser and the page, for the tests below."""
+    LAUNCH = {}  # the options of the browser
+
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
         cls.addClassCleanup(cls.playwright.stop)
         try:
-            cls.browser = cls.playwright.chromium.launch()
+            cls.browser = cls.playwright.chromium.launch(**cls.LAUNCH)
         except Exception as e:
             raise unittest.SkipTest(f"Chromium does not start: {e}")
         cls.addClassCleanup(cls.browser.close)
@@ -102,9 +104,17 @@ class PageTest(unittest.TestCase):
         page.goto("file://" + os.path.abspath(path))
         return page
 
+    def about(self, page):
+        """Open the panel of the ⓘ button, if it is closed."""
+        if not page.evaluate("document.querySelector('#about-panel')?.matches(':popover-open') || false"):
+            page.click("#about")
+
     def select(self, page, layout):
+        """Select a layout in the panel of the ⓘ button. Then close the panel, as the reader does before they go on."""
         page.evaluate("scrollTo(0, 0)")
+        self.about(page)
         page.click(f'#lay [data-lay="{layout}"]')
+        page.evaluate("(p => p.matches(':popover-open') && p.hidePopover())(document.querySelector('#about-panel'))")
         return page.evaluate(LOOK)
 
 
@@ -157,10 +167,10 @@ class LayoutTest(PageTest):
                 self.assertEqual(self.count_drawings(page), 0)
 
     def test_a_low_window_shows_the_full_tree_when_the_reader_moves_down(self):
-        page = self.open((1280, 420))
+        page = self.open((1280, 340))  # lower than the header line, the smallest tree and the rows above and below it
         fig = page.evaluate("(() => { const f = document.querySelector('#fig'); return [f.scrollHeight, f.clientHeight]; })()")
         self.assertEqual(*fig, "the tree is not cut off")
-        self.assertGreater(page.evaluate("document.documentElement.scrollHeight"), 420)
+        self.assertGreater(page.evaluate("document.documentElement.scrollHeight"), 340)
 
     def test_a_flow_without_example_paths_has_no_row_for_them(self):
         page = self.open(flow={**long_path(), "presets": []})
@@ -173,17 +183,19 @@ class LayoutTest(PageTest):
         places = []
         for layout in ALL:
             self.select(page, layout)
-            places.append(page.evaluate("[...document.querySelectorAll('#lay button')].map(b => Math.round(b.getBoundingClientRect().left * 10) / 10)"))
+            self.about(page)
+            places.append(page.evaluate("[...document.querySelectorAll('#about, #lay button')].map(b => Math.round(b.getBoundingClientRect().left * 10) / 10)"))
+        self.assertEqual(len(places[0]), 7)
         self.assertEqual(places, [places[0]] * len(ALL))
 
-    def test_the_tree_does_not_cover_the_layout_buttons(self):
-        # Also its shadow, which a click goes through: compare the pixels of the word "Layout:" in the same row.
+    def test_the_tree_does_not_cover_the_header(self):
+        # Also its shadow, which a click goes through: compare the pixels of the ⓘ button in the header line.
         for size in (LAPTOP, PANE):
             page = self.open(size)
             pictures = {}
             for layout in ALL:
                 self.select(page, layout)
-                pictures[layout] = page.locator("#lay > span").screenshot()
+                pictures[layout] = page.locator("#about").screenshot()
             self.assertEqual([layout for layout in ALL if pictures[layout] != pictures["text"]], [], f"width {size[0]}")
 
     def count_drawings(self, page):
@@ -283,8 +295,11 @@ class LayoutTest(PageTest):
                 larger = page.evaluate(ring)
                 self.assertGreater(larger, normal * 1.1)
                 self.assertLessEqual(now["tree"]["bottom"], now["height"])
+        page.set_viewport_size({"width": LAPTOP[0], "height": 560})  # here, the height of the window limits the tree
+        page.wait_for_timeout(150)
+        low = page.evaluate(ring)
         page.set_viewport_size({"width": LAPTOP[0], "height": 1100})
-        page.wait_for_function(f"{ring} > {larger} * 1.1", timeout=2000)  # a higher window: a larger tree
+        page.wait_for_function(f"{ring} > {low} * 1.1", timeout=2000)  # a higher window: a larger tree
 
     def test_the_page_opens_in_tree_only_each_time(self):
         # The selected layout lasts until the page opens again. The browser does not keep it.
@@ -306,6 +321,7 @@ class LayoutTest(PageTest):
     def test_a_phone_has_the_tree_above_the_text_and_no_layout_buttons(self):
         page = self.open(PHONE, before="localStorage.setItem('flow-tree-layout', 'bottom')")
         now = page.evaluate(LOOK)
+        self.about(page)
         self.assertFalse(page.is_visible("#lay"))
         self.assertLess(now["tree"]["bottom"], now["text"]["top"])
         self.assertTrue(now["tree_is_first"])
@@ -647,14 +663,16 @@ class PopupTest(PageTest):
         for size in (LAPTOP, PANE):
             with self.subTest(size=size):
                 page = self.open(size)
+                self.about(page)
                 page.click("#whatnew")
                 now = page.evaluate(POPUP)
                 self.assertEqual((now["open"], now["title"], len(now["tabs"])), (True, "All screens", 3))
+                self.assertFalse(page.evaluate("document.querySelector('#about-panel').matches(':popover-open')"), "the ⓘ panel closes")
                 self.assertEqual(page.evaluate("document.activeElement.id"), "changelog")
                 x0, y0, x1, y1 = page.evaluate("(() => { const r = document.querySelector('#changelog').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()")
                 self.assertTrue(now["box"][1] <= y0 and y1 <= now["box"][3], "the reader sees the title of the list")
                 page.keyboard.press("Escape")
-                self.assertEqual(page.evaluate("document.activeElement.id"), "whatnew")
+                self.assertEqual(page.evaluate("document.activeElement.id"), "about")
 
     def test_escape_closes_the_image_before_the_pop_up(self):
         flow = template()
@@ -715,6 +733,250 @@ class PopupTest(PageTest):
                 page.wait_for_timeout(400)
                 self.assertEqual({k: page.evaluate(LOOK)["text"][k] for k in size}, size)
                 self.assertEqual(page.evaluate(POPUP)["title"], title)
+
+
+# The header line and the panel of the ⓘ button, as the reader sees them. A part that is not shown is null.
+HEAD = """() => {
+  const el = s => document.querySelector(s), seen = s => !!el(s) && el(s).getClientRects().length > 0;
+  const box = s => { if (!seen(s)) return null; const r = el(s).getBoundingClientRect();
+    return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, middle: (r.top + r.bottom) / 2}; };
+  return {header: box('header'), h1: box('header h1'), status: box('#status'), plat: box('#plat'), about: box('#about'), panel: box('#about-panel'),
+    open: !!el('#about-panel') && el('#about-panel').matches(':popover-open'), font: getComputedStyle(el('header h1')).fontSize,
+    status_text: seen('#status') ? el('#status').textContent : null, intro: seen('#intro') ? el('#intro').textContent : null,
+    ver: seen('#ver') ? el('#ver').textContent : null, whatnew: seen('#whatnew'),
+    layouts: [...document.querySelectorAll('#lay button')].filter(b => b.getClientRects().length).length,
+    focus: document.activeElement.id, width: innerWidth, height: innerHeight,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+}"""
+# How many times the page draws the tree in 300 ms, while a click on this element has its effects (or without a click, for null)
+DRAWS_DURING_CLICK = """s => new Promise(done => { let n = 0; const o = new MutationObserver(() => n++);
+  o.observe(document.querySelector('#tree'), {childList: true, attributes: true});
+  if (s) document.querySelector(s).click(); setTimeout(() => { o.disconnect(); done(n); }, 300); })"""
+INTRO = "Walk a path to light up each screen and see its API calls, events and writes. Tap a screen for its full spec card."
+LONG_TITLE = "Signup, onboarding and first purchase of the web shop for new"
+
+
+class HeaderTest(PageTest):
+    def look(self, page):
+        return page.evaluate(HEAD)
+
+    def assert_inside(self, box, now, edge=12):
+        """The box is at least edge px inside each side of the window."""
+        self.assertGreaterEqual(min(box["left"], box["top"], now["width"] - box["right"], now["height"] - box["bottom"]), edge - 0.5, box)
+
+    def test_the_header_is_one_line(self):
+        for size in (LAPTOP, SCREEN, PANE):
+            page = self.open(size)
+            heights = set()
+            for layout in ALL:
+                with self.subTest(layout, width=size[0]):
+                    self.select(page, layout)
+                    now = self.look(page)
+                    self.assertLessEqual(now["header"]["height"], 64)
+                    middles = [now[part]["middle"] for part in ("h1", "status", "plat", "about")]
+                    self.assertLessEqual(max(middles) - min(middles), 4, "the parts are in one row")
+                    self.assertEqual(now["font"], "24px")
+                    heights.add(round(now["header"]["height"], 1))
+            self.assertEqual(len(heights), 1, f"the height of the header changes with the layout at {size[0]} px")
+
+    def test_the_about_button_opens_the_panel(self):
+        page = self.open()
+        page.click("#about")
+        now = self.look(page)
+        self.assertTrue(now["open"])
+        self.assertEqual(now["intro"], INTRO)
+        self.assertIn("Version 1.2", now["ver"])
+        self.assertTrue(now["whatnew"])
+        self.assertEqual(now["layouts"], 6)
+        self.assertAlmostEqual(now["panel"]["right"], now["about"]["right"], delta=1)
+        self.assertAlmostEqual(now["panel"]["top"], now["about"]["bottom"] + 8, delta=1)
+        self.assertLessEqual(now["panel"]["width"], 380)
+
+    def test_escape_a_click_outside_and_the_button_close_the_panel(self):
+        page = self.open()
+        page.click("#about")
+        page.keyboard.press("Tab")
+        self.assertTrue(page.evaluate("document.querySelector('#about-panel').contains(document.activeElement)"), "Tab goes into the panel")
+        page.keyboard.press("Escape")
+        now = self.look(page)
+        self.assertEqual((now["open"], now["focus"]), (False, "about"))
+        page.click("#about")
+        page.mouse.click(10, LAPTOP[1] - 10)
+        self.assertFalse(self.look(page)["open"], "a click outside closes it")
+        page.click("#about")
+        page.click("#about")
+        self.assertFalse(self.look(page)["open"], "a second click on the button closes it")
+
+    def test_the_panel_does_not_change_the_tree(self):
+        page = self.open()
+        for layout in ("tree", "left"):
+            with self.subTest(layout):
+                before = self.select(page, layout)["tree"]
+                # After a layout change, the page can draw the tree one more time. Start when the page is still.
+                self.assertTrue(any(page.evaluate(DRAWS_DURING_CLICK, None) == 0 for _ in range(10)), "the page does not become still")
+                self.assertEqual(page.evaluate(DRAWS_DURING_CLICK, "#about"), 0, "the tree draws again when the panel opens")
+                self.assertTrue(self.look(page)["open"])
+                self.assertEqual(page.evaluate(DRAWS_DURING_CLICK, "#about"), 0, "the tree draws again when the panel closes")
+                self.assertFalse(self.look(page)["open"])
+                self.assertEqual(page.evaluate(LOOK)["tree"], before)
+
+    def test_the_panel_stays_open_after_a_layout_change(self):
+        page = self.open()
+        page.click("#about")
+        for layout in ALL:
+            with self.subTest(layout):
+                page.click(f'#lay [data-lay="{layout}"]')
+                self.assertTrue(self.look(page)["open"])
+                self.assertEqual(page.evaluate(LOOK)["pressed"], [layout])
+
+    def test_the_panel_moves_with_the_page(self):
+        page = self.open()
+        self.select(page, "left")
+        page.click("#about")
+        page.evaluate("scrollBy(0, 200)")
+        self.assertEqual(page.evaluate("scrollY"), 200)
+        now = self.look(page)
+        self.assertAlmostEqual(now["panel"]["top"], now["about"]["bottom"] + 8, delta=1)
+
+    def test_the_status_tag(self):
+        self.assertEqual(self.look(self.open())["status_text"], "Draft")
+        self.assertEqual(self.look(self.open(flow={**template(), "status": "Approved"}))["status_text"], "Approved")
+        flow = template()
+        del flow["status"]
+        self.assertIsNone(self.look(self.open(flow=flow))["status"])
+
+    def test_a_phone_has_the_title_and_the_button_in_the_first_row(self):
+        page = self.open(PHONE)
+        now = self.look(page)
+        self.assertLessEqual(now["sideways"], 0)
+        self.assertLessEqual(abs(now["h1"]["middle"] - now["about"]["middle"]), 4)
+        self.assertGreater(now["plat"]["top"], now["h1"]["bottom"])
+        page.click("#about")
+        now = self.look(page)
+        self.assertTrue(now["open"])
+        self.assert_inside(now["panel"], now)
+        self.assertEqual(now["layouts"], 0)
+
+    def test_a_card_that_opens_closes_the_panel(self):
+        # The panel is above the page. Thus, it would hide a part of a card below it.
+        page = self.open()
+        page.click("#about")
+        page.hover('#tree .n[data-k="pdp"] .ring')
+        page.wait_for_timeout(400)
+        self.assertTrue(page.evaluate(POPUP)["open"], "the card does not open")
+        self.assertFalse(self.look(page)["open"], "the panel stays open above the card")
+
+    def test_a_long_title_on_a_phone_keeps_the_button_in_the_first_row(self):
+        page = self.open(PHONE)
+        page.evaluate("t => { document.querySelector('header h1').textContent = t; }", "Checkout and payment flow tree")
+        now = self.look(page)
+        self.assertLessEqual(abs(now["h1"]["middle"] - now["about"]["middle"]), 4)
+        self.assertLessEqual(abs(now["status"]["middle"] - now["about"]["middle"]), 4)
+        self.assertGreater(now["plat"]["top"], now["h1"]["bottom"])
+        self.assertLessEqual(now["sideways"], 0)
+
+    def test_the_panel_closes_when_the_focus_goes_out_of_it(self):
+        page = self.open()
+        page.focus("#about")
+        page.keyboard.press("Enter")
+        self.assertTrue(self.look(page)["open"])
+        inside = "document.querySelector('#about-panel').contains(document.activeElement)"
+        page.keyboard.press("Tab")
+        self.assertTrue(page.evaluate(inside), "Tab goes into the panel")
+        for _ in range(10):
+            page.keyboard.press("Tab")
+            if not page.evaluate(inside):
+                break
+        now = self.look(page)
+        self.assertFalse(now["open"], "the panel stays open after the focus goes out of it")
+        self.assertTrue(page.evaluate("(a => a !== document.body && a.id !== 'about')(document.activeElement)"),
+                        "the focus goes to the next control, not back to the button")
+
+    def test_a_click_on_the_text_of_the_panel_keeps_it_open(self):
+        # Such a click moves the focus out of a button of the panel to nothing. The panel must not close then.
+        page = self.open()
+        page.click("#about")
+        page.click('#lay [data-lay="left"]')
+        page.click("#intro")
+        self.assertTrue(self.look(page)["open"])
+
+    # The points for the review of the plan
+
+    def test_a_long_title_wraps_and_keeps_the_about_button(self):
+        page = self.open(PANE)
+        page.evaluate("t => { document.querySelector('header h1').textContent = t; }", LONG_TITLE)
+        now = self.look(page)
+        self.assertLessEqual(now["sideways"], 0)
+        self.assertLessEqual(now["about"]["right"], PANE[0] - 12)
+
+    def test_the_line_with_one_platform_and_with_none(self):
+        for platforms in (["web"], []):
+            with self.subTest(platforms=platforms):
+                now = self.look(self.open(flow={**template(), "platforms": platforms}))
+                self.assertLessEqual(abs(now["h1"]["middle"] - now["about"]["middle"]), 4)
+                self.assertLessEqual(now["header"]["height"], 64)
+
+    def test_a_flow_without_a_version(self):
+        flow = template()
+        for key in ("version", "status", "updated", "changes"):
+            flow.pop(key, None)
+        page = self.open(flow=flow)
+        self.assertIsNone(self.look(page)["status"])
+        page.click("#about")
+        now = self.look(page)
+        self.assertTrue(now["open"])
+        self.assertIsNone(now["ver"])
+        self.assertEqual(now["intro"], INTRO)
+        self.assertEqual(now["layouts"], 6)
+
+    def test_the_open_panel_stays_in_a_smaller_window(self):
+        page = self.open()
+        page.click("#about")
+        for size in (PANE, PHONE):
+            with self.subTest(width=size[0]):
+                page.set_viewport_size({"width": size[0], "height": size[1]})
+                page.wait_for_timeout(200)
+                now = self.look(page)
+                self.assertTrue(now["open"])
+                self.assert_inside(now["panel"], now)
+
+    def test_a_click_on_a_screen_closes_the_panel_and_opens_the_card(self):
+        page = self.open()
+        page.click("#about")
+        page.click('#tree .n[data-k="cart"] .ring')
+        page.wait_for_timeout(300)
+        self.assertFalse(self.look(page)["open"])
+        now = page.evaluate(POPUP)
+        self.assertTrue(now["open"])
+        self.assertTrue(now["title"].startswith(template()["screens"]["cart"]["id"]), now["title"])
+
+
+# Scrollbars of 15 px that take space in the page, as on Windows and Linux. Playwright hides the scrollbars, thus these tests show them.
+SCROLLBARS = "document.addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', '<style>::-webkit-scrollbar{width:15px;height:15px}</style>'))"
+
+
+class ScrollbarTest(PageTest):
+    LAUNCH = {"ignore_default_args": ["--hide-scrollbars"]}
+
+    def look(self, page):
+        return {**page.evaluate(HEAD), "room": page.evaluate("document.documentElement.clientWidth")}
+
+    def test_the_panel_stays_below_its_button_when_a_scrollbar_comes(self):
+        page = self.open(before=SCROLLBARS)
+        page.click("#about")
+        page.click('#lay [data-lay="text"]')  # the text is long: the page gets a scrollbar
+        now = self.look(page)
+        self.assertLess(now["room"], now["width"], "the page has a scrollbar")
+        self.assertAlmostEqual(now["panel"]["right"], now["about"]["right"], delta=1)
+        self.assertAlmostEqual(now["panel"]["top"], now["about"]["bottom"] + 8, delta=1)
+
+    def test_the_panel_stays_inside_the_window_beside_a_scrollbar(self):
+        page = self.open(PHONE, before=SCROLLBARS)
+        page.click("#about")
+        now = self.look(page)
+        self.assertLess(now["room"], now["width"], "the page has a scrollbar")
+        self.assertLessEqual(now["panel"]["right"], now["room"] - 12 + 0.5)
+        self.assertLessEqual(now["sideways"], 0)
 
 
 if __name__ == "__main__":

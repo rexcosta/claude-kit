@@ -1231,6 +1231,15 @@ class PathFadeTest(PageTest):
         now = page.evaluate(FADE)
         self.assertEqual((now["screens"]["auth"], now["screens"]["bank"]), ("1", "0.65"))
 
+    def test_a_faded_screen_with_its_card_in_the_text_part_is_at_full(self):
+        page = self.open()
+        self.select(page, "left")
+        self.try_path(page)
+        page.click('#tree .n[data-k="auth"] .ring')
+        page.mouse.move(LAPTOP[0] - 4, LAPTOP[1] - 4)  # away from the screen: the focus is on the title of the card
+        now = page.evaluate(FADE)
+        self.assertEqual((now["screens"]["auth"], now["screens"]["bank"]), ("1", "0.65"))
+
 
 # The header line and the panel of the ⓘ button, as the reader sees them. A part that is not shown is null.
 HEAD = """() => {

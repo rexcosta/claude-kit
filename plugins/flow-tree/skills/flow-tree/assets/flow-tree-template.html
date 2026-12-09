@@ -123,8 +123,9 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 #tree .ic{fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #tree .n.on .ic{stroke:var(--ink)}
 #tree .n.cur .ic{stroke:var(--dark)}
-/* A path that the reader tries with its button: the screens and the lines that it has not reached fade. .65 keeps the labels at 4.5:1. */
-#tree.fade .n:not(.on):not(.open):not(:hover):not(:focus),#tree.fade .e{opacity:.65}
+/* A path that the reader tries with its button: the screens and the lines that it has not reached fade. .65 keeps the labels at 4.5:1.
+   The selected screen (its card is open), the screen under the mouse and the screen with the focus do not fade. */
+#tree.fade .n:not(.on):not(.sel):not(.open):not(:hover):not(:focus),#tree.fade .e{opacity:.65}
 #tree .halo{fill:none;stroke:none;stroke-width:2}
 #tree .n.sel .halo{stroke:var(--lime);opacity:.6}
 #tree .n:focus-visible .halo{stroke:var(--ink);stroke-width:3;opacity:1}

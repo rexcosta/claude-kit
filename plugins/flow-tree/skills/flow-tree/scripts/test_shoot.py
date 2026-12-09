@@ -96,6 +96,17 @@ class PageCheckTest(unittest.TestCase):
             shoot.check_entries(page, flow, problems)
         self.assertEqual(problems, [])
 
+    def test_the_pointer_is_off_the_tree_after_the_script_selects_a_layout(self):
+        # The layout buttons are above the tree. A pointer that stays there after the click can be on a connection,
+        # and then the screenshot of the layout shows the pop-up of that connection.
+        with open(TEMPLATE, encoding="utf-8") as f:
+            flow = json.loads(re.search(r'id="flow">(.*?)</script>', f.read(), re.S).group(1))
+        page = self.open(flow)
+        page.evaluate("addEventListener('mousemove', e => { window.pointerAt = [e.clientX, e.clientY]; }, true)")
+        shoot.pick_layout(page, "tree")
+        on_tree = page.evaluate("!!(window.pointerAt && document.elementFromPoint(...window.pointerAt)?.closest('.treebox'))")
+        self.assertFalse(on_tree, "the pointer is on the box of the tree")
+
 
 if __name__ == "__main__":
     unittest.main()

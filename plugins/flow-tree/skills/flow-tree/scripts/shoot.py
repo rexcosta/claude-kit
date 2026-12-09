@@ -51,10 +51,12 @@ def close_about(page):
 
 
 def pick_layout(page, layout):
-    """Click a layout button, and close the panel of the ⓘ button again, as the reader does."""
+    """Click a layout button, and close the panel of the ⓘ button again, as the reader does. Then move the pointer off the
+    tree: a pointer that stays on a connection opens the pop-up of the connection, and the screenshots show it."""
     open_about(page)
     page.click(f'#lay [data-lay="{layout}"]')
     close_about(page)
+    page.mouse.move(2, 2)
 
 
 def check_version(page, flow, problems):

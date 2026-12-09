@@ -735,6 +735,61 @@ class PopupTest(PageTest):
                 self.assertEqual(page.evaluate(POPUP)["title"], title)
 
 
+# The text of the card of a line, as the page makes it
+CARD_OF_LINE = "key => { const d = document.createElement('div'); d.innerHTML = lineCard(key); return d.textContent; }"
+
+
+class LineCardTest(PageTest):
+    """The card of a line: the steps that go along it, from the data of the screens."""
+
+    def card(self, page, key):
+        return page.evaluate(CARD_OF_LINE, key)
+
+    def test_the_card_of_a_line_has_its_steps(self):
+        text = self.card(self.open(), "auth|ship")
+        for part in ("AUTH-01 Sign in → CHK-01 Shipping", "Detour", "2 steps", "Tap “Sign in”", "[email and password filled]",
+                     "auth_sign_in_button", "POST /auth/sessions", "200", "Event user_signed_in",
+                     "Saves the session token (device) and moves the guest cart to the account (DB)", "Tap “Continue as guest”",
+                     "[valid email]", "auth_guest_button", "PATCH /checkouts/{id}", "Event guest_checkout_chosen",
+                     "Used in the example path “Guest + bank check”"):
+            self.assertIn(part, text)
+        self.assertEqual(text.count("Used in the example path"), 1, "auth-in is in no example path")
+
+    def test_the_card_of_a_line_back_to_fix(self):
+        text = self.card(self.open(), "cart|pay")
+        for part in ("CHK-02 Payment → CART-01 Cart", "Back to fix", "1 step", "Tap “Pay”", "[card details valid]", "pay_submit_button", "409",
+                     "An item sold out: back to the cart with a banner", "Event checkout_blocked {reason}",
+                     "Focus → Changes banner cart_changes_banner", "Used in the example path “Sold out”"):
+            self.assertIn(part, text)
+        self.assertNotIn("1 steps", text)
+
+    def test_two_opposite_lines_have_one_card_with_a_part_for_each_direction(self):
+        page = self.open()
+        text = self.card(page, "bank|pay")
+        for part in ("CHK-02 Payment ⇄ CHK-03 Bank check", "3 steps", "202", "The bank wants a check", "Bank rejects",
+                     "Shows “Your bank couldn’t confirm this payment”", "Tap “Cancel”", "bank_cancel_button", "No error shown"):
+            self.assertIn(part, text)
+        parts = page.evaluate("key => { const d = document.createElement('div'); d.innerHTML = lineCard(key); return [...d.querySelectorAll('h3')].map(h => h.textContent); }", "bank|pay")
+        self.assertEqual(parts, ["CHK-02 Payment → CHK-03 Bank checkDetour", "CHK-03 Bank check → CHK-02 PaymentBack to fix"])
+
+    def test_the_card_of_a_line_has_the_ids_of_the_selected_platform(self):
+        flow = template()
+        next(e for e in flow["screens"]["auth"]["elements"] if e["aid"] == "auth_sign_in_button")["ids"] = {"android": "signInButton"}
+        page = self.open(flow=flow)
+        self.assertIn("auth_sign_in_button", self.card(page, "auth|ship"))
+        page.click('[data-pl="android"]')
+        text = self.card(page, "auth|ship")
+        self.assertIn("signInButton", text)
+        self.assertNotIn("auth_sign_in_button", text)
+
+    def test_a_line_that_no_exit_takes_says_so(self):
+        flow = template()
+        flow["edges"].append(["pdp", "conf", "d", "right"])
+        text = self.card(self.open(flow=flow), "conf|pdp")
+        self.assertIn("No exit of PDP-01 goes to CONF-01.", text)
+        self.assertIn("0 steps", text)
+
+
 # The header line and the panel of the ⓘ button, as the reader sees them. A part that is not shown is null.
 HEAD = """() => {
   const el = s => document.querySelector(s), seen = s => !!el(s) && el(s).getClientRects().length > 0;

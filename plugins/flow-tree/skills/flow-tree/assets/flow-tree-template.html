@@ -1855,6 +1855,10 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEYS = Object.keys(D);
 const OUT = {};
 for (const k of KEYS) for (const x of D[k].exits || []) for (const o of x.out || []) OUT[o.id] = {k, x, o};
+// The lines of the tree. Two opposite edges are one line, with one hover area and one card. The key of a line is the keys of its two
+// screens, sorted, with "|" between them. A line has its directions [from, to, kind], each one time, in the order of EDGES.
+const lineKey = (a, b) => [a, b].sort().join('|'), LINES = new Map(), KIND = {m: 'Main path', d: 'Detour', r: 'Back to fix'};
+for (const [a, b, t] of EDGES) { const key = lineKey(a, b), dirs = LINES.get(key) || []; if (!dirs.some(d => d[0] === a && d[1] === b)) dirs.push([a, b, t]); LINES.set(key, dirs); }
 const enterHas = k => { const en = D[k].enter || {}; return en.req !== undefined || en.res !== undefined; };
 const exitHas = x => x.api && (x.req !== undefined || (x.out || []).some(o => o.res !== undefined));
 const screenHas = k => enterHas(k) || (D[k].exits || []).some(exitHas);
@@ -2308,6 +2312,9 @@ function a11y(k) {
   return h;
 }
 
+// What an outcome does, as lines of a card: the text that the user sees, the events, the saved data, the spoken text and the focus
+const facts = (k, o) => `${o.note ? `<div>${F(o.note)}</div>` : ''}${evs(o).map(it => `<div>Event <code>${E(it.ev)}</code>${by(it)}</div>`).join('')}${o.save ? `<div>Saves ${F(o.save)}</div>` : ''}${o.announce ? `<div>Announces “${E(o.announce)}”</div>` : ''}${o.focus ? `<div>Focus → ${focusHtml(landsOn(k, o), o.focus)}</div>` : ''}`;
+
 function card(k) {
   const n = D[k], en = n.enter || {};
   const badge = (n.system ? '<span class="badge">System</span>' : '') + (n.kind === 'detour' || n.kind === 'goal' ? `<span class="badge">${n.kind === 'goal' ? 'Goal' : 'Detour'}</span>` : '');
@@ -2318,8 +2325,27 @@ function card(k) {
   h += `<h3>On enter</h3><dl class="kv">${n.aid ? `<dt>Screen</dt><dd><code>${E(n.aid)}</code></dd>` : ''}<dt>API</dt><dd>${en.api ? `<code>${E(en.api)}</code>` : 'None'}${en.note ? `<div class="sub">${F(en.note)}</div>` : ''}</dd><dt>Event</dt><dd>${evs(en).length ? evs(en).map(it => `<code>${E(it.ev)}</code>${by(it)}`).join('<br>') : 'None'}</dd></dl>${enterHttp(n)}`;
   if (en.warn) h += `<p class="note warn">${F(en.warn)}</p>`;
   h += a11y(k) + '<h3>Exits</h3>';
-  h += (n.exits || []).map(x => `<div class="exit"><p><b>${E(x.act)}</b>${conds(x)}${aidTag(k, x)}</p>${x.api ? `<p class="api"><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''}</p>` : ''}<ul class="outs">${x.out.map(o => `<li>${chip(o)}${o.cond ? `<em>[${E(o.cond)}]</em> ` : ''}${o.to && o.to !== k ? `→ <button class="go" data-go="${E(o.to)}">${E(D[o.to].id)} ${E(D[o.to].name)}</button>` : E(o.end ? '→ ' + o.end : 'Stays here')}${o.note ? `<div>${F(o.note)}</div>` : ''}${evs(o).map(it => `<div>Event <code>${E(it.ev)}</code>${by(it)}</div>`).join('')}${o.save ? `<div>Saves ${F(o.save)}</div>` : ''}${o.announce ? `<div>Announces “${E(o.announce)}”</div>` : ''}${o.focus ? `<div>Focus → ${focusHtml(landsOn(k, o), o.focus)}</div>` : ''}</li>`).join('')}</ul>${x.api ? http('Request and responses', x.api, x.req, x.out.map(o => [o.code, o.res])) : ''}</div>`).join('') || '<p class="sub">No exits: the flow ends here.</p>';
+  h += (n.exits || []).map(x => `<div class="exit"><p><b>${E(x.act)}</b>${conds(x)}${aidTag(k, x)}</p>${x.api ? `<p class="api"><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''}</p>` : ''}<ul class="outs">${x.out.map(o => `<li>${chip(o)}${o.cond ? `<em>[${E(o.cond)}]</em> ` : ''}${o.to && o.to !== k ? `→ <button class="go" data-go="${E(o.to)}">${E(D[o.to].id)} ${E(D[o.to].name)}</button>` : E(o.end ? '→ ' + o.end : 'Stays here')}${facts(k, o)}</li>`).join('')}</ul>${x.api ? http('Request and responses', x.api, x.req, x.out.map(o => [o.code, o.res])) : ''}</div>`).join('') || '<p class="sub">No exits: the flow ends here.</p>';
   if (n.extra) h += `<p class="note">${F(n.extra)}</p>`;
+  return h;
+}
+
+// The card of a line: the steps that go along it, from the outcomes of its first screen. Two opposite lines have one card, with a
+// part for each direction. The names of the two screens open their cards.
+function lineCard(key) {
+  const dirs = LINES.get(key) || [], two = dirs.length > 1;
+  if (!dirs.length) return '';
+  const name = k => `${D[k].id} ${D[k].short || D[k].name}`, link = k => `<button class="go" data-go="${E(k)}" data-at="${E(k)}">${E(name(k))}</button>`;
+  const badge = t => KIND[t] ? `<span class="badge">${KIND[t]}</span>` : '';
+  const steps = ([a, b]) => (D[a].exits || []).flatMap(x => (x.out || []).filter(o => o.to === b).map(o => [x, o]));
+  const used = id => { const l = PRE.filter(p => (p.steps || []).includes(id)).map(p => `“${E(p.label)}”`); return l.length ? `<div>Used in the example path${l.length > 1 ? `s ${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : ` ${l[0]}`}</div>` : ''; };
+  const [a, b, t] = dirs[0], n = dirs.reduce((sum, d) => sum + steps(d).length, 0);
+  let h = `<h2 class="now" tabindex="-1">${link(a)} ${two ? '⇄' : '→'} ${link(b)}${two ? '' : badge(t)}</h2><p class="sub">${n} step${n === 1 ? '' : 's'}</p>`;
+  for (const d of dirs) {
+    const [from, to] = d, list = steps(d);
+    if (two) h += `<h3>${E(name(from))} → ${E(name(to))}${badge(d[2])}</h3>`;
+    h += list.length ? `<ul class="outs">${list.map(([x, o]) => `<li><b>${E(x.act)}</b>${conds(x)}${aidTag(from, x)}${x.api ? `<div><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''} ${chip(o)}${o.cond ? ` <em>[${E(o.cond)}]</em>` : ''}</div>` : o.cond ? `<div><em>[${E(o.cond)}]</em></div>` : ''}${facts(from, o)}${used(o.id)}</li>`).join('')}</ul>` : `<p class="sub">No exit of ${E(D[from].id)} goes to ${E(D[to].id)}.</p>`;
+  }
   return h;
 }
 

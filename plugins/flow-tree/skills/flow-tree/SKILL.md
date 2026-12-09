@@ -22,9 +22,9 @@ All the specification is in one JSON section in the page. The template gives the
 - `references/data-format.md`: all the fields of the flow JSON, the rules for the layout of the tree, and a short example. Read it before you write data.
 - `references/platforms.md`: where to put the accessibility IDs and the labels on iOS, Android, macOS, and the web. It also gives the rules of each platform for touch areas, text dimensions, spoken text, the focus, and the sequence of the screen reader. It also gives the rules for the `pointer` and the keyboard, autofill, `Back`, and storage on the device. Read the sections for the platforms of the flow.
 - `references/patterns.md`: how to write one-time codes, permission dialogs, screen states, timeouts, and entry points in the middle of a flow. Each part has a JSON example. If the flow has one of these parts, read its section.
-- `references/page.md`: each part of the page and its function. If the user tells you about a part of the page, read this file. Read it also before you tell the user how to use the page.
+- `references/page.md`: each part of the page and its function. If the user tells you about a part of the page, read this file. Read it also before you tell the user how to use the page. It is not necessary to read it to make or to change a flow tree.
 - `scripts/build_page.py`: puts a flow JSON into the template, or into a page that you made before. Its flags for the texts of the page:
-  - `--title`: the title of the browser tab.
+  - `--title`: the title of the browser tab, with two to four words.
   - `--heading`: the title on the page.
   - `--intro`: the line of text at the top of the `ⓘ` panel.
   - `--note`: the note about the source, below the tree. Use a maximum of approximately 80 characters.
@@ -46,7 +46,7 @@ All the specification is in one JSON section in the page. The template gives the
 - `scripts/prep_images.py`: makes screenshots and design files into small `WebP` files. It writes the `images` entries for the flow JSON. It uses `Pillow`.
 - `scripts/shoot.py`: an optional check of the page in a browser. It uses `Playwright`. It makes screenshots of the page on a phone and on a computer. It does all the example paths, opens all the cards, and selects each platform and each layout. It tells you about script errors and images that do not show. It also saves the tables as CSV files, and the test cases for the last platform of the flow in `all-tests.feature`.
 
-The scripts use Python 3.9 or a higher version. `build_page.py`, `check_flow.py`, and `diff_flow.py` use only the standard library of Python.
+The scripts use Python 3.9 or a higher version. `build_page.py`, `check_flow.py`, and `diff_flow.py` use only the standard library of Python. It is not necessary to read the code of the scripts or of the template. Each script shows its flags with `--help`.
 
 In the commands below, `<skill>` is the folder of this skill (the `Base directory` that shows when the skill loads). You cannot always write in this folder. Thus, write `flow.json`, `page.html`, and the images in the folder in which you work.
 
@@ -71,7 +71,7 @@ The page is only as good as its specification. The method gives the same items f
   - The event that records it.
 - **Exits:** all the exits of the screen. An exit has the step of the app user (`act`) and the element (`el`). It also has the condition that must be correct (`cond`), and the API request that it sends. Each possible response is an outcome. An outcome has the next screen: a different screen, out of the flow, or the same screen. It also has the event, and the saved data with its location (the database, the device, the payment provider, or a different location).
 - **HTTP examples:** for each API request, give an example request (`path` and `query` parameters, headers, and body) and an example response body for each status code. Use example values that the app can have. For secrets, use text between `<` and `>` (`<session token>`). Give only the fields that are important for the screen. If you wrote a request or a response without a source, add an item to `open`.
-- **Errors are also outcomes:** `4xx` responses, timeouts, errors in the typed data that the app finds before the API request, and `Back`. Most errors and missing events of an app are in these outcomes. Give each API request a minimum of one error outcome. This is not necessary if a row in `rules.nav` is applicable to network errors and `5xx` for all the API requests.
+- **Errors are also outcomes:** `4xx` responses, timeouts, errors in the typed data that the app finds before the API request, and `Back`. Most errors and missing events of an app are in these outcomes. Give each API request a minimum of one error outcome. This is not necessary if a row in `rules.nav` is applicable to network errors and `5xx` for all the API requests. But a row in `rules.nav` has no event. Thus, if the team must have an event for each error, write the error outcomes.
 - **`scope` and `security`:** the parts that the flow includes, and the parts that the team does not include in it. Also the rules for security and privacy that the screens do not show:
   - Where each platform keeps the tokens.
   - The data that must not go into logs or analytics.
@@ -108,10 +108,10 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - The events and the saved data.
    - The elements of each screen.
 
-   If the information gives only the primary items, write the other items, and tell this in `open`. After you get the platforms, you can speak to the user about the flow one more time. Do this only if you do not know the structure of the flow.
+   If the information gives only the primary items, write the other items, and tell this in `open`. After you get the platforms, you can speak to the user about the flow one more time. Do this only if you do not know the structure of the flow. If the user cannot give this information, make the decision. Tell this to the user, and add an item to `open`.
 3. **Make a plan of the layout** in some lines. Write the screens of the primary path, the `detour` screens, and the connections that go up. Obey "Layout" and "Connections (`edges`)" in `references/data-format.md`.
 4. **Write `flow.json`.** Obey `references/data-format.md`:
-   - `version` (`"1.0"`, or `"0.1"` if the specification has many missing items), `status` (usually `Draft`), `updated` (the date of today), and a first entry in `changes`.
+   - `version` (`"1.0"`, or `"0.1"` if you wrote most of the items without a source), `status` (usually `Draft`), `updated` (the date of today), and a first entry in `changes`.
    - `platforms`: `ios`, `android`, `mac`, `web`, or more than one.
    - Each screen with its `aid`, `elements`, notes, exits (with `el`), and HTTP examples.
    - 2 to 5 example paths (`presets`): the usual path, an alternative path, an error and its correction, and a special condition. Give each example path its `given`. Together, the example paths must go to all the screens. Then each test case has a correct path.

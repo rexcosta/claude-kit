@@ -4,13 +4,15 @@ The `flow-tree` plugin gives the `flow-tree` skill to Claude Code. With this ski
 
 ## The Parts of a Flow Tree
 
-- The tree shows the paths between the screens. It shows the primary path from the top to the bottom.
+- The tree shows the paths between the screens. It shows the primary path from the left to the right, or on a phone from the top to the bottom.
 - Each screen has a card. The card gives the API requests, the events, the data that the screen saves, and the paths out of the screen with their conditions.
 - The card also gives the accessibility ID, the label, and the role of each element. UI tests use the accessibility IDs to find the elements.
 - An API request can have an example of the data that it sends and an example of each response.
 - You can go along a path one step at a time. The flow tree shows the API requests and the events of each step.
 - The flow tree makes test cases in Gherkin. It also gives the tables of the accessibility IDs, the events, and the endpoints as CSV.
 - The flow tree shows its version and the changes of each version.
+- On a computer, the tree fills the window. When you point at a screen, the flow tree shows its card. If you tap the screen, the card stays open, and you can also see the other tabs.
+- The `ⓘ` button at the top of the page shows a line of text about the page, the version, and the layout buttons. You can select a different layout: the tree on the left, on the right, above the text, or below the text. You can also show only the text.
 
 One JSON section in the HTML file contains all the data of the flow tree. To change the flow tree, Claude changes the data. Claude does not change the HTML code.
 
@@ -119,7 +121,7 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
    python3 -I plugins/flow-tree/skills/flow-tree/scripts/check_flow.py plugins/flow-tree/skills/flow-tree/assets/examples/signup-flow.json
    ```
 
-   NOTE: The last line of the tests must be `OK`. The last line of each check must show `0 errors, 0 warnings`.
+   NOTE: The last line of the tests must start with `OK`. The tests of the layouts use `Playwright`. If `Playwright` is not installed, Python does not do these tests, and the last line shows `skipped`. The last line of each check must show `0 errors, 0 warnings`.
 
 4. If you changed `SKILL.md` or a file in the `references` folder, do the STE check of the file:
 

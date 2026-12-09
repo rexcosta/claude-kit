@@ -6,8 +6,8 @@ The page reads one JSON object from `<script type="application/json" id="flow">`
 
 | Field | Necessary | Information |
 | --- | --- | --- |
-| `version` | Yes | The version of the specification, as text (`"1.0"`, `"1.4"`). The page shows it below the title. Increase it for each change that you publish. Refer to "Versions and the List of Changes". |
-| `status` | No | The status of the specification, for example `Draft`, `In review`, `Approved`, or `Built`. The page shows it near the version. |
+| `version` | Yes | The version of the specification, as text (`"1.0"`, `"1.4"`). The page shows it in the `ⓘ` panel. Increase it for each change that you publish. Refer to "Versions and the List of Changes". |
+| `status` | No | The status of the specification, for example `Draft`, `In review`, `Approved`, or `Built`. The page shows it adjacent to the title and in the version line. |
 | `updated` | No | The date of the last change, `YYYY-MM-DD`. |
 | `changes` | If you give `version` | The list of changes, with the newest change first: `[{"version": "1.1", "date": "2026-12-05", "items": ["…"]}]`. `diff_flow.py` gives a possible entry for each version. |
 | `given` | No | The preconditions of all the test scenarios, for example the test system or a flag: `["the payment provider is in test mode"]`. They become the `Background` of the test cases that the page writes. |
@@ -190,7 +190,7 @@ The screen reader must know where to go and which items changed. The test team m
   - A changed screen key causes errors in paths and links.
   - A removed event, or a removed property of an event, causes errors in dashboards.
 - `scripts/diff_flow.py old new` gives all the changes, with the breaking changes first. It also writes a possible entry with the next version and the date of today.
-- The page shows "Version 1.4 · Draft · Updated 5 Dec 2026 · What changed" below the title. It shows the full list of changes in the `All screens` tab.
+- The page shows "Version 1.4 · Draft · Updated 5 Dec 2026 · What changed" in the `ⓘ` panel. It shows the full list of changes in the `All screens` tab.
 
 ## Test Cases
 
@@ -238,6 +238,7 @@ The page shows the types in different colors.
 
 - If a connection goes up in a column, or across a node in the same column, the page automatically puts it around the tree. It uses the side nearer to the column: the left side for `col` 0, and the right side for `col` 1 and `col` 2. In a tree with one column, it uses the right side.
 - To put a different connection around the tree, add `"left"` or `"right"` as the last item. Do this for a long connection that goes across the middle of the tree.
+- The layouts `Top`, `Bottom`, and `Tree only` show a horizontal tree. In this tree, the left side becomes the top, and the right side becomes the bottom. Thus, a connection with `"left"` goes above the tree, and a connection with `"right"` goes below it.
 - The page shows two opposite connections (`a → b` and `b → a`) as two parallel connections.
 - Give a connection for each important movement of an outcome. A movement with `Back` usually does not have a connection. The checker gives the movements that have no connection.
 

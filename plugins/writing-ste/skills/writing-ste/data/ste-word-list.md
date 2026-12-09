@@ -291,6 +291,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | package manager | TN | 19 | | A program that installs libraries |
 | page | TN | 19 | | |
 | pane | TN | 19 | | An area of a screen that shows one view |
+| panel | TN | 19 | | A small area that opens above a page and shows a group of items, for example the `ⓘ` panel of a flow tree |
 | paragraph | TN | 15 | | |
 | parameter | TN | 19 | | A value in an API request |
 | parse | TV | 2a | | To read a text and get its structure |

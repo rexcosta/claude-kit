@@ -15,14 +15,17 @@ All the specification is in one JSON section in the page. The template gives the
 
 ## The Parts of the Page
 
-- **The version line** below the title: the version, the status, the date of the last change, and a `What changed` link to the list of changes.
-- **The tree.** Each screen is a node with an icon. The primary path goes from the top to the bottom, and the `detour` screens are on the right. A connection back to a screen before, to correct an error, has a different color (for example `sold out → cart`). The page shows the path that the reader goes along in a different color. A small arrow shows the screens that have entry points.
+- **The header line** at the top of the page: the title, the status of the flow (for example `Draft`), the platform buttons, and the `ⓘ` button. On a phone, the platform buttons are on a line below the title.
+- **The `ⓘ` panel.** The `ⓘ` button opens a panel with a line of text about the page, the version line, and the layout buttons. The version line gives the version, the status, the date of the last change, and a `What changed` link to the list of changes. The `Esc` key closes the panel. A tap on a different part of the page also closes it.
+- **The tree.** Each screen is a node with an icon. In the vertical tree, the primary path goes from the top to the bottom, and the `detour` screens are on the right. In the horizontal tree, the primary path goes from the left to the right, and the `detour` screens are below it. A connection back to a screen before, to correct an error, has a different color (for example `sold out → cart`). The page shows the path that the reader goes along in a different color. A small arrow shows the screens that have entry points.
 - **The card of a screen** (tap a node):
   - `Ways in`: the deep links, the notifications, or the saved sessions that open this screen. Each one has a `Walk from here` button.
   - `On enter`: the API request that loads the screen, and the event that the screen sends.
   - `Accessibility`: where the focus starts, and the text that the screen reader speaks when the screen opens. Then each element in the sequence of the screen reader, with a number. Each element has its accessibility ID, the label that the screen reader speaks, and its role. Then the notes for the selected platform. The card also shows if the operating system shows the screen, for example a permission dialog.
   - `Exits`: all the exits, as step [condition] on an element → API request → one outcome for each response code. Each outcome tells the next screen, the event, the saved data, the spoken text, and the movement of the focus.
-- **The platform buttons.** If the flow is for more than one platform (iOS, Android, macOS, web), the top of the page has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
+- **The platform buttons.** If the flow is for more than one platform (iOS, Android, macOS, web), the header line has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
+- **The layout buttons.** The `ⓘ` panel has six layout buttons. `Tree only` is the default: the tree fills the window. In the other layouts, the tree is adjacent to the text (`Left`, `Right`, `Top`, or `Bottom`), or the page shows only the text (`Text only`). In `Tree only`, `Top`, and `Bottom`, the tree is horizontal. The page does not keep the selected layout: each time that the page opens, it shows `Tree only`. On a phone, the page has no layout buttons, and the vertical tree is above the text.
+- **The card in `Tree only`.** When the reader points at a node, a dialog near the node shows its card. If the reader taps the node, the dialog stays open and also shows the `Journey` tab and the `All screens` tab. The `Esc` key closes the dialog. A tap on a different part of the page also closes it.
 - **The HTTP examples.** An API request can have example requests (`path` and `query` parameters, headers, and a body) and a response body for each status code. The page does not show them at the start. The reader opens them one at a time, or with a `Show HTTP details` button.
 - **Images and links of the screens.** A card can show screenshots or designs of the screen and its states (empty, error, and other states). The reader taps an image to make it larger. The card can also have links to the design frame, the ticket, or the API specification. When the reader goes along a path, the image of the screen is near the selections. Thus, the reader sees the app one screen at a time.
 - **The `Journey` tab.** This tab shows these items:
@@ -52,7 +55,7 @@ All the specification is in one JSON section in the page. The template gives the
 - `scripts/build_page.py`: puts a flow JSON into the template, or into a page that you made before. Its flags for the texts of the page:
   - `--title`: the title of the browser tab.
   - `--heading`: the title on the page.
-  - `--intro`: the line below the title.
+  - `--intro`: the line of text at the top of the `ⓘ` panel.
   - `--note`: the note about the source.
 
   Its other flags:
@@ -72,6 +75,7 @@ All the specification is in one JSON section in the page. The template gives the
   - Entry points that do not open a screen.
   - A missing version, or a version that does not agree with the list of changes.
   - Connections that go across nodes or labels at the width of a phone and at the width of a computer.
+  - Connections that go across nodes in the horizontal tree.
 
   Its `info` lines tell how many outcomes the example paths include, and which screens no example path goes to. Do this check before you publish the page.
 - `scripts/diff_flow.py`: compares two versions of a flow (pages or JSON). It gives the breaking changes first: changed or removed accessibility IDs, outcome IDs, screen keys, events, and event properties. Then it gives the other changes and a possible entry for `changes`. Use it for each change of a flow tree.
@@ -80,9 +84,11 @@ All the specification is in one JSON section in the page. The template gives the
   - It makes screenshots.
   - It does all the example paths, opens all the cards, selects each platform, and opens the HTTP examples.
   - It examines the version line, the test cases, and the tables.
+  - It selects each layout.
+  - In `Tree only`, it points at each node, and it examines the dialog with the card.
   - It tells you about script errors and images that do not show.
 
-  Examine `phone-tree.png`, the screenshots `phone-1.png`, `phone-2.png`, and the subsequent files, and `phone-all-screens.png`. The script also saves the test cases in `all-tests.feature` and the tables as CSV files.
+  Examine `phone-tree.png`, the screenshots `phone-1.png`, `phone-2.png`, and the subsequent files, and `phone-all-screens.png`. Also examine `layout-tree.png`, which shows the page as it opens on a computer, and `layout-popup.png`, which shows a card in the dialog. The script also saves the test cases in `all-tests.feature` and the tables as CSV files.
 
 In the commands below, `<skill>` is the folder of this skill (the `Base directory` that shows when the skill loads). You cannot always write in this folder. Thus, write `flow.json`, `page.html`, and the images in the folder in which you work.
 
@@ -176,7 +182,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - Add the missing IDs, labels, and `el` fields that the script tells you about.
    - Do the check again until the script shows 0 errors and 0 warnings.
    - Do the visual check of the page one time:
-     1. Do `python3 <skill>/scripts/shoot.py page.html shots`. If it operates, examine `phone-tree.png`, `phone-1.png`, and `phone-all-screens.png`. Then read `all-tests.feature` quickly.
+     1. Do `python3 <skill>/scripts/shoot.py page.html shots`. If it operates, examine `phone-tree.png`, `phone-1.png`, `phone-all-screens.png`, and `layout-tree.png`. Then read `all-tests.feature` quickly.
      2. If `shoot.py` stops with an error about `Playwright` or the browser, and the session has a browser tool, open `page.html` with that tool. Examine the tree, one card, and the `All screens` tab.
      3. If not, tell the user that the visual check uses `Playwright`. Give the commands to install it: `python3 -m pip install playwright` and `python3 -m playwright install chromium`. If the user does not want it, tell the user to open `page.html` in a browser and examine it.
 
@@ -230,7 +236,9 @@ If you wrote items without a source, tell this in the note below the tree (for e
   - The page shows two connections between the same screens in opposite directions as two parallel connections.
 - Give a connection for each important movement. Usually, a movement with `Back` does not have a connection. The path operates without a connection.
 - **Labels:** use a maximum of approximately 12 characters for `short` (10 characters in a tree with 3 columns), and 8 characters for `id`.
+- **The horizontal tree:** on a computer, the page opens with this tree. The page makes it from the same `col`, `row`, and `edges`. Thus, you do not write other data for it. Its rows go from the left to the right, and its columns go from the top to the bottom. A connection with `"left"` goes above the tree, and a connection with `"right"` goes below it.
 - `check_flow.py` makes the layout of the page at the width of a phone and at the width of a computer. It tells you which connection goes across which label. Use the result of the script.
+- `check_flow.py` also makes the horizontal tree. If a connection goes across a label of this tree, the script shows an `info` line. If you can correct this with a small change and no new warning, correct it. If not, ignore the line, because the label stays easy to read.
 
 ## How to Write the Text
 

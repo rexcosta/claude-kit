@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="flow-tree 2">
+<meta name="generator" content="flow-tree 3">
 <!-- EDIT: page name, two to four words -->
 <title>Purchase Flow Tree</title>
 <style>
@@ -12,7 +12,8 @@
    PICTURE the tree itself, drawn live at real size; the walked path lights up lime
    COLOUR deep green ground, white ink, lime-white for unlocked, coral for trouble
    TYPE system sans (700 for titles), system mono for API paths, events and IDs
-   LAYOUT laptop: title band, tree left and panel right; phone: title, tree, path controls, panel */
+   LAYOUT laptop: one header line, then only the tree, down to the edges of the window, or another layout that the
+   reader picks in the ⓘ panel of the header line; phone: header line, tree, path controls, panel */
 :root{color-scheme:dark;--bg:#00463c;--deep:#003b33;--well:#00302a;--node:#0d5c50;--line:#3f8a7a;--mute:#a9d3c7;--ink:#fff;--lime:#e6f5c8;--dark:#00352d;--coral:#ff6f59;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
@@ -29,26 +30,75 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 <body>
 
 <style>
-.top{padding-block:clamp(20px,3vw,40px) 16px}
-.top h1{font-size:clamp(32px,5vw,48px);text-wrap:balance}
-.top p{margin:10px 0 0;max-width:60ch;color:var(--mute)}
-.ver{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;margin:8px 0 0;color:var(--mute);font-size:15px}
-.ver[hidden]{display:none}
-.plat{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
-.plat span{color:var(--mute);font-size:15px}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding-block:10px}
+.top h1{font-size:24px;line-height:1.15;text-wrap:balance}
+.tag{flex:none;padding:1px 9px;border:1px solid var(--line);border-radius:999px;color:var(--mute);font-size:13px;font-weight:600;white-space:nowrap}
+.tag[hidden],.plat[hidden],.ver[hidden]{display:none}
+.plat{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+.plat span,.lay>span{color:var(--mute);font-size:15px}
+.about{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--well);color:var(--mute)}
+.about:hover,.top:has(#about-panel:popover-open) .about{border-color:var(--lime);color:var(--ink)}
+.about svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.plat[hidden]+.about{margin-left:auto}
+@media(max-width:699.98px){.top h1{flex:1 1 0}.plat{order:1;flex-basis:100%;margin-left:0}.about{margin-left:auto}}
+/* The panel of the ⓘ button: the browser shows it above the page (popover). The script puts it below the button. */
+.about-panel{position:absolute;inset:auto;margin:0;width:min(380px,calc(100vw - 24px));padding:14px 16px 16px;overflow:auto;border:1px solid var(--line);border-radius:16px;background:var(--deep);color:var(--ink);box-shadow:0 16px 48px rgba(0,20,16,.65)}
+#intro{margin:0;color:var(--mute)}
+.ver{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;margin:10px 0 0;color:var(--mute);font-size:15px}
+.lay{display:none;margin-top:14px}
+.lay>span{display:block;margin-bottom:6px}
+.lay div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:var(--well)}
+.lay button{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px;padding:8px 4px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:14px;font-weight:600;white-space:nowrap}
+.lay button:hover{color:var(--ink)}
+.lay button[aria-pressed=true]{background:var(--lime);color:var(--dark)}
+.lay b{font-weight:inherit}
+.lay svg{flex:none;display:block;width:24px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.lay .t{fill:currentColor}
+@media(min-width:700px){.lay{display:block}}
 </style>
 <header class="top wrap">
-<!-- EDIT: flow name and a one-line intro -->
+<!-- EDIT: flow name (the h1) and a one-line intro (#intro, in the panel of the ⓘ button) -->
 <h1>Purchase flow tree</h1>
-<p>Walk a path to light up each screen and see its API calls, events and writes. Tap a screen for its full spec card.</p>
-<p class="ver" id="ver" hidden></p>
+<span class="tag" id="status" hidden></span>
 <div class="plat" id="plat" role="group" aria-label="Platform"></div>
+<button class="about" id="about" popovertarget="about-panel" aria-label="About this flow tree" title="About this flow tree"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></svg></button>
+<div class="about-panel" id="about-panel" popover role="dialog" aria-label="About this flow tree">
+<p id="intro">Walk a path to light up each screen and see its API calls, events and writes. Tap a screen for its full spec card.</p>
+<p class="ver" id="ver" hidden></p>
+<div class="lay" id="lay" role="group" aria-label="Layout"><span>Layout</span><div>
+<button data-lay="left" aria-label="Tree on the left" title="Tree on the left"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M4.5 4.5h4v9h-4z"/><path d="M12.5 6h7M12.5 9h7M12.5 12h4"/></svg><b>Left</b></button>
+<button data-lay="right" aria-label="Tree on the right" title="Tree on the right"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M15.5 4.5h4v9h-4z"/><path d="M4.5 6h7M4.5 9h7M4.5 12h4"/></svg><b>Right</b></button>
+<button data-lay="top" aria-label="Tree on top" title="Tree on top"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M4.5 4.5h15v2.5h-15z"/><path d="M4.5 10.5h15M4.5 13.5h9"/></svg><b>Top</b></button>
+<button data-lay="bottom" aria-label="Tree at the bottom" title="Tree at the bottom"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M4.5 11h15v2.5h-15z"/><path d="M4.5 4.5h15M4.5 7.5h9"/></svg><b>Bottom</b></button>
+<button data-lay="tree" aria-label="Tree only" title="Tree only"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path class="t" d="M4.5 4.5h15v9h-15z"/></svg><b>Tree only</b></button>
+<button data-lay="text" aria-label="Text only" title="Text only"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="3"/><path d="M4.5 5.5h15M4.5 9h15M4.5 12.5h9"/></svg><b>Text only</b></button>
+</div></div>
+</div>
 </header>
 
 <style>
 .layout{display:grid;gap:20px;padding-bottom:48px}
 @media(min-width:700px){.layout{grid-template-columns:minmax(280px,5fr) minmax(0,7fr);align-items:start}.treebox{position:sticky;top:16px}}
 .treebox{background:var(--well);border-radius:20px;padding:10px 8px 16px}
+.layout[data-lay=right]{grid-template-columns:minmax(0,7fr) minmax(280px,5fr)}
+.layout.pinned,.layout[data-lay=tree],.layout[data-lay=text]{display:flex;flex-direction:column;align-items:stretch}
+.layout[data-lay=tree] .panel:not(.pop),.layout[data-lay=text] .treebox{display:none}
+.across #fig{overflow:auto}
+.full{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+.full>.wrap{width:100%}
+.layout[data-lay=tree]{flex:1 0 auto;max-width:none;padding:0}
+.layout[data-lay=tree] .treebox{position:static;flex:1 0 auto;display:grid;grid-template:auto minmax(min-content,1fr) auto auto/auto minmax(0,1fr);align-items:center;gap:0 24px;padding:14px max(16px,2vw);border-radius:20px 20px 0 0}
+.layout[data-lay=tree] .paths{grid-area:1/1/2/-1;margin:0}
+.layout[data-lay=tree] #fig{grid-area:2/1/3/-1;align-self:stretch;contain:size;display:grid;grid-template-rows:1fr auto 2fr}
+.layout[data-lay=tree] #tree{grid-row:2}
+.layout[data-lay=tree] .key{justify-content:flex-end}
+.layout[data-lay=tree] .sample{grid-column:1/-1}
+@media(min-width:1100px){.layout[data-lay=tree] .treebox{grid-template-columns:auto minmax(0,1fr) auto}.layout[data-lay=tree] .key{justify-content:center}.layout[data-lay=tree] .sample{grid-area:3/3}}
+.pinned .treebox{z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 16px 10px;top:8px;box-shadow:0 4px 0 12px var(--bg)}
+.layout[data-lay=bottom] .treebox{top:auto;bottom:8px;box-shadow:0 -4px 0 12px var(--bg)}
+/* The shadow hides the text that moves below the tree: 8 px on the side of the edge of the window, as the gap there, and 16 px on the side of the text.
+   Thus, at the top of the page, it does not cover the header line. */
+.pinned #fig{flex:0 0 100%;max-height:48vh}
 #fig{width:100%}
 #tree{display:block}
 #tree .e{fill:none;stroke:var(--line);stroke-width:1.5}
@@ -65,7 +115,7 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 #tree .ring{fill:var(--node);stroke:var(--line);stroke-width:2}
 #tree .detour .ring{stroke-dasharray:4 3}
 #tree .goal .ring{stroke-width:3.5}
-#tree .n.on .ring,#tree .n:hover .ring{stroke:var(--lime);stroke-dasharray:none}
+#tree .n.on .ring,#tree .n:hover .ring,#tree .n.open .ring{stroke:var(--lime);stroke-dasharray:none}
 #tree .n.cur .ring{fill:var(--lime)}
 #tree .ic{fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #tree .n.on .ic{stroke:var(--ink)}
@@ -84,6 +134,9 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 .key .c{border-top:2px dashed var(--coral)}
 .key .w{border-top:3px solid var(--lime)}
 .sample{margin:10px 4px 0;text-align:center;font-size:13px;color:var(--mute)}
+.across .stats,.across .key,.across .sample{margin:0}
+.across .stats,.across .key{display:flex;gap:4px 11px}
+.across .stats b{display:inline;margin-right:5px;font-size:17px}
 </style>
 <main class="layout wrap">
 <section class="treebox" aria-label="Flow tree">
@@ -97,6 +150,7 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 <style>
 .panel{background:var(--deep);border-radius:20px;padding:14px clamp(14px,2.5vw,28px) 24px;scroll-margin-top:12px}
 .paths{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+.paths[hidden]{display:none}
 .paths span{color:var(--mute);font-size:15px;margin-right:2px}
 .chip{min-height:44px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--well);font-size:15px}
 @media(max-width:600px){.paths span{flex-basis:100%}}
@@ -203,6 +257,26 @@ th{color:var(--mute);font-weight:600}
 .exp[open] summary::before{content:"▾"}
 .exp>pre{max-height:480px;overflow:auto}
 @media(max-width:600px){table.stack thead{display:none}table.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}table.stack td{border:0;padding:2px 0}table.stack td::before{content:attr(data-l) ": ";color:var(--mute)}table.stack td:empty{display:none}}
+.hint,.shut{display:none}
+.panel.pop{display:flex;flex-direction:column;position:fixed;z-index:5;padding:0;overflow:hidden;border:1px solid var(--line);box-shadow:0 16px 48px rgba(0,20,16,.65);animation:pop .14s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}}
+.pop .tabs{display:none}
+.pop [role=tabpanel]{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;scroll-padding:14px;padding:14px 22px 22px}
+.pop h2{font-size:24px}
+.pop .zoom img,.pop .step>.zoom img{height:200px;max-width:100%}
+.pop .step.pic{grid-template-columns:minmax(0,1fr)}
+.pop .hint{display:block;margin:0;padding:8px 22px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+.pop.stay{transition:left .18s ease-out,top .18s ease-out,width .18s ease-out,height .18s ease-out}
+.pop.stay .hint{display:none}
+.pop.stay .tabs{display:flex;margin:10px 58px 6px 10px}
+.pop .tabs button{flex:1 1 auto;padding:6px 8px}
+.pop.stay .shut{display:grid;place-items:center;position:absolute;top:14px;right:8px;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute)}
+.pop.stay .shut:hover{background:var(--well);color:var(--ink)}
+.shut svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.pop table.stack thead,.pop table.stack td:empty{display:none}
+.pop table.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}
+.pop table.stack td{border:0;padding:2px 0}
+.pop table.stack td::before{content:attr(data-l) ": ";color:var(--mute)}
 </style>
 <section class="panel" id="panel" aria-label="Details">
 <div class="paths" role="group" aria-label="Example paths"><span>Try a path:</span></div>
@@ -211,9 +285,11 @@ th{color:var(--mute);font-weight:600}
 <button role="tab" id="t-screen" data-t="screen" aria-controls="p-screen">Screen card</button>
 <button role="tab" id="t-rules" data-t="rules" aria-controls="p-rules">All screens</button>
 </div>
+<button class="shut" id="shut" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <div id="p-journey" role="tabpanel" aria-labelledby="t-journey"></div>
 <div id="p-screen" role="tabpanel" aria-labelledby="t-screen" hidden></div>
 <div id="p-rules" role="tabpanel" aria-labelledby="t-rules" hidden></div>
+<p class="hint">Click to keep this open and see the other tabs</p>
 </section>
 </main>
 <p id="say" class="sr" aria-live="polite"></p>
@@ -1799,9 +1875,11 @@ function walk(steps, from) {
   return {cur, end, seen, path, edges, log};
 }
 
+// The page opens with only the tree. The reader picks a different layout in the ⓘ panel, until the page opens again: the browser does not keep it.
+const LAYS = [...document.querySelectorAll('#lay button')].map(b => b.dataset.lay);
 const prefix = (a, b) => !!b && a.length <= b.length && a.every((s, i) => s === b[i]);
 const ini = FLOW.initial && PRE[FLOW.initial.preset] ? FLOW.initial : null;
-let st = {steps: ini ? PRE[ini.preset].steps.slice(0, ini.steps ?? PRE[ini.preset].steps.length) : [], from: ini ? entryOf(PRE[ini.preset]) : '', sel: '', tab: 'journey', p: ini ? ini.preset : -1, pl: PLATS[0] || '', http: false};
+let st = {steps: ini ? PRE[ini.preset].steps.slice(0, ini.steps ?? PRE[ini.preset].steps.length) : [], from: ini ? entryOf(PRE[ini.preset]) : '', sel: '', tab: 'journey', p: ini ? ini.preset : -1, pl: PLATS[0] || '', http: false, lay: 'tree'};
 st.sel = walk(st.steps, st.from).cur;
 const onPreset = () => st.p >= 0 && entryOf(PRE[st.p]) === st.from && prefix(st.steps, PRE[st.p].steps);
 const chip = o => o.code ? `<span class="code${/^2/.test(o.code) ? '' : ' bad'}">${E(o.code)}</span>` : '';
@@ -1977,13 +2055,65 @@ const R = 22, TOP = 36, ROW = 110;
 const COLS = Math.min(3, Math.max(1, ...KEYS.map(k => (D[k].col || 0) + 1)));
 const MAXROW = Math.max(0, ...KEYS.map(k => D[k].row || 0));
 const XF = [[.5], [.3, .74], [.22, .55, .86]][COLS - 1];
-function draw(w) {
-  const W = fig.clientWidth;
-  if (!W || !KEYS.length) return;
+// The horizontal tree of the layouts Top, Bottom and Tree only: rows go from left to right, columns from top to bottom.
+// Gives its size, the node centres (pos), the side of each node that has its label (spot) and each edge as points (lines).
+// scripts/check_flow.py has the same function in Python, and a test compares the two: change them together.
+function flat(S, edges, W) {
+  const ks = Object.keys(S), row = k => S[k].row || 0, col = k => Math.min(2, S[k].col || 0), byRow = list => list.sort((a, b) => row(a) - row(b));
+  const half = k => [...(S[k].short || S[k].name || '')].length * 4.1, reach = k => Math.max(half(k) + 10, R + 22);
+  const rows = Math.max(...ks.map(row)), cols = Math.max(...ks.map(col)), pad = Math.max(40, Math.max(...ks.map(half)) + 8);
+  let step = 60;
+  for (let c = 0; c <= cols; c++) byRow(ks.filter(k => col(k) === c)).forEach((b, i, line) => { const a = line[i - 1], d = i && row(b) - row(a); if (d) step = Math.max(step, (reach(a) + reach(b) + 8) / d); });
+  if (rows) step = Math.max(step, Math.min(260, (W - 2 * pad) / rows));
+  const w = Math.max(W, 2 * pad + rows * step);
+
+  const between = (k, a, b) => col(k) === col(a) && row(k) > Math.min(row(a), row(b)) && row(k) < Math.max(row(a), row(b));
+  const around = (a, b, via) => via ? (via === 'left' ? -1 : 1) : col(a) === col(b) && (row(b) < row(a) || ks.some(k => between(k, a, b))) ? (cols && !col(a) ? -1 : 1) : 0;
+  const sides = edges.map(([a, b, , via]) => around(a, b, via)), up = sides.filter(v => v < 0).length, down = sides.filter(v => v > 0).length;
+  const top = R + 34 + (up ? 4 + 8 * up : 0), low = top + cols * 95 + R + (cols ? 26 : 4), pos = {}, spot = {};
+  for (const k of ks) { pos[k] = [(w - rows * step) / 2 + row(k) * step, top + col(k) * 95]; spot[k] = col(k) ? 'below' : 'above'; }
+
+  // Labels: above the first column, below the last one. In a middle column, on the side with the least in the way.
+  const box = (k, side, m) => {
+    const [x, y] = pos[k], h = half(k), [x0, y0] = {above: [x - h, y - R - 26], below: [x - h, y + R + 7], right: [x + R + 10, y - 10], left: [x - R - 10 - 2 * h, y - 10]}[side];
+    return [x0 - m, y0 - m, x0 + 2 * h + m, y0 + 19 + m];
+  };
+  const straight = edges.filter((e, i) => !sides[i]).map(([a, b]) => [pos[a], pos[b]]);
+  for (const k of byRow(ks.filter(k => col(k) && col(k) < cols))) {
+    const inTheWay = side => {
+      const [x0, y0, x1, y1] = box(k, side, 4);
+      let n = (x0 < 0 || x1 > w ? 99 : 0) + straight.filter(([p, q]) => [...Array(61).keys()].some(i => { const t = i / 60, x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t; return x >= x0 && x <= x1 && y >= y0 && y <= y1; })).length;
+      for (const o of ks) if (o !== k) {
+        const [x, y] = pos[o], b = box(o, spot[o], 0);
+        n += (x > x0 - R && x < x1 + R && y > y0 - R && y < y1 + R) + (x0 < b[2] && b[0] < x1 && y0 < b[3] && b[1] < y1);
+      }
+      return n;
+    };
+    spot[k] = ['below', 'above', 'right', 'left'].map(side => [inTheWay(side), side]).reduce((best, s) => s[0] < best[0] ? s : best)[1];
+  }
+
+  const used = {'-1': 0, 1: 0};
+  const lines = edges.map(([a, b], i) => {
+    const v = sides[i], [px, py] = pos[a], [qx, qy] = pos[b];
+    if (v) {
+      // Around the tree. If the label is on this side of the node, the line starts beside the label, not through it.
+      const lane = v < 0 ? top - R - 34 - 8 * used[v] : low + 10 + 8 * used[v], d = qx >= px ? 1 : -1;
+      used[v]++;
+      const end = (k, s, gap) => { const [x, y] = pos[k], far = x + s * reach(k); return spot[k] !== (v < 0 ? 'above' : 'below') ? [[x, y + v * gap], [x, lane]] : [[x + s * gap, y + v * 10], [far, y + v * 10], [far, lane]]; };
+      return [...end(a, d, R + 3), ...end(b, -d, R + 8).reverse()];
+    }
+    if (py === qy) return [[px + R + 3, py], [qx - R - 8, qy]];
+    const L = Math.hypot(qx - px, qy - py), ux = (qx - px) / L, uy = (qy - py) / L, off = edges.some(e => e[0] === b && e[1] === a) ? -4 : 0;
+    return [[px + ux * (R + 3) - uy * off, py + uy * (R + 3) + ux * off], [qx - ux * (R + 8) - uy * off, qy - uy * (R + 8) + ux * off]];
+  });
+  return {W: w, H: low + 8 + (down ? 4 + 8 * down : 0), pos, spot, lines};
+}
+const f = n => Math.round(n * 10) / 10;
+// tall() and long() give draw() the same things for the vertical and the horizontal tree: size, node centres, label sides and lines.
+function tall(W) {
   const X = c => Math.round(c === 0 && COLS > 1 ? Math.max(76, W * XF[0]) : W * XF[c]);
   const P = k => ({x: X(Math.min(D[k].col || 0, COLS - 1)), y: TOP + (D[k].row || 0) * ROW});
   const H = TOP + MAXROW * ROW + R + 34;
-  const f = n => Math.round(n * 10) / 10;
   const has = (a, b) => EDGES.some(e => e[0] === a && e[1] === b);
   const blocked = (a, b) => { const p = P(a), q = P(b); return KEYS.some(k => k !== a && k !== b && P(k).x === p.x && P(k).y > Math.min(p.y, q.y) && P(k).y < Math.max(p.y, q.y)); };
   const looped = (a, b) => { const p = P(a), q = P(b); return p.x === q.x && (q.y < p.y || blocked(a, b)); };
@@ -2002,20 +2132,140 @@ function draw(w) {
     const off = has(b, a) ? -4 : 0, ox = -uy * off, oy = ux * off;
     return `M${f(p.x + ux * (R + 3) + ox)} ${f(p.y + uy * (R + 3) + oy)}L${f(q.x - ux * (R + 8) + ox)} ${f(q.y - uy * (R + 8) + oy)}`;
   };
+  return {W, H, at: P, spot: () => 'below', line: ([a, b, , via], i) => line(a, b, i, via)};
+}
+const bend = pts => pts.map(([x, y], i) => {
+  // A line through the points, with round corners
+  const cut = ([a, b]) => { const L = Math.hypot(a - x, b - y) || 1, r = Math.min(10, L / 2); return `${f(x + (a - x) / L * r)} ${f(y + (b - y) / L * r)}`; };
+  return !i ? `M${f(x)} ${f(y)}` : i === pts.length - 1 ? `L${f(x)} ${f(y)}` : `L${cut(pts[i - 1])}Q${f(x)} ${f(y)} ${cut(pts[i + 1])}`;
+}).join('');
+function long(W) {
+  const g = flat(D, EDGES, W);
+  return {W: f(g.W), H: f(g.H), at: k => ({x: f(g.pos[k][0]), y: f(g.pos[k][1])}), spot: k => g.spot[k], line: (e, i) => bend(g.lines[i])};
+}
+// Tree only: how much larger the tree can be in its part of the window. That part never gets too low for the smallest tree.
+function growth(room) {
+  const least = flat(D, EDGES, 0);
+  fig.style.minHeight = least.H + 1 + fig.offsetHeight - fig.clientHeight + 'px';
+  return Math.max(1, Math.min(2.2, room / least.W, (fig.clientHeight - 1) / least.H));
+}
+let shown = '';
+function draw(w) {
+  const room = fig.clientWidth, lay = layNow();
+  if (!room || !KEYS.length) return;
+  const across = ACROSS.includes(lay), scale = lay === 'tree' ? growth(room) : 1, g = across ? long(room / scale) : tall(room);
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="ah ${c}" d="M0 0L10 5L0 10z"/></marker>`;
   let s = `<defs>${mk('am', '')}${mk('ac', 'c')}${mk('aw', 'w')}</defs>`;
-  EDGES.forEach(([a, b, t, via], i) => { s += `<path class="e ${t}" d="${line(a, b, i, via)}" marker-end="url(#a${t === 'r' ? 'c' : 'm'})"/>`; });
-  EDGES.forEach(([a, b, t, via], i) => { if (w.edges.has(a + '>' + b)) s += `<path class="on ${t}${fresh === a + '>' + b ? ' fresh' : ''}" pathLength="1" d="${line(a, b, i, via)}" marker-end="url(#a${t === 'r' ? 'c' : 'w'})"/>`; });
+  EDGES.forEach((e, i) => { const t = e[2]; s += `<path class="e ${t}" d="${g.line(e, i)}" marker-end="url(#a${t === 'r' ? 'c' : 'm'})"/>`; });
+  EDGES.forEach((e, i) => { const [a, b, t] = e; if (w.edges.has(a + '>' + b)) s += `<path class="on ${t}${fresh === a + '>' + b ? ' fresh' : ''}" pathLength="1" d="${g.line(e, i)}" marker-end="url(#a${t === 'r' ? 'c' : 'w'})"/>`; });
   for (const k of KEYS) {
-    const n = D[k], p = P(k), cur = k === w.cur && !w.end, on = w.seen.has(k);
+    const n = D[k], p = g.at(k), cur = k === w.cur && !w.end, on = w.seen.has(k);
+    const [tx, ty, ta] = {below: [p.x, p.y + R + 21, 'middle'], above: [p.x, p.y - R - 12, 'middle'], right: [p.x + R + 10, p.y + 5, 'start'], left: [p.x - R - 10, p.y + 5, 'end']}[g.spot(k)];
     const nw = waysTo(k).length, label = `${n.id} ${n.name}${cur ? ', current step' : on ? ', walked' : ''}${nw ? `, ${nw} way${nw > 1 ? 's' : ''} in` : ''}`;
     const way = nw ? `<g class="way"><circle cx="${p.x - 15}" cy="${p.y - 15}" r="7"/><path d="M${p.x - 18} ${p.y - 18}L${p.x - 12.5} ${p.y - 12.5}M${p.x - 16} ${p.y - 12.5}H${p.x - 12.5}V${p.y - 16}"/></g>` : '';
-    s += `<g class="n ${E(n.kind || 'main')}${on ? ' on' : ''}${cur ? ' cur' : ''}${k === st.sel ? ' sel' : ''}" data-k="${E(k)}" tabindex="0" role="button" aria-label="${E(label)}"><circle class="halo" cx="${p.x}" cy="${p.y}" r="${R + 7}"/><circle class="ring" cx="${p.x}" cy="${p.y}" r="${R}"/><g class="ic" transform="translate(${p.x - 12} ${p.y - 12})">${ICON[n.icon] || '<circle cx="12" cy="12" r="4"/>'}</g>${way}<text x="${p.x}" y="${p.y + R + 21}" text-anchor="middle">${E(n.short || n.name)}</text></g>`;
+    s += `<g class="n ${E(n.kind || 'main')}${on ? ' on' : ''}${cur ? ' cur' : ''}${k === st.sel ? ' sel' : ''}" data-k="${E(k)}" tabindex="0" role="button"${lay === 'tree' ? ' aria-haspopup="dialog"' : ''} aria-label="${E(label)}"><circle class="halo" cx="${p.x}" cy="${p.y}" r="${R + 7}"/><circle class="ring" cx="${p.x}" cy="${p.y}" r="${R}"/><g class="ic" transform="translate(${p.x - 12} ${p.y - 12})">${ICON[n.icon] || '<circle cx="12" cy="12" r="4"/>'}</g>${way}<text x="${tx}" y="${ty}" text-anchor="${ta}">${E(n.short || n.name)}</text></g>`;
   }
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('width', W);
-  svg.setAttribute('height', H);
+  svg.setAttribute('viewBox', `0 0 ${g.W} ${g.H}`);
+  svg.setAttribute('width', Math.floor(g.W * scale));
+  svg.setAttribute('height', f(g.H * scale));
   svg.innerHTML = s;
+  // A tree that is larger than its part of the page: show the selected screen.
+  if (across && shown !== lay + st.sel && !(pop && pop.at === st.sel)) { const p = g.at(st.sel), same = shown.startsWith(lay); fig.scrollTo({left: p.x * scale - room / 2, top: p.y * scale - fig.clientHeight / 2, behavior: still || !same ? 'auto' : 'smooth'}); }
+  shown = lay + st.sel;
+}
+
+const main = $('main'), box = $('.treebox'), panel = $('#panel'), paths = $('.paths'), layBox = $('#lay'), wide = matchMedia('(min-width:700px)');
+const layNow = () => wide.matches ? st.lay : 'phone', ACROSS = ['top', 'bottom', 'tree'];
+function place() {
+  // The two parts change places in the page itself, not only on the screen. Then the Tab key and screen readers go in the same order.
+  const lay = main.dataset.lay = layNow(), last = lay === 'right' || lay === 'bottom', home = lay === 'tree' ? box : panel;
+  main.classList.toggle('pinned', lay === 'top' || lay === 'bottom');
+  main.classList.toggle('across', ACROSS.includes(lay));
+  document.body.classList.toggle('full', lay === 'tree');
+  if (lay !== 'tree') { fig.style.minHeight = ''; shut(); }
+  if ((main.lastElementChild === box) !== last) last ? main.append(box) : main.prepend(box);
+  if (paths.parentNode !== home) home.prepend(paths);
+  for (const b of layBox.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.lay === st.lay));
+}
+function pin() {
+  // The tree stays at an edge of the window: keep that space free when the browser moves to a button or a title.
+  const lay = layNow(), space = box.offsetHeight + 32 + 'px', root = document.documentElement.style;
+  root.scrollPaddingTop = lay === 'top' ? space : '';
+  root.scrollPaddingBottom = lay === 'bottom' ? space : '';
+}
+// Tree only has no place for the text: it is a pop-up beside a screen. While the reader points at the screen, it shows the card.
+// After a click it stays open, with all its tabs. pop is null, or k: the screen of the card, at: the screen that it is beside
+// ('' for the link to the changes), stay: it stays open, and still: it also keeps its size and place.
+let pop = null, popTimer = 0, mouse = '', shutAt = '', far = 0;
+const pointing = () => !!pop && !pop.stay;
+const nodeOf = k => [...svg.querySelectorAll('.n')].find(g => g.dataset.k === k), rect = el => el.getBoundingClientRect();
+const later = (job, ms) => { clearTimeout(popTimer); popTimer = setTimeout(job, ms); };
+function putPop() {
+  panel.classList.toggle('pop', !!pop);
+  panel.classList.toggle('stay', !!pop && !pointing());
+  for (const g of svg.querySelectorAll('.n')) g.classList.toggle('open', !!pop && g.dataset.k === pop.at);
+  if (!pop) { panel.removeAttribute('style'); panel.removeAttribute('role'); return; }
+  if (aboutPanel.matches(':popover-open')) aboutPanel.hidePopover();  // it is above the page, and it would hide a part of the card
+  panel.setAttribute('role', 'dialog');
+  if (pop.still) return;
+  const edge = 12, low = innerHeight - edge, own = rect(opener()), cx = (own.left + own.right) / 2, cy = (own.top + own.bottom) / 2;
+  const arrow = (a, b) => EDGES.some(e => e[0] === a && e[1] === b);
+  const others = KEYS.filter(k => k !== pop.at).map(k => ({r: rect(nodeOf(k)), cost: arrow(pop.at, k) ? 3 : arrow(k, pop.at) ? 1.5 : 1}));
+  // The best place from this height down to the bottom of the window: next to its own screen, or right below it, but never on it.
+  // While the reader points, it covers as few other screens as possible, above all those that the arrows go to: the mouse goes there
+  // next. When it stays open, a wide text is more important.
+  const best = (stay, top, near, ...widths) => {
+    let b = null;
+    for (const w of widths) for (let x = edge; x + w <= innerWidth - edge; x += 8) {
+      const apart = Math.max(x - own.right, own.left - x - w);
+      if (apart > 90 || (apart < 8 && own.bottom > top)) continue;
+      const covered = others.reduce((sum, o) => o.r.left < x + w && x < o.r.right && o.r.bottom > top ? sum + o.cost : sum, 0);
+      const cost = Math.abs(x + w / 2 - near) / 700 + Math.max(0, apart) / 100 + (stay ? covered / 10 + (600 - w) ** 2 / 36000 : covered - w / 400);
+      if (!b || cost < b.cost) b = {x, w, top, cost};
+    }
+    return b;
+  };
+  // While the reader points, it is below the main path, so that they can go along it. When it stays open, it also uses the height above.
+  const path = Math.max(...KEYS.filter(k => !D[k].col).map(k => rect(nodeOf(k)).bottom)) + 6;
+  const under = Math.max(edge, Math.min(path, low - 260)), over = Math.max(edge, Math.min(rect(box).top + edge, low - 440));
+  let spot = best(false, under, cx, 520, 440, 360);
+  if (pop.stay) spot = best(true, over, spot ? spot.x + spot.w / 2 : cx, 600, 520, 440, 360) || best(true, under, cx, 520, 440, 360) || best(true, over, cx, 280, 220);
+  spot = spot || best(false, under, cx, 280, 220) || {x: edge, w: Math.min(520, innerWidth - 2 * edge), top: under};
+  const most = Math.min(pop.stay ? 760 : 560, low - spot.top), px = v => f(v) + 'px';
+  Object.assign(panel.style, {left: px(spot.x), width: px(spot.w), maxHeight: px(most), height: pop.stay ? px(most) : ''});
+  const high = pop.stay ? most : panel.offsetHeight;
+  Object.assign(panel.style, {height: px(high), top: px(Math.max(spot.top, Math.min(low - high, cy - high / 2)))});
+}
+const opener = () => nodeOf(pop.at) || $('#about');
+function peek(k) { pop = {k, at: k, stay: false}; fill(); $('#p-screen').scrollTop = 0; putPop(); }
+function keep(still) {
+  // The reader clicked the screen, or something in the pop-up. Then it also stays in its place, and the text does not move under the mouse.
+  const part = $('#p-screen'), y = part.offsetTop;
+  clearTimeout(timer);
+  clearTimeout(popTimer);
+  Object.assign(pop, {stay: true, still});
+  st.sel = pop.k;
+  st.tab = 'screen';
+  draw(walk(st.steps, st.from));
+  putPop();
+  if (still && part.scrollTop) part.scrollTop += part.offsetTop - y;
+}
+function shut(back) {
+  clearTimeout(popTimer);
+  if (!pop) return;
+  const from = back === true && panel.contains(document.activeElement) && opener();
+  pop = null;
+  shutAt = mouse;
+  putPop();
+  if (from) from.focus();
+}
+// The text opens for a click. In Tree only, that is the pop-up beside this screen. An open pop-up without a new place stays where it is.
+const showText = at => { if (layNow() === 'tree' && (at !== undefined || !pop)) { clearTimeout(popTimer); pop = {k: st.sel, at: at ?? st.sel, stay: true}; } };
+function toText() {
+  // A tree above or below the text leaves little room for it: move to the start of the text. In the other layouts, only if the reader moved down.
+  if (pop) { $('[role=tabpanel]:not([hidden])').scrollTop = 0; return; }
+  const stacked = ['top', 'bottom', 'phone'].includes(layNow());
+  if (stacked || panel.getBoundingClientRect().top < 0) panel.scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
 }
 
 function item(e) {
@@ -2161,24 +2411,32 @@ function rules() {
   return h;
 }
 
+function fill(w) {
+  const tab = pointing() ? 'screen' : st.tab;
+  for (const t of ['journey', 'screen', 'rules']) {
+    const on = tab === t, b = $('#t-' + t);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $('#p-' + t).hidden = !on;
+  }
+  if (tab === 'journey') $('#p-journey').innerHTML = journey(w);
+  if (tab === 'screen') $('#p-screen').innerHTML = card(pointing() ? pop.k : st.sel);
+  if (tab === 'rules') { const p = $('#p-rules'), was = [...p.querySelectorAll('details')].map(d => d.open); p.innerHTML = rules(); p.querySelectorAll('details').forEach((d, i) => { if (was[i]) d.open = true; }); }
+}
 function render() {
   const w = walk(st.steps, st.from);
   st.steps = w.log.filter(e => e.id).map(e => e.id);
   if (!D[st.sel]) st.sel = w.cur;
   if (PLATS.length && !PLATS.includes(st.pl)) st.pl = PLATS[0];
+  if (!LAYS.includes(st.lay)) st.lay = 'tree';
+  place();
   draw(w);
   tally(w).forEach((v, i) => { $('#s' + i).textContent = v; });
   for (const b of document.querySelectorAll('[data-p]')) b.setAttribute('aria-pressed', String(onPreset() && +b.dataset.p === st.p));
   for (const b of document.querySelectorAll('[data-pl]')) b.setAttribute('aria-pressed', String(b.dataset.pl === st.pl));
-  for (const t of ['journey', 'screen', 'rules']) {
-    const on = st.tab === t, tab = $('#t-' + t);
-    tab.setAttribute('aria-selected', String(on));
-    tab.tabIndex = on ? 0 : -1;
-    $('#p-' + t).hidden = !on;
-  }
-  if (st.tab === 'journey') $('#p-journey').innerHTML = journey(w);
-  if (st.tab === 'screen') $('#p-screen').innerHTML = card(st.sel);
-  if (st.tab === 'rules') { const p = $('#p-rules'), was = [...p.querySelectorAll('details')].map(d => d.open); p.innerHTML = rules(); p.querySelectorAll('details').forEach((d, i) => { if (was[i]) d.open = true; }); }
+  if (!pointing()) fill(w);
+  pin();
+  putPop();
 }
 
 const focusNow = () => { const h = $('[role=tabpanel]:not([hidden]) .now'); if (h) h.focus({preventScroll: true}); };
@@ -2214,12 +2472,13 @@ function play(i) {
   const next = () => { if (j >= list.length) { say(PRE[i].full + ', done'); return; } advance(list[j++]); render(); timer = setTimeout(next, 450); };
   timer = setTimeout(next, 250);
 }
-function select(k) {
+function select(k, at) {
   clearTimeout(timer);
   st.sel = k;
   st.tab = 'screen';
+  showText(at);
   render();
-  if (innerWidth < 700) $('#panel').scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
+  toText();
   focusNow();
 }
 function copyText(b, text, target) {
@@ -2250,20 +2509,64 @@ function exportText(kind) {
   return '';
 }
 
-const paths = $('.paths'), platBox = $('#plat');
+const platBox = $('#plat');
 if (PRE.length) paths.insertAdjacentHTML('beforeend', PRE.map((p, i) => `<button class="chip" data-p="${i}" aria-pressed="false">${E(p.label)}</button>`).join(''));
 else paths.hidden = true;
 if (PLATS.length > 1) platBox.innerHTML = `<span>Platform:</span>${PLATS.map(p => `<button class="chip" data-pl="${p}" aria-pressed="false">${PLAT[p].name}</button>`).join('')}`;
 else if (PLATS.length === 1) platBox.innerHTML = `<span>Platform: ${PLAT[PLATS[0]].name}</span>`;
 else platBox.hidden = true;
 const verBox = $('#ver'), verBits = [FLOW.version && `Version ${FLOW.version}`, FLOW.status, FLOW.updated && `Updated ${day(FLOW.updated)}`].filter(Boolean).map(x => E(String(x)));
+const statusTag = $('#status');
+if (FLOW.status) { statusTag.textContent = FLOW.status; statusTag.hidden = false; }
+// The panel of the ⓘ button. The browser opens and closes it (popover). It is below the button and in the page: thus it moves with the page.
+const about = $('#about'), aboutPanel = $('#about-panel');
+// The width of the page does not include a scrollbar. When a scrollbar comes or goes, the button moves, and the panel moves with it.
+function placeAbout() {
+  const b = rect(about), edge = 12, room = document.documentElement.clientWidth, w = Math.min(380, room - 2 * edge);
+  Object.assign(aboutPanel.style, {width: w + 'px', left: f(scrollX + Math.max(edge, Math.min(b.right - w, room - edge - w))) + 'px', top: f(scrollY + b.bottom + 8) + 'px',
+    maxHeight: f(Math.max(120, innerHeight - b.bottom - 8 - edge)) + 'px'});
+}
+const reAbout = () => { if (aboutPanel.matches(':popover-open')) placeAbout(); };
+aboutPanel.addEventListener('beforetoggle', e => { if (e.newState === 'open') placeAbout(); });
+new ResizeObserver(reAbout).observe(document.documentElement);
+// The focus goes out of the panel with the keyboard: the panel closes. A click on its text moves the focus to nothing: the panel stays open.
+aboutPanel.addEventListener('focusout', e => { const to = e.relatedTarget; if (to && to !== about && !aboutPanel.contains(to)) aboutPanel.hidePopover(); });
 if (verBits.length) { verBox.innerHTML = `<span>${verBits.join(' · ')}</span>` + ((FLOW.changes || []).length ? '<button class="go" id="whatnew">What changed</button>' : ''); verBox.hidden = false; }
-verBox.addEventListener('click', e => { if (!e.target.closest('#whatnew')) return; st.tab = 'rules'; render(); const h = $('#changelog'); if (h) { h.scrollIntoView({block: 'start'}); h.focus({preventScroll: true}); } });
+verBox.addEventListener('click', e => { if (!e.target.closest('#whatnew')) return; aboutPanel.hidePopover(); st.tab = 'rules'; showText(''); render(); const h = $('#changelog'); if (h) { h.scrollIntoView({block: 'start'}); h.focus({preventScroll: true}); } });
 
-svg.addEventListener('click', e => { const g = e.target.closest('.n'); if (g) select(g.dataset.k); });
-svg.addEventListener('keydown', e => { const g = e.target.closest('.n'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(g.dataset.k); } });
+// A short wait, so that a mouse on its way across the tree opens nothing. When the mouse leaves the screen, the pop-up waits too,
+// and as long as the mouse comes nearer (far is its distance), it does not close.
+const refit = () => { if (pop) { pop.still = false; putPop(); } };
+const topicOf = el => el && el.closest ? el.closest('#tree .n') : null;
+const farOff = e => { const r = rect(panel); return Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)); };
+const leave = e => { clearTimeout(popTimer); if (pointing()) { far = farOff(e); later(shut, 400); } };
+svg.addEventListener('pointerover', e => {
+  // If the pop-up closes above a screen, the browser says that the mouse is now on that screen. The reader did not point at it.
+  const g = topicOf(e.target), here = e.clientX + ',' + e.clientY;
+  if (!g || g === topicOf(e.relatedTarget) || e.pointerType === 'touch' || layNow() !== 'tree' || here === shutAt || (pop && pop.stay)) return;
+  far = 0;
+  if (pop && pop.k === g.dataset.k) clearTimeout(popTimer); else later(() => peek(g.dataset.k), 150);
+});
+svg.addEventListener('pointerout', e => { const g = topicOf(e.target); if (g && g !== topicOf(e.relatedTarget)) leave(e); });
+panel.addEventListener('pointerenter', () => { if (pop) { far = 0; clearTimeout(popTimer); } });
+panel.addEventListener('pointerleave', leave);
+addEventListener('pointermove', e => {
+  mouse = e.clientX + ',' + e.clientY;
+  shutAt = '';
+  if (!far || !pointing()) return;
+  const now = farOff(e);
+  if (now < far) later(shut, 400);
+  far = now;
+});
+// A click beside the pop-up closes it. The platform buttons do not: they change its text.
+for (const part of [$('header'), main]) part.addEventListener('click', e => { if (!e.target.closest('#panel,#plat,#tree .n')) shut(); }, true);
+svg.addEventListener('click', e => { const g = topicOf(e.target), k = g && g.dataset.k; if (pointing() && pop.k === k) { keep(); focusNow(); } else if (g) select(k, k); });
+svg.addEventListener('keydown', e => { const g = topicOf(e.target); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(g.dataset.k, g.dataset.k); } });
 paths.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) play(+b.dataset.p); });
 platBox.addEventListener('click', e => { const b = e.target.closest('[data-pl]'); if (b) { st.pl = b.dataset.pl; render(); say('Showing ' + PLAT[st.pl].name); } });
+layBox.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.lay = b.dataset.lay; render(); say(b.title); } });
+wide.addEventListener('change', render);
+addEventListener('resize', () => { refit(); reAbout(); });
 $('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { st.tab = b.dataset.t; render(); } });
 $('.tabs').addEventListener('keydown', e => {
   const order = ['journey', 'screen', 'rules'], d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -2299,7 +2602,7 @@ lb.addEventListener('click', e => {
   else if (e.target.id === 'lb-next') lbMove(1);
 });
 document.addEventListener('keydown', e => {
-  if (lb.hidden) return;
+  if (lb.hidden) { if (e.key === 'Escape') shut(true); return; }
   const many = D[lbk].images.length > 1;
   if (e.key === 'Escape') { e.preventDefault(); lbClose(); }
   else if (e.key === 'ArrowLeft' && many) lbMove(-1);
@@ -2311,10 +2614,12 @@ document.addEventListener('keydown', e => {
   }
 });
 
-$('#panel').addEventListener('click', e => {
+panel.addEventListener('click', e => {
   const b = e.target.closest('button');
+  if (pointing()) keep(true);
   if (!b) return;
-  if (b.dataset.img) lbOpen(b.dataset.img, +b.dataset.i);
+  if (b.id === 'shut') shut(true);
+  else if (b.dataset.img) lbOpen(b.dataset.img, +b.dataset.i);
   else if (b.dataset.http) { st.http = !st.http; render(); const t = $('[role=tabpanel]:not([hidden]) [data-http]'); if (t) t.focus(); }
   else if (b.dataset.o) step(b.dataset.o);
   else if (b.dataset.go) select(b.dataset.go);
@@ -2325,8 +2630,9 @@ $('#panel').addEventListener('click', e => {
   else if (b.dataset.copy) copyText(b, exportText(b.dataset.copy));
 });
 
-const ro = new ResizeObserver(() => draw(walk(st.steps, st.from)));
+const ro = new ResizeObserver(() => { draw(walk(st.steps, st.from)); pin(); refit(); });
 ro.observe(fig);
+ro.observe(box);
 window.claude?.hot?.snapshot?.(() => st);
 const start = d => { if (d && Array.isArray(d.steps)) st = Object.assign({}, st, d); render(); };
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});

@@ -86,8 +86,10 @@ Start the `act` of a step of the app user with one of these verbs:
 Tap, Double-tap, Long-press, Press, Type, Enter, Paste, Clear, Select, Choose, Pick,
 Toggle, Check, Uncheck, Swipe, Scroll, Drag, Pull, Open, Close, Change, Submit, Scan,
 Upload, Copy, Share, Allow, Deny, Dismiss, Refresh, Wait, Go, Click, Double-click,
-Right-click
+Right-click, Follow, Launch, Reopen, Return, Resume, Receive, Visit
 ```
+
+The last seven verbs are for the `act` of an entry point ("Reopen the app after leaving checkout").
 
 If the flow is only for macOS, use `Click`, `Double-click`, and `Right-click`, not `Tap`, `Double-tap`, and `Long-press`. For a `keyboard shortcut`, use `Press` ("Press ⌘R").
 

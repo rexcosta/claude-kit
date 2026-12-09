@@ -73,6 +73,29 @@ def check_version(page, flow, problems):
     close_about(page)
 
 
+def check_entries(page, flow, problems):
+    """Start from each entry point in the Journey tab. The tab must show the screen that the entry point opens."""
+    screens = flow.get("screens") or {}
+    for e in flow.get("entries") or []:
+        if not isinstance(e, dict) or e.get("to") not in screens:
+            continue
+        page.click("#t-journey")
+        page.click("#reset")
+        page.wait_for_timeout(100)
+        button = page.locator(f'#p-journey [data-entry="{e["id"]}"]')
+        if not button.count():
+            problems.append(f"way in '{e['id']}' has no button at the start of the journey")
+            continue
+        button.click()
+        page.wait_for_timeout(150)
+        head = page.inner_text("#p-journey .now")
+        sub = page.locator("#p-journey .sub")  # a goal screen without exits has the title "Path complete": its ID is in the line below
+        head += f" ({sub.first.inner_text()})" if sub.count() else ""
+        print(f"way in '{e['id']}': opens on", head)
+        if screens[e["to"]].get("id", "") not in head:
+            problems.append(f"way in '{e['id']}' should open {screens[e['to']].get('id')}, but the journey shows {head}")
+
+
 def check_popup(page, name, screens, out_dir, problems):
     """Tree only: point at each screen, and its card opens in a pop-up. Then click a screen: the pop-up gets its tabs."""
     pick_layout(page, "tree")
@@ -197,23 +220,7 @@ def main(page_path, out_dir):
                     sub = page.locator("#p-journey .sub")
                     detail = f" ({sub.first.inner_text()})" if sub.count() else ""
                     print(f"path '{preset['label']}': ends on", page.inner_text("#p-journey .now") + detail)
-                screens = flow.get("screens") or {}
-                for e in flow.get("entries") or []:
-                    if not isinstance(e, dict) or e.get("to") not in screens:
-                        continue
-                    page.click("#t-journey")
-                    page.click("#reset")
-                    page.wait_for_timeout(100)
-                    button = page.locator(f'#p-journey [data-entry="{e["id"]}"]')
-                    if not button.count():
-                        problems.append(f"way in '{e['id']}' has no button at the start of the journey")
-                        continue
-                    button.click()
-                    page.wait_for_timeout(150)
-                    head = page.inner_text("#p-journey .now")
-                    print(f"way in '{e['id']}': opens on", head)
-                    if screens[e["to"]].get("id", "") not in head:
-                        problems.append(f"way in '{e['id']}' should open {screens[e['to']].get('id')}, but the journey shows {head}")
+                check_entries(page, flow, problems)
                 page.screenshot(path=os.path.join(out_dir, "laptop-after-paths.png"))
                 broken, shown = [], 0
                 for k, s in flow["screens"].items():

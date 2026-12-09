@@ -83,6 +83,19 @@ class PageCheckTest(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertTrue(os.path.exists(os.path.join(folder.name, "layout-line-popup.png")))
 
+    def test_an_entry_point_that_opens_a_goal_screen_without_exits_is_no_problem(self):
+        # A saved session can open the last screen of a flow. That screen has no exits, so the Journey tab shows
+        # "Path complete" as its title, and the ID of the screen is in the line below the title.
+        with open(TEMPLATE, encoding="utf-8") as f:
+            flow = json.loads(re.search(r'id="flow">(.*?)</script>', f.read(), re.S).group(1))
+        flow["screens"]["conf"]["exits"] = []
+        flow["entries"].append({"id": "order-link", "kind": "deep link", "label": "Order link", "act": "Open the order link", "to": "conf"})
+        page, problems = self.open(flow), []
+        shoot.pick_layout(page, "left")  # as main() does: the check reads the text beside the tree
+        with contextlib.redirect_stdout(io.StringIO()):  # the script prints the screen of each entry point
+            shoot.check_entries(page, flow, problems)
+        self.assertEqual(problems, [])
+
 
 if __name__ == "__main__":
     unittest.main()

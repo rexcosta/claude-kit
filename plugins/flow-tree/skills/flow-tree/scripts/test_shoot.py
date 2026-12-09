@@ -1,15 +1,30 @@
-"""Tests of the command line of shoot.py. These tests do not open a browser.
+"""Tests of shoot.py: its command line, without a browser, and its checks of a page, in a browser.
+
+The tests in a browser use Playwright with Chromium. If the computer does not have them, Python skips these tests.
 
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/flow-tree/skills/flow-tree/scripts
 """
+import contextlib
+import io
+import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import unittest
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOOT = os.path.join(HERE, "shoot.py")
+TEMPLATE = os.path.join(HERE, "..", "assets", "flow-tree-template.html")
+sys.path.insert(0, HERE)
+import shoot  # noqa: E402
 
 
 def run(*args):
@@ -26,6 +41,38 @@ class CommandLineTest(unittest.TestCase):
         result = run()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("usage:", result.stderr.lower())
+
+
+@unittest.skipUnless(sync_playwright, "Playwright is not installed")
+class PageCheckTest(unittest.TestCase):
+    def open(self, flow):
+        """Open the template with this flow in a new browser. The browser closes after the test."""
+        with open(TEMPLATE, encoding="utf-8") as f:
+            html = f.read()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "page.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(re.sub(r'(id="flow">).*?(</script>)', lambda m: m[1] + json.dumps(flow) + m[2], html, count=1, flags=re.S))
+        playwright = sync_playwright().start()
+        self.addCleanup(playwright.stop)
+        browser = playwright.chromium.launch()
+        self.addCleanup(browser.close)
+        page = browser.new_page(viewport={"width": 1280, "height": 860})
+        page.goto("file://" + path)
+        return page
+
+    def test_the_version_check_closes_the_panel_of_a_flow_without_changes(self):
+        # A flow can have a version and no list of changes. Then the panel has no What changed, and the check must close it:
+        # an open panel stops the next clicks of the script.
+        with open(TEMPLATE, encoding="utf-8") as f:
+            flow = json.loads(re.search(r'id="flow">(.*?)</script>', f.read(), re.S).group(1))
+        del flow["changes"]
+        page, problems = self.open(flow), []
+        with contextlib.redirect_stdout(io.StringIO()):  # the script prints the version line
+            shoot.check_version(page, flow, problems)
+        self.assertEqual(problems, [])
+        self.assertFalse(page.evaluate("document.querySelector('#about-panel').matches(':popover-open')"), "the panel of the ⓘ button stays open")
 
 
 if __name__ == "__main__":

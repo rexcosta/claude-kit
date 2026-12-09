@@ -7,13 +7,15 @@ every screen card, starts from every way in, switches platforms, opens the HTTP
 details, and checks the
 All screens tab: the version line and What changed link, the test case export
 and the generated tables (also as stacked tables on the phone). Then it selects
-each layout at laptop width and in a 720px pane. Needs
+each layout at laptop width and in a 720px pane, and in Tree only it points at
+every screen and opens its pop-up. Needs
 Playwright with Chromium (pip install playwright && python -m playwright install chromium).
 
 Look at phone-tree.png (the tree alone) and phone-1.png, phone-2.png... (the
 phone page one screen at a time); phone.png is the whole page in one tall image.
-layout-top.png and pane-top.png show the horizontal tree; there is one
-layout-NAME.png and one pane-NAME.png for each layout.
+layout-tree.png is the page as it opens on a laptop. layout-popup.png is the
+pop-up while the reader points at a screen, and layout-popup-open.png after a
+click. There is one layout-NAME.png and one pane-NAME.png (720px) for each layout.
 
 Usage: python3 shoot.py page.html out_dir
 """
@@ -34,7 +36,30 @@ def open_page(browser, url, name, w, h, problems):
     return page
 
 
-def check_layouts(browser, url, out_dir, problems):
+def check_popup(page, name, screens, out_dir, problems):
+    """Tree only: point at each screen, and its card opens in a pop-up. Then click a screen: the pop-up gets its tabs."""
+    page.click('#lay [data-lay="tree"]')
+    for k, s in [*screens.items(), next(iter(screens.items()))]:  # the first screen again, for the screenshots
+        page.mouse.move(2, 2)
+        page.keyboard.press("Escape")
+        page.hover(f'#tree .n[data-k="{k}"] .ring')
+        page.wait_for_timeout(350)
+        if not page.is_visible("#panel") or not page.inner_text("#p-screen h2").startswith(s.get("id", "")):
+            problems.append(f"{name}: the card of '{k}' does not open when the mouse is on the screen")
+            continue
+        box, window = page.locator("#panel").bounding_box(), page.viewport_size
+        if min(box["x"], box["y"]) < 0 or box["x"] + box["width"] > window["width"] or box["y"] + box["height"] > window["height"]:
+            problems.append(f"{name}: the pop-up of '{k}' goes past the edge of the window")
+    page.screenshot(path=os.path.join(out_dir, f"{name}-popup.png"))
+    page.click(f'#tree .n[data-k="{k}"] .ring')
+    page.wait_for_timeout(350)
+    page.screenshot(path=os.path.join(out_dir, f"{name}-popup-open.png"))
+    if not page.is_visible("#panel") or not page.is_visible("#t-rules"):
+        problems.append(f"{name}: a click on '{k}' does not keep the pop-up open with its tabs")
+    page.keyboard.press("Escape")
+
+
+def check_layouts(browser, url, out_dir, problems, screens):
     """Select each layout of the title band, and save a screenshot of it."""
     for name, w in (("layout", 1280), ("pane", 720)):
         page = open_page(browser, url, name, w, 860, problems)
@@ -46,6 +71,8 @@ def check_layouts(browser, url, out_dir, problems):
             over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
             if over > 0:
                 problems.append(f"{name} at {w}px, layout '{layout}': page scrolls sideways by {over}px")
+        if page.locator("#shut").count():
+            check_popup(page, name, screens, out_dir, problems)
         page.close()
     print("layouts:", ", ".join(layouts) or "none (older page code; build_page.py --upgrade adds them)")
 
@@ -88,6 +115,8 @@ def main(page_path, out_dir):
                     problems.append(f"phone: the All screens tab scrolls sideways by {over}px with its tables open")
                 page.click("#t-journey")
             if name == "laptop":
+                if page.locator('#lay [data-lay="left"]').count():  # the checks below read the text beside the tree
+                    page.click('#lay [data-lay="left"]')
                 for i, preset in enumerate(flow.get("presets") or []):
                     page.click(f'[data-p="{i}"]')
                     page.wait_for_timeout(len(preset["steps"]) * 450 + 600)
@@ -191,7 +220,7 @@ def main(page_path, out_dir):
                 page.wait_for_timeout(150)
                 page.screenshot(path=os.path.join(out_dir, "laptop-all-screens.png"), full_page=True)
             page.close()
-        check_layouts(browser, url, out_dir, problems)
+        check_layouts(browser, url, out_dir, problems, flow.get("screens") or {})
         browser.close()
     print("\n".join(problems) or "No script errors or sideways scrolling.")
     print("Screenshots in", out_dir, "(start with phone-tree.png and phone-1.png). The test export and tables are saved there too.")

@@ -156,35 +156,40 @@ If you wrote items without a source, tell this in the note below the tree (for e
 
 ## Change a Flow Tree
 
-1. **Find the flow tree.** Use the link from the user, or find it by its title in the artifacts of the user.
-2. **Get the published page** with the artifact tools. Save it as `current.html`. Keep the version ID that the read gives. You must give it when you publish.
-3. **Get the data from the page:** `python3 <skill>/scripts/build_page.py --extract current.html > flow.json`
+1. **Get the flow tree as `current.html`.** This file keeps the version before the change. Step 4 and step 6 use it. Do not change it.
+   - If the flow tree is a file, make a copy of the file with the name `current.html`.
+   - If the flow tree is a published artifact, find it with the link from the user, or by its title. Get the page with the artifact tools. Save it as `current.html`. Keep the version ID that the read gives. You must give it when you publish.
+2. **Get the data from the page:** `python3 <skill>/scripts/build_page.py --extract current.html > flow.json`
+   - The page has the newest data. Thus, if the folder has a `flow.json` file from before, do not use that file.
    - If the page has no flow JSON (a page from before the template), write its data in `flow.json`. Then build the page from the template.
    - If the data has no `platforms`, get the platforms from the user before you add IDs or platform notes.
-4. **Make only the change that the user told you to make.**
+3. **Make only the change that the user told you to make.** Obey `references/data-format.md` for the new data.
    - Keep the IDs that the flow has: screen keys, screen `id` values, outcome IDs, and accessibility IDs. Example paths, links, tickets, UI tests, test tags, and dashboards use them.
    - To change the name of a screen, change `name` and `short`. Do not change its key.
    - When you remove a screen, also remove its connections and the outcomes that have it in `to`. Also remove the steps of the example paths that go through it. Then examine `initial`.
-5. **Compare the two versions:** `python3 <skill>/scripts/diff_flow.py current.html flow.json`
+4. **Compare the two versions:** `python3 <skill>/scripts/diff_flow.py current.html flow.json`
    - Read the `BREAKING` list first.
    - If the user did not tell you to make a breaking change, remove it.
    - For each breaking change from the user, tell the user which UI tests, test tags, or dashboards must change.
-6. **Give the flow a new version:**
+5. **Give the flow a new version:**
    - Increase `version` (`1.3` → `1.4`).
    - Set `updated` to the date of today.
    - Put the entry from `diff_flow.py` at the top of `changes`. If a line is not easy to read, write it again.
    - Keep the "Breaking:" lines.
    - If the data has no version, start at `"1.0"`. Write an entry about the items that this change adds.
    - If the user tells you the status of the specification (for example, approved), change `status`.
-7. **Build the page again with its colors and texts:** `python3 <skill>/scripts/build_page.py flow.json page.html --base current.html`
+6. **Build the page again with its colors and texts:** `python3 <skill>/scripts/build_page.py flow.json page.html --base current.html`
+   - If the flow tree is a file, replace `page.html` with the path of that file. Then the user finds the new version in the same file.
    - If the build tells you that the code of the page is not the newest code, add `--upgrade`. This flag adds the functions of the newest template. It keeps the texts and the colors of the page.
    - Then do the check with `check_flow.py`, and the visual check of step 7 of "Make a New Flow Tree".
-8. **Publish the page as a new version of the same artifact.** Give its ID and the version that you read.
+7. **Publish the page.**
+   - If the flow tree is a file, tell the user the path of the new page. Also tell the user that `current.html` is a copy of the version before the change.
+   - If the flow tree is a published artifact, publish the page as a new version of the same artifact. Give its ID and the version that you read.
    - If the tool tells you to get a list of the files first, do that.
    - For a small error in the text, you can change the text of the published page. For a change to the structure, build the page again and do the check.
    - When you publish only the changed files, the artifact keeps its other image files. Thus, send only the new or changed images.
    - The build and the checker tell you about images that they cannot find in your folder. This is correct for the files that the artifact has.
-9. **Tell the user about the change** in one or two lines. Give the new version and the lines of the list of changes. Tell the user which changes are breaking changes.
+8. **Tell the user about the change** in one or two lines. Give the new version and the lines of the list of changes. Tell the user which changes are breaking changes.
 
 ## A Written Specification
 

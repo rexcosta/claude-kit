@@ -111,6 +111,9 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 #tree .ah{fill:var(--line)}
 #tree .ah.c{fill:var(--coral)}
 #tree .ah.w{fill:var(--lime)}
+/* The hover area of a line in Tree only: wider than the line, and below the screens. It shows only for the line of the open pop-up. */
+#tree .hit{fill:none;stroke:var(--lime);stroke-opacity:0;stroke-width:14;stroke-linecap:round;pointer-events:stroke;cursor:pointer}
+#tree .hit.open{stroke-opacity:.25}
 #tree .n{cursor:pointer;outline:none}
 #tree .ring{fill:var(--node);stroke:var(--line);stroke-width:2}
 #tree .detour .ring{stroke-dasharray:4 3}
@@ -2162,6 +2165,8 @@ function draw(w) {
   let s = `<defs>${mk('am', '')}${mk('ac', 'c')}${mk('aw', 'w')}</defs>`;
   EDGES.forEach((e, i) => { const t = e[2]; s += `<path class="e ${t}" d="${g.line(e, i)}" marker-end="url(#a${t === 'r' ? 'c' : 'm'})"/>`; });
   EDGES.forEach((e, i) => { const [a, b, t] = e; if (w.edges.has(a + '>' + b)) s += `<path class="on ${t}${fresh === a + '>' + b ? ' fresh' : ''}" pathLength="1" d="${g.line(e, i)}" marker-end="url(#a${t === 'r' ? 'c' : 'w'})"/>`; });
+  // Tree only: a hover area for each line, in the order of EDGES. It comes after the lines and before the screens: the screens are above it.
+  if (lay === 'tree') EDGES.forEach((e, i) => { s += `<path class="hit" data-line="${E(lineKey(e[0], e[1]))}" d="${g.line(e, i)}"/>`; });
   for (const k of KEYS) {
     const n = D[k], p = g.at(k), cur = k === w.cur && !w.end, on = w.seen.has(k);
     const [tx, ty, ta] = {below: [p.x, p.y + R + 21, 'middle'], above: [p.x, p.y - R - 12, 'middle'], right: [p.x + R + 10, p.y + 5, 'start'], left: [p.x - R - 10, p.y + 5, 'end']}[g.spot(k)];

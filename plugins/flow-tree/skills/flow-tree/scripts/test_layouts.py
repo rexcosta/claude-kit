@@ -790,6 +790,56 @@ class LineCardTest(PageTest):
         self.assertIn("0 steps", text)
 
 
+# The pop-up of a line: whether the reader sees it, its line, its box, its title, its text, its tabs, the close button, the
+# hint, the lines and the screens with the open mark, and the circle of each screen
+LINE_POPUP = """() => {
+  const p = document.querySelector('#panel'), c = document.querySelector('#p-line'), seen = e => !!e && e.getClientRects().length > 0;
+  const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, hint = p.querySelector('.hint');
+  return {open: seen(p) && getComputedStyle(p).position === 'fixed', line: seen(c) ? c.dataset.line : '', box: box(p),
+    title: seen(c) ? c.querySelector('h2').textContent : '', text: seen(c) ? c.textContent : '',
+    tabs: [...p.querySelectorAll('[role=tab]')].filter(seen).map(t => t.textContent), shut: seen(document.querySelector('#shut')),
+    hint: seen(hint) ? hint.innerText : '', lit: [...document.querySelectorAll('#tree .hit.open')].map(h => h.dataset.line),
+    nodes: [...document.querySelectorAll('#tree .n.open')].map(g => g.dataset.k),
+    circles: Object.fromEntries([...document.querySelectorAll('#tree .n')].map(g => [g.dataset.k, box(g.querySelector('.ring'))]))};
+}"""
+
+
+class LinePopupTest(PageTest):
+    """The pop-up of a line in Tree only: the card of the line, when the mouse stops on the line or the reader clicks it."""
+
+    def test_the_hover_area_is_wider_than_the_line(self):
+        beside = self.open().evaluate("""key => { const p = document.querySelector(`#tree .hit[data-line="${key}"]`), L = p.getTotalLength(), m = p.getScreenCTM();
+            const a = p.getPointAtLength(L / 2).matrixTransform(m), b = p.getPointAtLength(L / 2 + 1).matrixTransform(m), d = Math.hypot(b.x - a.x, b.y - a.y);
+            return [-5, 5].map(s => { const h = document.elementFromPoint(a.x - (b.y - a.y) / d * s, a.y + (b.x - a.x) / d * s)?.closest('#tree .hit');
+              return h ? h.dataset.line : ''; }); }""", "cart|pdp")
+        self.assertEqual(beside, ["cart|pdp", "cart|pdp"], "5 px beside the line, the mouse is on its hover area")
+
+    def test_the_screens_are_above_the_lines(self):
+        for flow in (None, signup()):
+            page = self.open(flow=flow)
+            owners = page.evaluate("""() => [...document.querySelectorAll('#tree .n')].map(g => { const r = g.querySelector('.ring').getBoundingClientRect(),
+                x = r.left + r.width / 2, y = r.top + r.height / 2, d = r.width / 2 - 3;
+                return [g.dataset.k, [[x, y], [x - d, y], [x + d, y], [x, y - d], [x, y + d]].map(([px, py]) => document.elementFromPoint(px, py)?.closest('#tree .n')?.dataset.k || '')]; })""")
+            for k, at in owners:
+                self.assertEqual(at, [k] * 5, f"a hover area is above the screen {k}")
+
+    def test_lines_have_no_hover_area_in_the_other_layouts(self):
+        page = self.open()
+        for layout in ("left", "top"):
+            with self.subTest(layout):
+                self.select(page, layout)
+                self.assertEqual(page.locator("#tree .hit").count(), 0)
+                x, y = page.evaluate("() => { const p = document.querySelector('#tree .e'), q = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM()); return [q.x, q.y]; }")
+                page.mouse.move(x, y, steps=5)
+                page.wait_for_timeout(400)
+                self.assertFalse(page.evaluate(LINE_POPUP)["open"])
+
+    def test_a_flow_without_lines_has_no_hover_areas(self):
+        flow = {"start": "a", "platforms": ["web"], "edges": [], "screens": {"a": {"id": "A-01", "name": "Only screen", "short": "Only",
+                "icon": "tag", "kind": "goal", "col": 0, "row": 0, "enter": {}, "exits": []}}}
+        self.assertEqual(self.open(flow=flow).locator("#tree .hit").count(), 0)
+
+
 # The header line and the panel of the ⓘ button, as the reader sees them. A part that is not shown is null.
 HEAD = """() => {
   const el = s => document.querySelector(s), seen = s => !!el(s) && el(s).getClientRects().length > 0;

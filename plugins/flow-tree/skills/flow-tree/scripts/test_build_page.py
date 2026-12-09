@@ -64,6 +64,12 @@ class HeaderTextTest(unittest.TestCase):
         self.assertIn("<p>Other.</p>", self.build("--base", self.old, "--intro", "Other."))
         self.assertIn('<p id="intro">Other.</p>', self.build("--base", self.new, "--intro", "Other."))
 
+    def test_a_page_of_code_version_3_gets_the_note_to_upgrade(self):
+        result = subprocess.run([sys.executable, "-I", BUILD, os.path.join(self.folder, "flow.json"), os.path.join(self.folder, "out.html"),
+                                 "--base", self.new], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Add --upgrade", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

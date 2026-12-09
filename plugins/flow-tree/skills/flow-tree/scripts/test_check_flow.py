@@ -204,8 +204,14 @@ class HorizontalTreeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("in the horizontal tree the line welcome->signin runs through the node 'verify'", result.stdout)
 
+    def test_a_line_through_a_node_of_tree_only_in_a_narrow_window_has_a_warning(self):
+        # Tree only makes the tree larger. Thus, in a window of 720 px, the tree has less room there than in Top and Bottom.
+        flow = load_example()
+        flow["screens"]["verify"].update(col=2, row=2.5)
+        self.assertIn("in the horizontal tree the line verify->profile runs through the node 'notif'", check(flow).stdout)
+
     def test_a_line_across_a_label_of_the_horizontal_tree_is_only_information(self):
-        # The vertical tree is the default, and its author cannot always correct the two trees together.
+        # A phone shows the vertical tree, and the author cannot always correct the two trees together.
         flow = load_example()
         flow["screens"]["notif"]["short"] = "Turn on the push messages"  # then the line up to home goes through this label
         lines = check(flow).stdout.splitlines()

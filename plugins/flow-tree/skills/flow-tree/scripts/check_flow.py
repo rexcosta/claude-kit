@@ -131,7 +131,7 @@ def placeholder(v):
 EDGE_KINDS = {"m", "d", "r"}
 R, TOP, ROW = 22, 36, 110
 WIDTHS = (342, 480)          # tree width on a phone and in the laptop column
-FLAT_WIDTHS = (630, 1106)    # width of the horizontal tree in a 720px pane and on a laptop
+FLAT_WIDTHS = (450, 630, 1106)  # width of the horizontal tree in a 720px pane (Tree only: a larger tree; Top and Bottom) and on a laptop
 CHAR = 8.2                   # px per character of a 14px semibold label
 
 
@@ -891,7 +891,7 @@ def main(path):
                         crossing = f"{where} the line {a}->{b} crosses the label of '{k}'"
                         if where.startswith("at "):
                             warn(f"{crossing}; move a node, add rows, or route the edge \"left\"/\"right\".")
-                        elif f"{crossing}." not in infos:  # not the default tree, and the label has an outline: it stays readable
+                        elif f"{crossing}." not in infos:  # one change cannot always correct the two trees, and the label has an outline: it stays readable
                             info(f"{crossing}.")
 
     return report(errors, warnings, flow, infos)

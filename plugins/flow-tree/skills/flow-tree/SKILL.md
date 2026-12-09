@@ -27,7 +27,7 @@ All the specification is in one JSON section in the page. The template gives the
   - `--title`: the title of the browser tab.
   - `--heading`: the title on the page.
   - `--intro`: the line of text at the top of the `ⓘ` panel.
-  - `--note`: the note about the source, below the tree.
+  - `--note`: the note about the source, below the tree. Use a maximum of approximately 80 characters.
 
   Its other flags:
   - `--base` gives the page that you made before.
@@ -89,7 +89,7 @@ The page is only as good as its specification. The method gives the same items f
 
 If the documents of the user do not give an item, write the best possible item. Then add an item to `open` about it. One item in `open` can be about many parts of the flow. Thus, the team makes a decision about it, and does not find the problem during the work.
 
-If you wrote items without a source, tell this in the note below the tree (for example "Draft spec, open questions in All screens"). You can write an endpoint, a body, an ID, or an event without a source. Do not show it as an item that the team agreed to.
+If you wrote items without a source, tell this in the note below the tree (for example "Draft spec, open questions in All screens"). Keep the note short. If the note is long, the page cannot show the line below the tree correctly. You can write an endpoint, a body, an ID, or an event without a source. Do not show it as an item that the team agreed to.
 
 ## Make a New Flow Tree
 
@@ -184,6 +184,7 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - If the user tells you the status of the specification (for example, approved), change `status`.
 6. **Build the page again with its colors and texts:** `python3 <skill>/scripts/build_page.py flow.json page.html --base current.html`
    - If the flow tree is a file, replace `page.html` with the path of that file. Then the user finds the new version in the same file.
+   - If the change adds items without a source, give a new note with `--note`.
    - If the build tells you that the code of the page is not the newest code, add `--upgrade`. This flag adds the functions of the newest template. It keeps the texts and the colors of the page.
    - Then do the check with `check_flow.py`, and the visual check of step 7 of "Make a New Flow Tree".
 7. **Publish the page.**

@@ -48,12 +48,12 @@ The page reads one JSON object from `<script type="application/json" id="flow">`
 
 | Field | Necessary | Information |
 | --- | --- | --- |
-| `id` | Yes | The ID that persons read on all the parts of the page. It is a short code of the flow and a number, with a maximum of approximately 8 characters (`CHK-02`). |
+| `id` | Yes | The ID that persons read on all the parts of the page. It is a short code of the flow and a number, with a maximum of approximately 8 characters (`CHK-02`). Use one code for all the flow, or one code for each area of the flow (`CART-01`, `CHK-01`). |
 | `name` | Yes | The full name, for the cards and for the list of steps in the `Journey` tab (`Sign in or continue as guest`). |
-| `short` | Yes | The label below the node, with a maximum of approximately 12 characters (`Sign in`). |
+| `short` | Yes | The label below the node, with a maximum of approximately 12 characters (`Sign in`). The checker shows a warning for more than 14 characters. |
 | `icon` | Yes | One of these: `tag cart user box card shield check home search list form mail lock bell gear chat calendar upload star pin alert phone`. For a different value, the page shows a small mark, not an icon. |
 | `kind` | Yes | `main` (on the primary path), `detour` (a screen that the app user does not always open), or `goal` (the end of the flow). |
-| `system` | No | `true` for a screen that the operating system shows, for example a permission dialog, or the dialog that sends an item to a different app. This screen has no `aid`, `elements`, or `enter`. Its card tells that tests use the tools for the dialogs of the system. |
+| `system` | No | `true` for a screen that the operating system shows, for example a permission dialog, or the dialog that sends an item to a different app. This screen has no `aid` and no `elements`. Its `enter` has only the event that the app sends when the dialog shows. Its card tells that tests use the tools for the dialogs of the system. Do not use `system` for a screen of a different company, for example the `3-D Secure` dialog of a bank. Give that screen the IDs of the part of your app that contains it. |
 | `col` | Yes | `0` is the primary path. `1` or `2` is a column for `detour` screens on the right. |
 | `row` | Yes | The position from the top to the bottom. Use `0`, `1`, `2`, and the other numbers without decimals for the screens of the primary path. Use `N + 0.5` for a `detour` screen between the rows `N` and `N + 1`. |
 | `aid` | Yes | The accessibility ID of the screen (`pay_screen`). Tests use it to make sure that the app user is on the correct screen. |
@@ -93,7 +93,9 @@ The last seven verbs are for the `act` of an entry point ("Reopen the app after 
 
 If the flow is only for macOS, use `Click`, `Double-click`, and `Right-click`, not `Tap`, `Double-tap`, and `Long-press`. For a `keyboard shortcut`, use `Press` ("Press ⌘R").
 
-All the platforms of the flow have the same `act`. If the flow is for macOS and also for iOS or Android, use `Select` ("Select “Refresh”"). This verb is correct for a touch screen and for a `pointer`. An exit does not have `on`. Thus, put a `keyboard shortcut` of macOS in the `note` of its element, not in an exit.
+All the platforms of the flow have the same `act`. If the flow is for macOS and also for iOS or Android, use `Select` ("Select “Refresh”"). This verb is correct for a touch screen and for a `pointer`. An exit does not have `on`. Thus, put a `keyboard shortcut` of macOS in the `note` of its element, not in an exit. If an exit occurs only on one platform, write the platform in its `cond` ("Android only").
+
+If the flow is only for the web, use `Select`, `Click`, or `Tap`. Use the same verb in all the flow.
 
 ## Outcome
 
@@ -162,6 +164,10 @@ Each entry point also gets a test scenario.
 | `note` | No | The result when the app user gets to the screen. Also tell the result if the item of the link is not available. |
 | `ev`, `evBy` | No | The event that records how the app user came to the screen (`push_opened {campaign: cart_reminder}`). |
 | `on` | No | The platforms that have it (`["ios", "android"]` for notifications that are only on phones). If all the platforms have it, do not give `on`. |
+
+An entry point can open a `goal` screen, for example a saved session that opens the last screen of the flow.
+
+If one link opens different screens in different conditions, write one entry point for each condition. Give these entry points the same `url` and a different `cond`.
 
 ## Focus and Spoken Text
 
@@ -238,13 +244,15 @@ The page writes the test cases in Gherkin from the data. You write only the prec
     - The next screen, and the data that it loads.
     - The location of the focus.
   - A path from an entry point starts with the `act` of the entry point.
-  - If a note starts with a verb ("Shows…", "Sends…"), the test case writes "it shows…".
+  - The page makes one line from each sentence of a `note`. A sentence stops at a `.` and a space before an uppercase character. Thus, start each sentence with an uppercase character, not with code. Put the `.` after the `”` character.
+  - If a sentence starts with a verb of the app ("Shows…", "Sends…", "Saves…"), the test case writes "it shows…". The page knows approximately 100 of these verbs. For a different verb, write the subject ("The app registers the device").
+  - When a path goes to a screen again, the test case gives the `enter` lines of that screen again. If the app does not load the screen again, for example behind a dialog, tell this in `enter.warn`.
 
 ## Tables That the Page Makes
 
 The `All screens` tab also makes these tables from the data of the screens. Each table has a `Copy as CSV` button:
 
-- **Tracking plan:** each event, its properties with their values (and `optional` for `?`), the app or the server that sends it, and each location where it occurs.
+- **Tracking plan:** each event, its properties with their values (and `optional` for `?`), the app or the server that sends it, and each location where it occurs. The table does not include the events of `entries`. Thus, give these events also in `rules.analytics`.
 - **Endpoints:** each API request with each response code of the specification, the result, and the screens that send it. If a code is not in this table, the specification does not give a procedure for that response.
 - **Accessibility IDs:** the ID of each screen and of each element for the selected platform, with its label and its role.
 
@@ -254,7 +262,7 @@ The fields `col` and `row` of each screen and the `edges` list give the layout o
 
 - **Columns:** `col` 0 is the primary path. `col` 1 (and `col` 2, if necessary) contains the `detour` screens on the right. Use a maximum of 2 columns, because the layout on a phone has more space with 2 columns. Use 3 columns only if the flow must have them.
 - **Rows:** the screens of the primary path are on rows without decimals (0, 1, 2, and the subsequent rows). A `detour` screen between the rows N and N+1 is on the row N + 0.5. Then its connections stay almost horizontal, and they do not go across the labels below each node.
-- **Labels:** use a maximum of approximately 12 characters for `short` (10 characters in a tree with 3 columns), and 8 characters for `id`.
+- **Labels:** use a maximum of approximately 12 characters for `short` (10 characters in a tree with 3 columns), and 8 characters for `id`. The checker shows a warning for a `short` of more than 14 characters.
 - **The horizontal tree:** on a computer, the page opens with this tree. The page makes it from the same `col`, `row`, and `edges`. Thus, you do not write other data for it. Its rows go from the left to the right, and its columns go from the top to the bottom.
 - **The checker:** `check_flow.py` makes the layout of the page at the width of a phone and at the width of a computer. It tells you which connection goes across which node or label. Use the result of the script.
 - `check_flow.py` also makes the horizontal tree. If a connection goes across a label of this tree, the script shows an `info` line. If you can correct this with a small change and no new warning, correct it. If not, ignore the line, because the label stays easy to read.
@@ -288,7 +296,7 @@ The page shows the types in different colors.
 
 ## Text
 
-- The page shows text between two `` ` `` characters as code: "re-checks `GET /checkouts/{id}`".
+- The page shows text between two `` ` `` characters as code: "re-checks `GET /checkouts/{id}`". It does not show code in `act`, `cond`, `end`, `announce`, `label`, and `name`. Do not use the `` ` `` character in these fields.
 - In the text, use the characters `“ ” ’`. Do not use `"`, because JSON must have `\"` for it.
 - The text must not contain `</script`.
 

@@ -44,7 +44,7 @@ All the specification is in one JSON section in the page. The template gives the
   Its `info` lines tell how many outcomes the example paths include, and which screens no example path goes to.
 - `scripts/diff_flow.py`: compares two versions of a flow (pages or JSON). It gives the breaking changes first: changed or removed accessibility IDs, outcome IDs, screen keys, events, and event properties. Then it gives the other changes and a possible entry for `changes`. Use it for each change of a flow tree.
 - `scripts/prep_images.py`: makes screenshots and design files into small `WebP` files. It writes the `images` entries for the flow JSON. It uses `Pillow`.
-- `scripts/shoot.py`: an optional check of the page in a browser. It uses `Playwright`. It makes screenshots of the page on a phone and on a computer. It does all the example paths, opens all the cards, and selects each platform and each layout. It tells you about script errors and images that do not show. It also saves the test cases in `all-tests.feature` and the tables as CSV files.
+- `scripts/shoot.py`: an optional check of the page in a browser. It uses `Playwright`. It makes screenshots of the page on a phone and on a computer. It does all the example paths, opens all the cards, and selects each platform and each layout. It tells you about script errors and images that do not show. It also saves the tables as CSV files, and the test cases for the last platform of the flow in `all-tests.feature`.
 
 The scripts use Python 3.9 or a higher version. `build_page.py`, `check_flow.py`, and `diff_flow.py` use only the standard library of Python.
 
@@ -143,12 +143,14 @@ If you wrote items without a source, tell this in the note below the tree (for e
    - Correct the warnings about connections and labels. Move a node, make a label shorter, add rows, or put the connection around the tree.
    - Add the missing IDs, labels, and `el` fields that the script tells you about.
    - Do the check again until the script shows 0 errors and 0 warnings.
-   - Do the visual check of the page one time:
-     1. Do `python3 <skill>/scripts/shoot.py page.html shots`. If it operates, correct each problem that it shows. Then examine `phone-tree.png`, `phone-1.png`, `phone-all-screens.png`, and `layout-tree.png`. Then read `all-tests.feature` quickly.
+   - Do the visual check of the page:
+     1. Do `python3 <skill>/scripts/shoot.py page.html shots`. If it shows a problem, find the cause. Change the data only if the data is the cause. Then examine `phone-tree.png`, `phone-1.png`, and `layout-tree.png`. Then read `all-tests.feature` and the three CSV files quickly. They show the text of the flow as the team reads it.
      2. If `shoot.py` stops with an error about `Playwright` or the browser, and the session has a browser tool, open `page.html` with that tool. Examine the tree, one card, and the `All screens` tab.
      3. If not, tell the user that the visual check uses `Playwright`. Give the commands to install it: `python3 -m pip install playwright` and `python3 -m playwright install chromium`. If the user does not want it, tell the user to open `page.html` in a browser and examine it.
 
      Do not install `Playwright` if the user did not tell you to install it.
+
+     After a correction of the data, do the check with `check_flow.py` again. Do the visual check again only if the correction changed the layout of the tree or an example path.
 8. **Publish the page:**
    - If the session has a tool that publishes artifacts or pages, publish `page.html` with it. Use the title of the page and a short icon word, for example "tree".
    - Include each image file that the build gave, with the same path (for example `screens/pdp.webp`).

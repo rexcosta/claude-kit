@@ -123,6 +123,8 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 #tree .ic{fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #tree .n.on .ic{stroke:var(--ink)}
 #tree .n.cur .ic{stroke:var(--dark)}
+/* A path that the reader tries with its button: the screens and the lines that it has not reached fade. .65 keeps the labels at 4.5:1. */
+#tree.fade .n:not(.on):not(.open):not(:hover):not(:focus),#tree.fade .e{opacity:.65}
 #tree .halo{fill:none;stroke:none;stroke-width:2}
 #tree .n.sel .halo{stroke:var(--lime);opacity:.6}
 #tree .n:focus-visible .halo{stroke:var(--ink);stroke-width:3;opacity:1}
@@ -1890,7 +1892,7 @@ function walk(steps, from) {
 const LAYS = [...document.querySelectorAll('#lay button')].map(b => b.dataset.lay);
 const prefix = (a, b) => !!b && a.length <= b.length && a.every((s, i) => s === b[i]);
 const ini = FLOW.initial && PRE[FLOW.initial.preset] ? FLOW.initial : null;
-let st = {steps: ini ? PRE[ini.preset].steps.slice(0, ini.steps ?? PRE[ini.preset].steps.length) : [], from: ini ? entryOf(PRE[ini.preset]) : '', sel: '', tab: 'journey', p: ini ? ini.preset : -1, pl: PLATS[0] || '', http: false, lay: 'tree'};
+let st = {steps: ini ? PRE[ini.preset].steps.slice(0, ini.steps ?? PRE[ini.preset].steps.length) : [], from: ini ? entryOf(PRE[ini.preset]) : '', sel: '', tab: 'journey', p: ini ? ini.preset : -1, pl: PLATS[0] || '', http: false, lay: 'tree', tried: false};
 st.sel = walk(st.steps, st.from).cur;
 const onPreset = () => st.p >= 0 && entryOf(PRE[st.p]) === st.from && prefix(st.steps, PRE[st.p].steps);
 const chip = o => o.code ? `<span class="code${/^2/.test(o.code) ? '' : ' bad'}">${E(o.code)}</span>` : '';
@@ -2499,6 +2501,8 @@ function render() {
   draw(w);
   tally(w).forEach((v, i) => { $('#s' + i).textContent = v; });
   for (const b of document.querySelectorAll('[data-p]')) b.setAttribute('aria-pressed', String(onPreset() && +b.dataset.p === st.p));
+  // The fade is for a path that the reader tries with its button, not for the path of the first view.
+  svg.classList.toggle('fade', !!st.tried && onPreset());
   for (const b of document.querySelectorAll('[data-pl]')) b.setAttribute('aria-pressed', String(b.dataset.pl === st.pl));
   if (!pointing()) fill(w);
   pin();
@@ -2528,7 +2532,7 @@ function step(id) {
 }
 function play(i) {
   clearTimeout(timer);
-  st = Object.assign({}, st, {steps: [], from: entryOf(PRE[i]), tab: 'journey', p: i});
+  st = Object.assign({}, st, {steps: [], from: entryOf(PRE[i]), tab: 'journey', p: i, tried: true});
   st.sel = walk([], st.from).cur;
   fresh = '';
   const list = PRE[i].steps;

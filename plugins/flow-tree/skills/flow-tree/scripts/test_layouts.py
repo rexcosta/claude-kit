@@ -965,6 +965,9 @@ class ScrollbarTest(PageTest):
         page = self.open(before=SCROLLBARS)
         page.click("#about")
         page.click('#lay [data-lay="text"]')  # the text is long: the page gets a scrollbar
+        # The page moves the panel in a ResizeObserver, which runs before the browser draws the next frame. Before that frame, the
+        # panel is still where it was without the scrollbar. Thus read the page after two frames, as the reader sees it.
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         now = self.look(page)
         self.assertLess(now["room"], now["width"], "the page has a scrollbar")
         self.assertAlmostEqual(now["panel"]["right"], now["about"]["right"], delta=1)

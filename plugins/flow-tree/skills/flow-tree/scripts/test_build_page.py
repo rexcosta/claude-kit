@@ -70,6 +70,15 @@ class HeaderTextTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Add --upgrade", result.stdout)
 
+    def test_a_page_of_code_version_4_gets_the_note_to_upgrade(self):
+        base = os.path.join(self.folder, "four.html")
+        with open(base, "w", encoding="utf-8") as f:
+            f.write(NEW.replace("flow-tree 3", "flow-tree 4"))
+        result = subprocess.run([sys.executable, "-I", BUILD, os.path.join(self.folder, "flow.json"), os.path.join(self.folder, "out.html"),
+                                 "--base", base], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Add --upgrade", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

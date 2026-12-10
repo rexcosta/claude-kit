@@ -326,6 +326,14 @@ export const register: Register = on => {
     return done
   })
 
+  // /model changes the model between turns: the band reads it at once, not at the next tick.
+  on('command.run', { command: 'model' }, async ($, e, next) => {
+    const done = await next(e)
+    await refreshInfo($).catch(() => undefined)
+
+    return done
+  })
+
   // No API returns the session's effort: the first request of each main loop turn carries it,
   // before a skill's own effort can raise the rest of the turn.
   on('turn.step', async function* ($, e, next) {

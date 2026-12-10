@@ -376,6 +376,17 @@ test('a Fable model adds 📖 after its name', async ($, on) => {
   expect(await modelLine()).toBe('  |  Fable 5.2 📖 · max 💪')
 })
 
+test('/model shows the new model at once, not at the next refresh of each minute', async ($, on) => {
+  const { state, start, modelLine } = setup($, on)
+  await start()
+  expect(await modelLine()).toBe('  |  Opus 5.5')
+
+  state.model = 'Fable 5.2'
+  state.commandText = 'Set model to Fable 5.2'
+  await $.command.run({ command: 'model', args: 'fable', ...TYPED })
+  expect(await modelLine()).toBe('  |  Fable 5.2 📖')
+})
+
 test('🤔 follows the ultracode rows the session writes, found by the same search as the name', async ($, on) => {
   const { state, start, step, title, modelLine } = setup($, on)
   await start()

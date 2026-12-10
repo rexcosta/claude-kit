@@ -305,7 +305,12 @@ export const register: Register = on => {
       await update($, shells, all => all.filter(one => one.agentId !== agentId))
     }
 
-    await Promise.all([refresh($), refreshFable($, fableGate)])
+    // The name and the ultracode rows change only at a command or a prompt of the main loop: the end
+    // of an agent's turn reads the usage again and does no transcript search.
+    await Promise.all([
+      agentId === undefined ? refresh($) : refreshInfo($).catch(() => undefined),
+      refreshFable($, fableGate),
+    ])
 
     return done
   })

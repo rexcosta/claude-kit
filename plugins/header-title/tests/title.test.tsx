@@ -272,6 +272,32 @@ test('/clear and /resume show the session the process goes on under, with no ses
   expect(await ctx()).toBe('ctx: 42% used')
 })
 
+test("the end of a subagent's turn reads the usage again and does no transcript search", async ($, on) => {
+  const { state, start } = setup($, on)
+
+  const ctx = async () => {
+    const ui = await $.ui.mount(BAND)
+    const found = (await ui.find({ type: 'Text', text: /^ctx:/ }))?.text
+    await ui.unmount()
+
+    return found
+  }
+  const complete = (agentId?: string) =>
+    $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', ...(agentId ? { agentId } : {}) })
+
+  await start()
+  expect(state.greps).toHaveLength(1)
+
+  // The name and the ultracode rows change only at a command or a prompt of the main loop.
+  state.percent = 42
+  await complete('a1')
+  expect(await ctx()).toBe('ctx: 42% used')
+  expect(state.greps).toHaveLength(1)
+
+  await complete()
+  expect(state.greps).toHaveLength(2)
+})
+
 test('a refresh that fails at the start still starts the refresh of each minute', async ($, on) => {
   const { state, clock, start } = setup($, on)
 

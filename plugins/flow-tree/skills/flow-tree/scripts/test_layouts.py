@@ -1102,6 +1102,145 @@ class LinePopupTest(PageTest):
         self.assertEqual(self.open(flow=flow).locator("#tree .hit").count(), 0)
 
 
+# The opacity of each screen, each line and each walked line, and whether the tree fades
+FADE = """() => ({fade: document.querySelector('#tree').classList.contains('fade'),
+  screens: Object.fromEntries([...document.querySelectorAll('#tree .n')].map(g => [g.dataset.k, getComputedStyle(g).opacity])),
+  lines: [...document.querySelectorAll('#tree .e')].map(p => getComputedStyle(p).opacity),
+  walked: [...document.querySelectorAll('#tree path.on')].map(p => getComputedStyle(p).opacity)})"""
+
+
+class PathFadeTest(PageTest):
+    """After a click on an example path button, the screens and the lines that the path has not reached fade."""
+    OFF_PATH = {"auth", "bank"}  # the example path "Signed in" does not go to these screens
+
+    def try_path(self, page, i=0):
+        page.click(f'[data-p="{i}"]')
+        return page.evaluate(FADE)
+
+    def assert_faded(self, now, faded):
+        self.assertTrue(now["fade"])
+        self.assertEqual({k for k, v in now["screens"].items() if v == "0.65"}, faded)
+        self.assertEqual({v for k, v in now["screens"].items() if k not in faded}, {"1"})
+
+    def test_the_first_view_has_no_fade(self):
+        page = self.open()
+        self.assertEqual(page.get_attribute('[data-p="1"]', "aria-pressed"), "true", "the first view shows an example path")
+        now = page.evaluate(FADE)
+        self.assertFalse(now["fade"])
+        self.assertEqual(set(now["screens"].values()), {"1"})
+        self.assertNotIn("0.65", now["lines"])  # the lines back to fix have .75 without a fade
+
+    def test_a_path_button_fades_the_screens_and_lines_off_the_path(self):
+        now = self.try_path(self.open())
+        self.assert_faded(now, self.OFF_PATH)
+        self.assertEqual(set(now["lines"]), {"0.65"})
+        self.assertEqual(set(now["walked"]), {"1"})
+
+    def test_the_phone_fades_too(self):
+        self.assert_faded(self.try_path(self.open(PHONE)), self.OFF_PATH)
+
+    def test_a_faded_label_keeps_a_contrast_of_4_5(self):
+        page = self.open()
+        self.try_path(page)
+        fill, opacity, ground = page.evaluate("""() => [getComputedStyle(document.querySelector('#tree .n[data-k="auth"] text')).fill,
+            getComputedStyle(document.querySelector('#tree .n[data-k="auth"]')).opacity, getComputedStyle(document.querySelector('.treebox')).backgroundColor]""")
+        self.assertEqual(opacity, "0.65", "the label of a screen off the path fades")
+        rgb = lambda s: [float(v) for v in re.findall(r"[\d.]+", s)[:3]]
+        lin = lambda c: c / 3294.6 if c <= 10.31475 else ((c / 255 + 0.055) / 1.055) ** 2.4
+        lum = lambda c: 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+        mix = [float(opacity) * f + (1 - float(opacity)) * g for f, g in zip(rgb(fill), rgb(ground))]
+        self.assertGreaterEqual((lum(mix) + 0.05) / (lum(rgb(ground)) + 0.05), 4.5)
+
+    def test_screens_come_to_full_when_the_path_reaches_them(self):
+        page = self.open(reduced_motion="no-preference")
+        page.click('[data-p="0"]')
+        page.wait_for_timeout(600)  # the path reaches conf at its fifth step, after about 2 s
+        now = page.evaluate(FADE)
+        self.assertEqual((now["fade"], now["screens"]["pdp"], now["screens"]["conf"]), (True, "1", "0.65"))
+        page.wait_for_timeout(2400)
+        self.assert_faded(page.evaluate(FADE), self.OFF_PATH)
+
+    def test_the_fade_stays_after_undo(self):
+        page = self.open()
+        self.select(page, "left")
+        self.try_path(page)
+        page.click("#undo")
+        self.assertEqual(page.get_attribute('[data-p="0"]', "aria-pressed"), "true")
+        self.assert_faded(page.evaluate(FADE), self.OFF_PATH | {"conf"})
+
+    def test_the_fade_stops_when_the_path_button_is_no_longer_pressed(self):
+        page = self.open()
+        self.select(page, "left")
+        leave = {"a step off the path": lambda: (page.click("#undo"), page.click('#p-journey .ch[data-o="pay-402"]')),
+                 "Start over": lambda: page.click("#reset"),
+                 "a way in": lambda: (page.click('#tree .n[data-k="pay"]'), page.click('#p-screen [data-entry="resume"]'))}
+        for how, go in leave.items():
+            with self.subTest(how):
+                page.click("#t-journey")
+                self.assertTrue(self.try_path(page)["fade"], "the fade is on before the reader leaves the path")
+                go()
+                self.assertEqual(page.get_attribute('[data-p="0"]', "aria-pressed"), "false")
+                now = page.evaluate(FADE)
+                self.assertFalse(now["fade"])
+                self.assertEqual(set(now["screens"].values()), {"1"})
+
+    def test_a_faded_screen_comes_to_full_when_the_reader_points_at_it_or_it_has_the_focus(self):
+        page = self.open()
+        self.select(page, "left")
+        self.try_path(page)
+        page.hover('#tree .n[data-k="auth"] .ring')
+        now = page.evaluate(FADE)
+        self.assertEqual((now["screens"]["auth"], now["screens"]["bank"]), ("1", "0.65"))
+        page.focus('#tree .n[data-k="bank"]')
+        self.assertEqual(page.evaluate(FADE)["screens"]["bank"], "1")
+
+    def test_a_path_from_a_way_in_fades_too(self):
+        now = self.try_path(self.open(), 4)  # Resume: from the way in "resume" to pay, then conf
+        self.assert_faded(now, {"pdp", "cart", "auth", "ship", "bank"})
+
+    def test_a_path_walked_step_by_step_has_no_fade(self):
+        page = self.open()
+        self.select(page, "left")
+        page.click('#p-journey .ch[data-o="pay-202"]')  # the next step of the example path of the first view
+        self.assertEqual(page.get_attribute('[data-p="1"]', "aria-pressed"), "true")
+        self.assertFalse(page.evaluate(FADE)["fade"])
+
+    def test_the_fade_stays_in_a_different_layout(self):
+        page = self.open()
+        self.try_path(page)
+        self.select(page, "top")
+        page.mouse.move(2, LAPTOP[1] - 2)  # on the text, not on a screen
+        self.assert_faded(page.evaluate(FADE), self.OFF_PATH)
+
+    def test_a_faded_line_shows_its_band_when_its_card_opens(self):
+        page = self.open()
+        self.assertTrue(self.try_path(page)["fade"])
+        page.evaluate("([x, y]) => peekLine('bank|pay', x, y)", page.evaluate(LINE, ["bank|pay", None]))
+        self.assertEqual(page.evaluate("[...document.querySelectorAll('#tree .hit.open')].map(h => getComputedStyle(h).strokeOpacity)"), ["0.25", "0.25"])
+
+    def test_a_second_click_on_the_path_button_keeps_the_fade(self):
+        page = self.open()
+        self.try_path(page)
+        self.assert_faded(self.try_path(page), self.OFF_PATH)
+
+    def test_a_faded_screen_with_an_open_card_is_at_full(self):
+        page = self.open()
+        self.try_path(page)
+        self.click(page, "auth")
+        page.mouse.move(LAPTOP[0] - 4, 4)
+        now = page.evaluate(FADE)
+        self.assertEqual((now["screens"]["auth"], now["screens"]["bank"]), ("1", "0.65"))
+
+    def test_a_faded_screen_with_its_card_in_the_text_part_is_at_full(self):
+        page = self.open()
+        self.select(page, "left")
+        self.try_path(page)
+        page.click('#tree .n[data-k="auth"] .ring')
+        page.mouse.move(LAPTOP[0] - 4, LAPTOP[1] - 4)  # away from the screen: the focus is on the title of the card
+        now = page.evaluate(FADE)
+        self.assertEqual((now["screens"]["auth"], now["screens"]["bank"]), ("1", "0.65"))
+
+
 # The header line and the panel of the ⓘ button, as the reader sees them. A part that is not shown is null.
 HEAD = """() => {
   const el = s => document.querySelector(s), seen = s => !!el(s) && el(s).getClientRects().length > 0;

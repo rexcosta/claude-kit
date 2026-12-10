@@ -52,6 +52,8 @@ All the specification is in one JSON section in the page. The template gives the
   - The items that the team must make a decision about.
 - **The example path buttons.** Each button does all the steps of a scenario again, also for a scenario that starts from an entry point. The page opens in the middle of an example path. Thus, the page shows a path when it opens.
 
+  After a click on a button, the screens and the connections that the path did not go to are dim. They stay dim until the reader goes off the path, starts again, or starts from an entry point. A dim screen is bright while the reader points at it, while it has the focus, or while its card is open. In the first view, no screen is dim.
+
 ## The Files of This Skill
 
 - `assets/flow-tree-template.html`: the page, with an example flow for iOS, Android, and the web in its JSON section. Change the data. Do not change the code of the page.

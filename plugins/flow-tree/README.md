@@ -9,6 +9,7 @@ The `flow-tree` plugin gives the `flow-tree` skill to Claude Code. With this ski
 - The card also gives the accessibility ID, the label, and the role of each element. UI tests use the accessibility IDs to find the elements.
 - An API request can have an example of the data that it sends and an example of each response.
 - You can go along a path one step at a time. The flow tree shows the API requests and the events of each step.
+- When you try an example path, the screens that are not on the path are dim.
 - The flow tree makes test cases in Gherkin. It also gives the tables of the accessibility IDs, the events, and the endpoints as CSV.
 - The flow tree shows its version and the changes of each version.
 - On a computer, the tree fills the window. When you point at a screen, the flow tree shows its card. If you tap the screen, the card stays open, and you can also see the other tabs.

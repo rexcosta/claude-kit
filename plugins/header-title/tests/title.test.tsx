@@ -948,6 +948,28 @@ test('a Bash call running now shows ahead of the background shells', async ($, o
   ])
 })
 
+test('a Bash call takes one row: a command or a description of several lines shows its first line', async ($, on) => {
+  const { start, shellLines } = setup($, on)
+  let duringCall: string[] = []
+
+  on('tool.call', async () => {
+    duringCall = await shellLines()
+
+    return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+  })
+  await start()
+
+  // A Text draws a row for each line of its text, and the band counts one row for each call.
+  for (const [input, line] of [
+    [{ command: "python3 - <<'PY'\nimport os\nprint(os.getcwd())\nPY" }, "yellow: ⚙ python3 - <<'PY'…"],
+    [{ command: 'git status' }, 'yellow: ⚙ git status'],
+    [{ command: 'make', description: 'Build the app\nand its tests' }, 'yellow: ⚙ Build the app…'],
+  ] as const) {
+    await $.tool.call({ tool: 'Bash', ...input })
+    expect(duringCall).toEqual([line])
+  }
+})
+
 test("a subagent's shells go when its turn ends: the engine stops them with no notice", async ($, on) => {
   const { start, shellLines } = setup($, on)
   const backgroundIds = ['b1', 'b2', 'b3']

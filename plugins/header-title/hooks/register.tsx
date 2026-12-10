@@ -219,6 +219,13 @@ const shorten = (path: string) => {
   return parts.length > 2 ? `../${parts.slice(-2).join('/')}` : `/${parts.join('/')}`
 }
 
+// Keeps the first line of a text that has more, with an ellipsis: a row of the band is one line.
+const firstLine = (text: string) => {
+  const [first = '', ...rest] = text.trim().split('\n')
+
+  return rest.length > 0 ? `${first.trimEnd()}…` : first
+}
+
 const describeContext = (percent: number | null) =>
   percent === null ? 'ctx: --' : `ctx: ${percent}% used`
 
@@ -356,7 +363,7 @@ export const register: Register = on => {
   // or ctrl+b) stays under its task id.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const id = e.tool_use_id ?? `call-${++calls}`
-    const label = e.description?.trim() || e.command
+    const label = firstLine(e.description?.trim() || e.command)
     const agentId = e.agentId ?? null
 
     if (e.run_in_background !== true) {

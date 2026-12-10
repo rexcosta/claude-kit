@@ -1,0 +1,189 @@
+openapi: 3.0.3
+info:
+  title: Billing API (draft)
+  version: 0.9.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /plans:
+    get:
+      summary: List the plans that the workspace can buy
+      responses:
+        "200":
+          description: The plans
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Plan"
+  /subscriptions:
+    post:
+      summary: Start a paid subscription for the workspace
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_id, payment_method_token]
+              properties:
+                plan_id:
+                  type: string
+                  example: pro_yearly
+                payment_method_token:
+                  type: string
+                  description: Token from the hosted card fields of the payment provider
+      responses:
+        "201":
+          description: The subscription is active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "202":
+          description: The bank asks for 3-D Secure before it takes the payment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    example: sub_9c41
+                  status:
+                    type: string
+                    enum: [requires_action]
+                  client_secret:
+                    type: string
+                    description: Pass it to the payment provider to show the challenge
+        "402":
+          description: The card was declined
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum: [card_declined]
+                  decline_code:
+                    type: string
+                    example: insufficient_funds
+        "403":
+          description: The user is not an owner of the workspace
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum: [not_owner]
+        "409":
+          description: The workspace already has a paid subscription
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum: [already_subscribed]
+  /subscriptions/{id}:
+    get:
+      summary: Read a subscription, for example after 3-D Secure or a timeout
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The subscription
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+  /sessions:
+    post:
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "201":
+          description: Signed in. The session is in a Secure, HttpOnly cookie.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id:
+                    type: string
+                    example: usr_7d20
+                  role:
+                    type: string
+                    enum: [owner, member]
+        "401":
+          description: The email or the password is wrong
+components:
+  schemas:
+    Plan:
+      type: object
+      properties:
+        id:
+          type: string
+          example: pro_yearly
+        name:
+          type: string
+          example: Pro
+        interval:
+          type: string
+          enum: [month, year]
+        price:
+          type: object
+          properties:
+            amount:
+              type: integer
+              example: 9600
+            currency:
+              type: string
+              example: EUR
+    Subscription:
+      type: object
+      properties:
+        id:
+          type: string
+          example: sub_9c41
+        plan_id:
+          type: string
+          example: pro_yearly
+        status:
+          type: string
+          enum: [active, requires_action, incomplete]
+        current_period_end:
+          type: string
+          format: date
+          example: "2027-12-10"

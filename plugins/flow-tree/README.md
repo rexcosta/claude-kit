@@ -145,34 +145,42 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
 
    NOTE: This step uses `Playwright`. This command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors or sideways scrolling.` Then examine the screenshots in `/tmp/flow-tree-shots`.
 
-7. Do a check of the plugin:
+7. If you changed `SKILL.md` or a file in the `references` folder, you can do the test cases of the plugin:
+
+   ```bash
+   claude plugin eval plugins/flow-tree --allow-tools Bash Write Edit --scaffold --no-publish
+   ```
+
+   NOTE: This step is optional. The `evals` folder has three test cases. For each test case, the command starts Claude two times: with the plugin and without it. Thus, the command starts Claude six times, and this uses a part of the limits of your account. Then Claude examines each result with the checks of the test case. With `--no-publish`, the report stays on your computer, in the `plugins/flow-tree/evals/results` folder.
+
+8. Do a check of the plugin:
 
    ```bash
    claude plugin validate plugins/flow-tree
    ```
 
-8. Increase the `version` in `plugins/flow-tree/.claude-plugin/plugin.json`.
+9. Increase the `version` in `plugins/flow-tree/.claude-plugin/plugin.json`.
 
    NOTE: The version tells `claude plugin update` that the plugin has changes.
 
-9. Send the changes to GitHub in a new branch:
+10. Send the changes to GitHub in a new branch:
 
-   ```bash
-   git switch -c BRANCH-NAME
-   git add plugins/flow-tree
-   git commit -m "flow-tree: DESCRIPTION OF THE CHANGE"
-   git push -u origin BRANCH-NAME
-   ```
+    ```bash
+    git switch -c BRANCH-NAME
+    git add plugins/flow-tree
+    git commit -m "flow-tree: DESCRIPTION OF THE CHANGE"
+    git push -u origin BRANCH-NAME
+    ```
 
-   NOTE: The `main` branch accepts changes only from a PR.
+    NOTE: The `main` branch accepts changes only from a PR.
 
-10. Make a PR for the branch:
+11. Make a PR for the branch:
 
     ```bash
     gh pr create --fill
     ```
 
-11. If the `main` branch has new commits, put your branch on top of `main`:
+12. If the `main` branch has new commits, put your branch on top of `main`:
 
     ```bash
     git fetch origin
@@ -182,7 +190,7 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
 
     NOTE: You can also select `Update branch` and then `Update with rebase` on the page of the PR.
 
-12. After the approval of the PR, merge the PR with a merge commit:
+13. After the approval of the PR, merge the PR with a merge commit:
 
     ```bash
     gh pr merge --merge
@@ -190,7 +198,7 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
 
     NOTE: The rules of the repository accept only a merge commit. Then each PR shows as one merge commit in the `main` branch.
 
-13. Give a tag to the new version:
+14. Give a tag to the new version:
 
     ```bash
     git switch main

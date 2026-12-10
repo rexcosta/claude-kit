@@ -10,6 +10,7 @@ This repository is a marketplace of plugins for Claude Code. The plugins add ski
 | [`writing-ste`](plugins/writing-ste) | Skill | Writes texts in ASD-STE100 Simplified Technical English (STE). It also does the STE check of a text. |
 | [`flow-tree`](plugins/flow-tree) | Skill | Makes an HTML page that shows a user flow as a tree of screens. The page gives the API requests, the events, the accessibility IDs, and the test cases of the user flow. |
 | [`lens`](plugins/lens) | Mod | Adds the `/lens` command. The command has 10 prompts that help you with a plan, a decision, a text, or a new subject. |
+| [`walkthrough`](plugins/walkthrough) | Skill | Shows the commits of a branch or a PR as steps on an HTML page. You select `Approve` or `Disapprove` on each step, and Claude gives alternatives for each change that you do not accept. |
 
 The `README.md` file of each plugin gives the full procedure to install it and to use it.
 

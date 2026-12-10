@@ -1,0 +1,12 @@
+{
+  "name": "walkthrough",
+  "version": "0.1.0",
+  "description": "Review a branch or a PR step by step on an HTML page, with Approve and Disapprove buttons. Claude reads your answers and gives options for each change that you disapprove.",
+  "author": {
+    "name": "rexcosta",
+    "url": "https://github.com/rexcosta"
+  },
+  "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/walkthrough",
+  "repository": "https://github.com/rexcosta/claude-kit",
+  "license": "MIT"
+}

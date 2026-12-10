@@ -279,6 +279,9 @@ class TestCheckOfOptions(unittest.TestCase):
             (lambda r, e: step(r, e).update(edits=[{"old": "def f1():\n"}]), "c1.s1 option 2 step 1: edit 1 needs old and new texts"),
             (lambda r, e: step(r, e).update(file="../app.py"), 'c1.s1 option 2 step 1: "../app.py" is not a path in the repository'),
             (lambda r, e: step(r, e).update(file="/tmp/app.py"), 'c1.s1 option 2 step 1: "/tmp/app.py" is not a path in the repository'),
+            (lambda r, e: step(r, e).update(file="vendor/lib/.git/hooks/pre-commit"),
+             'c1.s1 option 2 step 1: "vendor/lib/.git/hooks/pre-commit" is not a path in the repository'),
+            (lambda r, e: step(r, e).update(file="sub/.GIT/config"), 'c1.s1 option 2 step 1: "sub/.GIT/config" is not a path in the repository'),
             (lambda r, e: r["items"].update({"c9.s1": {"thread": [{"version": 2, "reply": "Yes."}]}}),
              "c9.s1: not an item of the review"),
         ]

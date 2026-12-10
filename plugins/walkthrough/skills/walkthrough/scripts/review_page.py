@@ -251,7 +251,10 @@ def build(folder: str) -> Tuple[str, int]:
     data = page_data(review, files, repo)
     verify(data, files)
     hashes = {item["id"]: item["hash"] for item in items_of(data)}
-    review.setdefault("pages", {})[str(review["version"])] = {"hashes": hashes}
+    # The token of this build of the version: answers from an older build of the same version are refused (R16).
+    options = {item["id"]: [option["hash"] for option in item["options"]] for item in items_of(data) if item["options"]}
+    data["build"] = review_file.content_hash({"hashes": hashes, "options": options})[:8]
+    review.setdefault("pages", {})[str(review["version"])] = {"hashes": hashes, "build": data["build"]}
     review_file.save(folder, review)
     path = write_page(folder, data)
     return path, os.path.getsize(path)

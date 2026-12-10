@@ -146,7 +146,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
 .item > .options > .title { margin: 0 0 0.55rem; font-size: 0.8125rem; font-weight: 600; color: var(--claude); }
 .item > .options > .option { padding: 0.65rem 0.85rem 0.8rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 .item > .options > .option + .option { margin-top: 0.55rem; }
-.item > .options > .option > .pos { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.item > .options > .option > .oname { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .item > .options > .option > .text { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
 .item > .options > .option > pre.text { font: inherit; white-space: pre-wrap; }
 .item > .options > .option > .text.name { font-family: var(--mono); font-size: 0.9375rem; }
@@ -360,7 +360,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     for (const option of item.options) {
       const el = make("div", "option");
       el.dataset.n = option.n;
-      el.append(make("span", "pos", "Option " + option.n),
+      el.append(make("span", "oname", "Option " + option.n),
                 make(kind === "commit" ? "pre" : "p", kind === "branch" ? "text name" : "text", option.text));
       (option.steps || []).forEach((step, i) => {
         const button = make("button", "ostep");
@@ -859,7 +859,8 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
       else if (kind === "no") no.push(`no ${id} ${oneLine(mark.note)}`);
       else if (kind === "pick") pick.push(`pick ${id} ${mark.option}`);
     }
-    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}`;
+    // The first line ends with the token of this build of the version: the script refuses answers from another build (R16).
+    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? " " + data.build : "");
     return [first, ...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick].join("\n") + "\n";
   }
 

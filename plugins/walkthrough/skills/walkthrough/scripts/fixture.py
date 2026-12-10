@@ -156,8 +156,8 @@ def with_options(folder: str) -> str:
     import review_file
     import review_page
     review = review_file.load(folder)
-    text = ("walkthrough-answers %s branch v1\nno branch Use a better name.\nno c1.s1 Why 100?\nno c1 Name the two changes.\n"
-            % review["name"])
+    text = ("walkthrough-answers %s branch v1 %s\nno branch Use a better name.\nno c1.s1 Why 100?\nno c1 Name the two changes.\n"
+            % (review["name"], review["pages"]["1"]["build"]))
     review_answers.record(review, review_answers.parse(text), text)
     entries = {
         "c1.s1": {"version": 2, "reply": "The tests need a large value.", "options": [

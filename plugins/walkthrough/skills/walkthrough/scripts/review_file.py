@@ -245,10 +245,10 @@ def _has_text(value: Any) -> bool:
 
 
 def _in_repo(path: str) -> bool:
-    """True for a plain path in the repository: relative, normalized, with no "..", and not in .git."""
+    """True for a plain path in the repository: relative, normalized, with no "..", and in no .git folder."""
     parts = path.split("/")
     return (posixpath.normpath(path) == path and path != "." and not path.startswith("/")
-            and ".." not in parts and parts[0].lower() != ".git" and "\x00" not in path)
+            and ".." not in parts and ".git" not in (part.lower() for part in parts) and "\x00" not in path)
 
 
 def _option_step_errors(name: str, option: Dict[str, Any]) -> List[str]:

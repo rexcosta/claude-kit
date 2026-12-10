@@ -149,6 +149,15 @@ class BuildTest(PageCase):
         self.assertEqual(review["sections"][3]["next"], 3)
         self.assertEqual(list(review["pages"]["1"]["hashes"]), review_file.item_ids(review))
 
+    def test_the_build_token(self):
+        # The token of a build: from the hashes of the items, and of their options (none in version 1) (R16).
+        page = review_file.load(self.folder)["pages"]["1"]
+        self.assertRegex(page["build"], r"^[0-9a-f]{8}$")
+        self.assertEqual(page["build"], content_hash({"hashes": page["hashes"], "options": {}})[:8])
+        self.assertEqual(self.data["build"], page["build"])
+        review_page.build(self.folder)
+        self.assertEqual(review_file.load(self.folder)["pages"]["1"], page, "a build with no change keeps the token")
+
     def test_build_refuses_errors(self):
         review = review_file.load(self.folder)
         del review["sections"][0]["steps"][1]
@@ -210,6 +219,17 @@ class OptionsTest(PageCase):
             self.assertEqual(self.items(self.data)[item_id]["options"],
                              [{"n": n, "text": o["text"], "hash": content_hash(o)} for n, o in enumerate(self.written(item_id), 1)])
         self.assertIsNone(self.items(self.data)["c1.s2"]["options"])
+
+    def test_the_build_token_holds_the_options(self):
+        page = self.review["pages"]["2"]
+        options = {i: [o["hash"] for o in item["options"]] for i, item in self.items(self.data).items() if item["options"]}
+        self.assertEqual(sorted(options), ["branch", "c1", "c1.s1"])
+        self.assertEqual(page["build"], content_hash({"hashes": page["hashes"], "options": options})[:8])
+        self.assertEqual(self.data["build"], page["build"])
+        self.written("c1.s1")[1]["text"] = "Add the constant ONE."
+        review_file.save(self.folder, self.review)
+        review_page.build(self.folder)
+        self.assertNotEqual(review_file.load(self.folder)["pages"]["2"]["build"], page["build"], "another option, another token")
 
     def test_the_starts_of_option_steps(self):
         # An option step starts at the last section that touches its file when that rebuild equals the head, after the

@@ -186,6 +186,11 @@ class PageTest(unittest.TestCase):
         page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
         return page.input_value("#answers")
 
+    def answers(self, *lines):
+        """The answers text of the page: the first line, which ends with the build of the page, then `lines`."""
+        return "walkthrough-answers fixture branch v%d %s\n" % (self.data["version"], self.data["build"]) + "".join(
+            line + "\n" for line in lines)
+
     def item_hash(self, item_id):
         items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
         return next(i["hash"] for i in items if i["id"] == item_id)
@@ -445,7 +450,7 @@ class MarkTest(PageTest):
         page.click(APPROVE % "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (1, 0, 20))
-        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v1\nok c1.s2\n", "the note of the old mark is not sent")
+        self.assertEqual(self.send(page), self.answers("ok c1.s2"), "the note of the old mark is not sent")
         page.keyboard.press("Escape")
         page.click(DISAPPROVE % "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."},
@@ -464,7 +469,7 @@ class MarkTest(PageTest):
         self.assertEqual(self.counts(page), (0, 0, 21))
         self.assertTrue(page.is_disabled("#send"))
         page.click(APPROVE % "c1.s1")
-        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v1\nok c1.s1\n")
+        self.assertEqual(self.send(page), self.answers("ok c1.s1"))
 
     def test_marks_and_notes_stay_after_a_reload(self):
         page = self.open()
@@ -562,7 +567,7 @@ class MarkTest(PageTest):
         page.keyboard.press("Enter")
         page.keyboard.type("Split it.")
         text = self.send(page)
-        want = "walkthrough-answers fixture branch v1\nok branch c1.s1 c1\nno c1.s2 Too big.\\nSplit it.\n"
+        want = self.answers("ok branch c1.s1 c1", "no c1.s2 Too big.\\nSplit it.")
         self.assertTrue(page.evaluate("document.querySelector('dialog#sent').matches('[open]:modal')"))
         self.assertEqual(text, want)
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), want)
@@ -585,7 +590,7 @@ class MarkTest(PageTest):
         # When the copy command also fails, the user copies the selected text.
         page = self.open(before=NO_COPY)
         page.click(APPROVE % "c1.s1")
-        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v1\nok c1.s1\n")
+        self.assertEqual(self.send(page), self.answers("ok c1.s1"))
         self.assertEqual(page.text_content("#sent-status"), "Copy this text and paste it into Claude Code.")
         self.assertTrue(page.evaluate(ALL_SELECTED))
         self.assertEqual(page.evaluate("copies"), ["writeText", "copy"])
@@ -599,7 +604,7 @@ class MarkTest(PageTest):
         page.keyboard.press("Enter")
         page.keyboard.type("ok c1.s1  ")
         page.keyboard.press("Enter")
-        self.assertEqual(self.send(page), 'walkthrough-answers fixture branch v1\nno c2.s3 Why "\\\\"?\\n\\nok c1.s1\nno c3.s8 a\\nb\\nc\n')
+        self.assertEqual(self.send(page), self.answers('no c2.s3 Why "\\\\"?\\n\\nok c1.s1', 'no c3.s8 a\\nb\\nc'))
 
     def test_send_is_disabled_without_marks(self):
         page = self.open()
@@ -663,7 +668,8 @@ class OptionTest(PageTest):
                          ["You (v1): Why 100?", "Claude (v2): The tests need a large value."])
         self.assertEqual(page.eval_on_selector(item, "a => [...a.children].slice(-2).map(e => e.className)"), ["thread", "options"])
         self.assertEqual(page.locator(item + " .option").count(), 2)
-        self.assertEqual(page.eval_on_selector_all(item + " .option > .pos", TEXTS), ["Option 1", "Option 2"])
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .oname", TEXTS), ["Option 1", "Option 2"])
+        self.assertEqual(page.locator(item + " .pos").count(), 1, "only the position of the item has the class pos (E)")
         self.assertEqual(page.eval_on_selector_all(item + " .option > .text", TEXTS), ["Return 1000.", "Add a constant."])
         self.assertEqual(page.eval_on_selector_all(OPTION % ("c1.s1", 2) + " .ostep > .text", TEXTS), ["Add ONE.", "Use ONE."])
         self.assertEqual(page.eval_on_selector_all(item + " .option > .pick", TEXTS), ["Pick option 1", "Pick option 2"])
@@ -718,7 +724,7 @@ class OptionTest(PageTest):
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual([page.get_attribute(PICK % ("c1.s1", n), "aria-pressed") for n in (1, 2)], ["false", "true"])
         self.assertEqual(self.counts(page), (1, 2, 18))
-        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v2\npick c1.s1 2\n")
+        self.assertEqual(self.send(page), self.answers("pick c1.s1 2"))
         page.keyboard.press("Escape")
         page.reload()
         self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "the pick stays after a reload")
@@ -731,7 +737,7 @@ class OptionTest(PageTest):
         page.keyboard.type("Neither.")
         page.click(PICK % ("c1.s1", 1))
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
-        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v2\npick c1.s1 1\n")
+        self.assertEqual(self.send(page), self.answers("pick c1.s1 1"))
         page.keyboard.press("Escape")
         # A second click on the pressed pick removes the mark.
         page.click(PICK % ("c1.s1", 1))
@@ -771,7 +777,7 @@ class OptionTest(PageTest):
         self.assertEqual(page.locator(".option .ostep").count(), 3, "only the options of a step have steps")
         page.click(PICK % ("c1", 1))
         page.click(PICK % ("branch", 1))
-        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v2\npick branch 1\npick c1 1\n")
+        self.assertEqual(self.send(page), self.answers("pick branch 1", "pick c1 1"))
         page.keyboard.press("Escape")
         page.reload()
         settle(page)
@@ -799,23 +805,26 @@ class OptionTest(PageTest):
 
     def test_option_steps_from_a_text_and_from_nothing(self):
         # The page and rebuild_option agree for each start of an option step: after a section, from a text
-        # (run.sh changes only its mode in c3), from nothing (a new file), and after the previous step.
+        # (run.sh changes only its mode in c3), from nothing (a new file), and after the previous step on the same
+        # file, also when steps on other files come between them.
         def more_steps(review):
             review["items"]["c1.s1"]["thread"][-1]["options"][0]["steps"] += [
                 {"file": "run.sh", "text": "Stop on errors.", "edits": [{"old": "echo hi\n", "new": "set -e\necho hi\n"}]},
                 {"file": "notes.md", "text": "Add notes.", "new": "# Notes\n"},
-                {"file": "notes.md", "text": "Add a line.", "edits": [{"old": "# Notes\n", "new": "# Notes\n\nOne.\n"}]}]
+                {"file": "notes.md", "text": "Add a line.", "edits": [{"old": "# Notes\n", "new": "# Notes\n\nOne.\n"}]},
+                {"file": "app.py", "text": "Return 1001.", "edits": [{"old": "    return 1000\n", "new": "    return 1001\n"}]}]
         path = self.variant("starts", more_steps)
         steps = page_data(path)["sections"][0]["steps"][0]["options"][0]["steps"]
-        self.assertEqual([step["start"] and list(step["start"]) for step in steps], [["after"], ["text"], None, ["prev"]])
+        self.assertEqual([step["start"] and list(step["start"]) for step in steps],
+                         [["after"], ["text"], None, ["prev"], ["prev"]])
         result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(" 6 option steps match.", result.stdout)
+        self.assertIn(" 7 option steps match.", result.stdout)
         page = self.open(path)
         page.click(OSTEP % ("c1.s1", 1, 2))
         self.assertEqual(page.evaluate(PANEL), {"src": ["set -e", "echo hi"], "hl": 1})
         page.click(OSTEP % ("c1.s1", 1, 3))
-        self.assertEqual(page.text_content("#code-file"), "notes.md · option 1, step 3 of 4 · new file")
+        self.assertEqual(page.text_content("#code-file"), "notes.md · option 1, step 3 of 5 · new file")
         self.assertEqual(self.highlighted(page), ["# Notes"])
 
     def test_check_page_reports_a_difference_in_an_option_step(self):

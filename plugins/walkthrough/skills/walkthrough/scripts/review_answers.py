@@ -8,7 +8,7 @@ import review_page
 from review_file import content_hash
 
 KINDS = ("branch", "before", "after")
-_HEADER = re.compile(r"walkthrough-answers ([^ \t]+) ([^ \t]+) v([0-9]+)")
+_HEADER = re.compile(r"walkthrough-answers ([^ \t]+) ([^ \t]+) v([0-9]+)(?: ([^ \t]+))?")  # the last field: the build of the page
 _SPACES = re.compile(r"[ \t]+")
 _NO = re.compile(r"([^ \t]+)[ \t]+(.+)", re.S)
 
@@ -31,6 +31,7 @@ class Answers:
     kind: str
     version: int
     entries: List[Entry]
+    build: Optional[str] = None  # the token of the build of the page, from the end of the first line
 
 
 def encode_note(text: str) -> str:
@@ -65,7 +66,7 @@ def parse(text: str) -> Answers:
     n, line = numbered[0]
     head = _HEADER.fullmatch(line)
     if not head:
-        raise AnswersError("line %d: Expected the first line `walkthrough-answers <name> <kind> v<N>`." % n)
+        raise AnswersError("line %d: Expected the first line `walkthrough-answers <name> <kind> v<N> <build>`." % n)
     if head.group(2) not in KINDS:
         raise AnswersError("line %d: The kind %s is not one of %s." % (n, head.group(2), ", ".join(KINDS)))
     entries = []  # type: List[Entry]
@@ -97,7 +98,7 @@ def parse(text: str) -> Answers:
             add(n, Entry(parts[0], "pick", option=int(parts[1])))
         else:
             raise AnswersError("line %d: Unknown word `%s`. Use ok, no, or pick." % (n, word))
-    return Answers(head.group(1), head.group(2), int(head.group(3)), entries)
+    return Answers(head.group(1), head.group(2), int(head.group(3)), entries, head.group(4))
 
 
 def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
@@ -111,6 +112,9 @@ def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
     page = review.get("pages", {}).get(str(version))
     if page is None:
         raise AnswersError("No page of version %d was built." % version)
+    if answers.build is None or answers.build != page.get("build"):  # a later build of the version replaced the page
+        raise AnswersError("These answers are from another build of version %d. "
+                           "Tell the user to reload the page and send them again." % version)
     hashes = page["hashes"]
     for entry in answers.entries:
         if entry.id not in hashes:

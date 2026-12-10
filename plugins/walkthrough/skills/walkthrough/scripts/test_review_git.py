@@ -1,0 +1,195 @@
+"""Tests of review_git.py, on the test repository of fixture.py. They use a fake `gh` and no network.
+
+Run them from the repository folder:
+    python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
+"""
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import fixture
+import review_git
+from review_diff import Part, apply_parts, lines
+
+
+class FixtureCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = os.path.realpath(self._tmp.name)
+        self.r = fixture.make_repo(self.tmp)
+        self.repo = self.r["repo"]
+
+
+class TestCommits(FixtureCase):
+    def test_commits_of_the_fixture(self):
+        found = review_git.commits(self.repo, self.r["main"], self.r["c4"])
+        self.assertEqual([c.subject for c in found], [
+            "Change app.py in two places", "Add a big test file and a script tag",
+            "Change the logo, the notes, and other files", "Merge main into feature",
+            "Change app.py after the merge"])
+        self.assertEqual(len(found[3].parents), 2)
+        self.assertEqual(found[0].message,
+                         "Change app.py in two places\n\nf1 returns 100, and a new function extra() returns 0.")
+        self.assertEqual(found[4].sha, self.r["c4"])
+
+
+class TestCommitFiles(FixtureCase):
+    def test_the_files_of_c1(self):
+        files = review_git.commit_files(self.repo, self.r["base"], self.r["c1"])
+        self.assertEqual([f.path for f in files], ["app.py"])
+        self.assertEqual(files[0].status, "M")
+        self.assertEqual(len(files[0].parts), 2)
+        self.assertEqual(files[0].parts[0], Part(1, ("    return 1\n",), ("    return 100\n",)))
+
+    def test_the_files_of_c3(self):
+        files = review_git.commit_files(self.repo, self.r["c2"], self.r["c3"])
+        self.assertEqual([f.path for f in files], [
+            "docs/café.md", "docs/read me.md", "empty.txt", "logo.png", "notes.txt", "old.txt",
+            "package-lock.json", "page.html", "run.sh", "win.txt"])
+        by = {f.path: f for f in files}
+        self.assertEqual(by["logo.png"].summary, "binary, 16 bytes → 20 bytes")
+        self.assertEqual(by["package-lock.json"].summary, "generated file, +1 −0 lines")
+        self.assertEqual(by["run.sh"].summary, "mode 100644 → 100755")
+        self.assertEqual(by["empty.txt"].summary, "new empty file")
+        for path in ("logo.png", "package-lock.json", "run.sh", "empty.txt"):
+            self.assertEqual(by[path].parts, (Part(0, (), ()),))
+        self.assertIsNone(by["notes.txt"].summary)
+        self.assertEqual(by["old.txt"].status, "D")
+        self.assertEqual(by["old.txt"].parts, (Part(0, ("x\n", "y\n", "z\n"), ()),))
+        for path in ("notes.txt", "win.txt", "page.html", "docs/café.md", "docs/read me.md"):
+            f = by[path]
+            rebuilt = apply_parts(lines(f.old or ""), f.parts, {i: len(p.new) for i, p in enumerate(f.parts)})
+            self.assertEqual("".join(rebuilt), f.new)
+            self.assertEqual(f.new, review_git.blob_at(self.repo, self.r["c3"], path).decode("utf-8"))
+
+    def test_blob_at(self):
+        self.assertIsNone(review_git.blob_at(self.repo, self.r["c3"], "old.txt"))
+        self.assertEqual(review_git.blob_at(self.repo, self.r["base"], "old.txt"), b"x\ny\nz\n")
+        self.assertEqual(review_git.blob_at(self.repo, self.r["c3"], "docs/read me.md"), b"# Read me\n")
+
+
+class TestRefs(FixtureCase):
+    def test_default_base_ref(self):
+        self.assertEqual(review_git.default_base_ref(self.repo), "main")
+        fixture.run_git(self.repo, "update-ref", "refs/remotes/origin/main", self.r["main"])
+        self.assertEqual(review_git.default_base_ref(self.repo), "origin/main")
+        fixture.run_git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.assertEqual(review_git.default_base_ref(self.repo), "origin/main")
+
+    def test_resolve_and_ancestors(self):
+        self.assertEqual(review_git.resolve(self.repo, "feature"), self.r["c4"])
+        self.assertTrue(review_git.is_ancestor(self.repo, self.r["base"], self.r["c4"]))
+        self.assertFalse(review_git.is_ancestor(self.repo, self.r["c4"], self.r["base"]))
+        self.assertEqual(review_git.merge_base(self.repo, self.r["main"], self.r["c4"]), self.r["main"])
+        self.assertEqual(review_git.toplevel(os.path.join(self.repo, "docs")), self.repo)
+
+    def test_git_error_has_the_message_of_git(self):
+        with self.assertRaises(review_git.GitError) as ctx:
+            review_git.git(self.repo, "rev-parse", "--verify", "no-such-ref")
+        self.assertIn("no-such-ref", str(ctx.exception))
+
+    def test_the_config_of_the_user_changes_nothing(self):
+        home = os.path.join(self.tmp, "home")
+        os.mkdir(home)
+        with open(os.path.join(home, ".gitconfig"), "w") as f:
+            f.write("[diff]\n\texternal = false\n\tnoprefix = true\n[core]\n\tquotePath = true\n")
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            files = review_git.commit_files(self.repo, self.r["c2"], self.r["c3"])
+        self.assertIn("docs/café.md", [f.path for f in files])
+
+
+class TestPr(FixtureCase):
+    def _gh(self):
+        payload = {"headRefName": "feature", "headRefOid": self.r["c4"], "baseRefOid": self.r["main"]}
+        folder = fixture.fake_gh(self.tmp, payload)
+        return mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ["PATH"]})
+
+    def test_pr_info_with_a_fake_gh(self):
+        with self._gh():
+            info = review_git.pr_info(self.repo, 5)
+        self.assertEqual(info, {"branch": "feature", "head": self.r["c4"],
+                                "base": review_git.merge_base(self.repo, self.r["main"], self.r["c4"])})
+
+    def test_pr_info_fetches_a_head_that_is_not_here(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        work = os.path.join(self.tmp, "work")
+        fixture.run_git(self.tmp, "clone", "--bare", "--quiet", self.repo, origin)
+        fixture.run_git(origin, "update-ref", "refs/pull/7/head", self.r["c4"])
+        # A file:// URL, so that git sends only what --single-branch asks for (a path would copy all objects).
+        fixture.run_git(self.tmp, "clone", "--quiet", "--branch", "main", "--single-branch", "file://" + origin, work)
+        with self.assertRaises(subprocess.CalledProcessError):
+            fixture.run_git(work, "cat-file", "-e", self.r["c4"])
+        with self._gh():
+            info = review_git.pr_info(work, 7)
+        self.assertEqual(info["head"], self.r["c4"])
+        fixture.run_git(work, "cat-file", "-e", self.r["c4"])
+
+    def test_pr_info_raises_when_the_head_stays_missing(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        work = os.path.join(self.tmp, "work")
+        fixture.run_git(self.tmp, "clone", "--bare", "--quiet", self.repo, origin)
+        fixture.run_git(self.tmp, "clone", "--quiet", "--branch", "main", "--single-branch", "file://" + origin, work)
+        with self._gh():
+            with self.assertRaises(review_git.GitError):
+                review_git.pr_info(work, 7)
+
+
+class TestWorktree(FixtureCase):
+    def test_worktree_of_and_is_clean(self):
+        self.assertEqual(review_git.worktree_of(self.repo, "feature"), os.path.realpath(self.repo))
+        self.assertIsNone(review_git.worktree_of(self.repo, "main"))
+        self.assertTrue(review_git.is_clean(self.repo))
+        with open(os.path.join(self.repo, "new.txt"), "w") as f:
+            f.write("untracked\n")
+        self.assertTrue(review_git.is_clean(self.repo))
+        with open(os.path.join(self.repo, "app.py"), "a") as f:
+            f.write("# more\n")
+        self.assertFalse(review_git.is_clean(self.repo))
+
+
+class TestIgnoreReviews(FixtureCase):
+    def _exclude(self):
+        return fixture.run_git(self.repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+
+    @staticmethod
+    def _read(path):
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_ignore_reviews(self):
+        exclude = self._exclude()
+        self.assertTrue(review_git.ignore_reviews(self.repo))
+        fixture.run_git(self.repo, "check-ignore", "-q", "docs/superpowers/reviews/x")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".gitignore")))
+        with open(exclude, encoding="utf-8") as f:
+            content = f.read()
+        self.assertEqual(content.splitlines()[-1], "/docs/superpowers/reviews/")
+        self.assertFalse(review_git.ignore_reviews(self.repo))
+        with open(exclude, encoding="utf-8") as f:
+            self.assertEqual(f.read(), content)
+
+    def test_a_file_without_a_final_newline(self):
+        exclude = self._exclude()
+        os.makedirs(os.path.dirname(exclude), exist_ok=True)
+        with open(exclude, "w", encoding="utf-8") as f:
+            f.write("*.log")
+        self.assertTrue(review_git.ignore_reviews(self.repo))
+        with open(exclude, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "*.log\n/docs/superpowers/reviews/\n")
+
+    def test_already_ignored_by_the_gitignore(self):
+        with open(os.path.join(self.repo, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("/docs/superpowers/\n")
+        exclude = self._exclude()
+        before = self._read(exclude)
+        self.assertFalse(review_git.ignore_reviews(self.repo))
+        self.assertEqual(self._read(exclude), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

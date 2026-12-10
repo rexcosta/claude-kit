@@ -415,6 +415,21 @@ def hashes(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
     return found
 
 
+def _picked_by(review: Dict[str, Any], repo: str, parent: str, commit: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """The item, and its `applied`, whose picked option is exactly what `commit` changes from `parent`."""
+    for item_id, item in review.get("items", {}).items():
+        applied = item.get("applied")
+        if not applied or applied.get("head") != parent or "commit" in applied:
+            continue
+        try:  # the option that `apply` wrote, not a later pick
+            result = option_result(repo, parent, applied["picked"])
+        except (EditError, KeyError):
+            continue
+        if {f.path: f.new for f in commit_files(repo, parent, commit)} == result:
+            return item_id, applied
+    return None
+
+
 def update(review: Dict[str, Any], repo: str) -> List[str]:
     """Add a section for each new commit of the branch. The review does not change if this raises."""
     branch = review["branch"]
@@ -432,12 +447,22 @@ def update(review: Dict[str, Any], repo: str) -> List[str]:
     if not is_ancestor(repo, old, head):
         raise ReviewError("The branch was rewritten: %s is not in it. Start a new review." % old[:7])
     lines = []  # type: List[str]
+    links = []  # type: List[Tuple[Dict[str, Any], str]]
     sections = list(review["sections"])
     for commit in commits(repo, old, head):
         if len(commit.parents) < 2:
             sid = "c%d" % (len(sections) + 1)
-            sections.append({"id": sid, "commit": commit.sha, "next": 1, "steps": []})
+            section = {"id": sid, "commit": commit.sha, "next": 1, "steps": []}  # type: Dict[str, Any]
+            sections.append(section)
             lines.append("Added %s: %s" % (sid, commit.subject))
+            applied = _picked_by(review, repo, commit.parents[0], commit.sha)
+            if applied:
+                item_id, option = applied[0], applied[1]["option"]
+                section["from"] = {"item": item_id, "option": option}
+                links.append((applied[1], commit.sha))
+                lines.append("%s is option %d of %s." % (sid, option, item_id))
+    for applied_item, sha in links:
+        applied_item["commit"] = sha
     review["sections"] = sections
     branch["head"] = head
     return lines or ["No new commits."]

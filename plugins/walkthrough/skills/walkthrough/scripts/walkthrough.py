@@ -12,6 +12,7 @@ import argparse  # noqa: E402
 from typing import Callable, Dict, List, Optional  # noqa: E402
 
 import review_answers  # noqa: E402
+import review_apply  # noqa: E402
 import review_file  # noqa: E402
 import review_page  # noqa: E402
 from review_answers import AnswersError  # noqa: E402
@@ -55,6 +56,16 @@ def cmd_update(args: argparse.Namespace) -> int:
     review_file.save(folder, review)
     for line in lines:
         print(line)
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    folder = os.path.abspath(args.folder)
+    review = review_file.load(folder)
+    paths = review_apply.apply_pick(review, review_file.repo_of(folder), args.id)
+    review_file.save(folder, review)
+    print("Wrote option %d of %s into: %s. Commit these files, then run update."
+          % (review["items"][args.id]["applied"]["option"], args.id, ", ".join(paths)))
     return 0
 
 
@@ -106,6 +117,11 @@ def make_parser() -> argparse.ArgumentParser:
     update = commands.add_parser("update", help="add a section for each new commit of the branch")
     update.add_argument("folder", help="the review folder")
     update.set_defaults(run=cmd_update)
+
+    apply = commands.add_parser("apply", help="write the picked option of a step into the worktree of the branch")
+    apply.add_argument("folder", help="the review folder")
+    apply.add_argument("id", help="the ID of the step item")
+    apply.set_defaults(run=cmd_apply)
 
     build = commands.add_parser("build", help="write review.html for the current version of the review")
     build.add_argument("folder", help="the review folder")

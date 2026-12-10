@@ -238,6 +238,18 @@ def write_page(folder: str, data: Dict[str, Any]) -> str:
     return path
 
 
+def add_auto_answers(review: Dict[str, Any], hashes: Dict[str, str]) -> None:
+    """Approve each step without an answer of a section that is a picked option (`from`)."""
+    for section in review["sections"]:
+        source = section.get("from")
+        for step in section["steps"] if source else []:
+            item = review.setdefault("items", {}).setdefault(step["id"], {})
+            thread = item.setdefault("thread", [])
+            if not any("answer" in e for e in thread):
+                thread.append({"version": review["version"], "answer": "auto", "item": source["item"],
+                               "option": source["option"], "hash": hashes[step["id"]]})
+
+
 def build(folder: str) -> Tuple[str, int]:
     """Write review.html for the current version. Return its path and its size in bytes."""
     review = review_file.load(folder)
@@ -248,6 +260,8 @@ def build(folder: str) -> Tuple[str, int]:
     errors, _ = review_file.check(review, files, repo)
     if errors:
         raise ReviewError("\n".join(errors))
+    add_auto_answers(review, review_file.hashes(review, files, review_file.section_commits(review, repo)))
+    review_file.save(folder, review)
     data = page_data(review, files, repo)
     verify(data, files)
     hashes = {item["id"]: item["hash"] for item in items_of(data)}

@@ -1,0 +1,166 @@
+"""Tests of review_answers.py: the answers text of the page, read into the review file.
+
+The round trip with the page uses Playwright with Chromium. If the computer does not have them, Python skips it.
+
+Run them from the repository folder:
+    python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
+"""
+import copy
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+import fixture
+import review_file
+from review_answers import AnswersError, Entry, decode_note, encode_note, parse, record
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WALKTHROUGH = os.path.join(HERE, "walkthrough.py")
+EXAMPLE = """walkthrough-answers 2026-12-09-flow-tree-header-plan before v2
+ok branch t1.s1 t1.s2 t1.c1
+no t1.s3 Two regexes feel fragile. What else could we do?
+pick t2.s4 2
+"""
+
+
+class ParseTest(unittest.TestCase):
+    def test_parse_the_example_of_the_design(self):
+        answers = parse(EXAMPLE)
+        self.assertEqual((answers.name, answers.kind, answers.version), ("2026-12-09-flow-tree-header-plan", "before", 2))
+        self.assertEqual(answers.entries, [
+            Entry("branch", "ok"), Entry("t1.s1", "ok"), Entry("t1.s2", "ok"), Entry("t1.c1", "ok"),
+            Entry("t1.s3", "no", note="Two regexes feel fragile. What else could we do?"),
+            Entry("t2.s4", "pick", option=2)])
+
+    def test_notes_round_trip(self):
+        for note in ("a\nb", "back\\slash", "line\r\nwin", "ok c1.s1\nno c1.s2 x", "cr\rcr",
+                     "sep and\x1cand\x85and\x0b\x0c", "tail\\", "\\n is not a newline"):
+            with self.subTest(note=note):
+                one = encode_note(note)
+                self.assertNotIn("\n", one)
+                self.assertEqual(decode_note(one), note.replace("\r\n", "\n").replace("\r", "\n"))
+
+    def test_decode_keeps_other_backslash_pairs(self):
+        self.assertEqual(decode_note("a\\tb\\\\n\\n"), "a\\tb\\n\n")
+
+    def test_notes_with_odd_characters_survive_the_parse(self):
+        note = "sep and\x1cand\x85and\x0b\x0c\x1f end"
+        answers = parse("walkthrough-answers x branch v1\nno a %s\n" % encode_note(note))
+        self.assertEqual(answers.entries, [Entry("a", "no", note=note)])
+
+    def test_parse_errors(self):
+        head = "walkthrough-answers x branch v1\n"
+        cases = [
+            ("hello\n", "line 1"),
+            ("walkthrough-answers x other v1\n", "line 1"),
+            ("walkthrough-answers x branch v0x\n", "line 1"),
+            ("", "line 1"),
+            (head + "no c1.s1\n", "line 2"),
+            (head + "no c1.s1   \n", "line 2"),
+            (head + "pick c1.s1\n", "line 2"),
+            (head + "pick c1.s1 x\n", "line 2"),
+            (head + "pick c1.s1 0\n", "line 2"),
+            (head + "pick c1.s1 1 2\n", "line 2"),
+            (head + "ok\n", "line 2"),
+            (head + "maybe c1.s1\n", "line 2"),
+            (head + "ok c1.s1\n\nno c1.s1 note\n", "line 4"),
+            (head + "ok c1.s1 c1.s1\n", "line 2"),
+        ]
+        for text, where in cases:
+            with self.subTest(text=text):
+                with self.assertRaises(AnswersError) as caught:
+                    parse(text)
+                self.assertTrue(str(caught.exception).startswith(where + ": "), str(caught.exception))
+
+    def test_parse_ignores_empty_lines_and_spaces(self):
+        answers = parse("\n  walkthrough-answers x branch v1  \n\nok a  b\n")
+        self.assertEqual(answers.entries, [Entry("a", "ok"), Entry("b", "ok")])
+
+
+class RecordTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.shas, self.folder, self.page = fixture.make_page(os.path.realpath(tmp.name))
+        self.review = review_file.load(self.folder)
+
+    def assert_refused(self, text, message):
+        before = copy.deepcopy(self.review)
+        with self.assertRaises(AnswersError) as caught:
+            record(self.review, parse(text), text)
+        self.assertIn(message, str(caught.exception))
+        self.assertEqual(self.review, before)
+
+    def test_record_refuses_another_version_and_another_review(self):
+        self.assert_refused("walkthrough-answers other branch v1\nok branch\n", "These answers are for the review other, not fixture.")
+        self.assert_refused("walkthrough-answers fixture branch v2\nok branch\n",
+                            "These answers are for version 2, but the review is at version 1. Tell the user to reload the page.")
+        self.review["version"] = 3
+        self.assert_refused("walkthrough-answers fixture branch v3\nok branch\n", "No page of version 3 was built.")
+
+    def test_record_refuses_unknown_ids(self):
+        self.assert_refused("walkthrough-answers fixture branch v1\nok branch c9.s1\n", "c9.s1")
+        self.assert_refused("walkthrough-answers fixture branch v1\nok branch\nno nope Why?\n", "nope")
+
+    def test_record_refuses_every_pick_for_now(self):
+        self.assert_refused("walkthrough-answers fixture branch v1\nok branch\npick c1.s1 1\n", "c1.s1 has no options in version 1")
+
+    def test_record_writes_the_threads_and_the_next_version(self):
+        text = "walkthrough-answers fixture branch v1\nok branch c1.s1\nno c1.s2 Too big.\\nSplit it.\n"
+        hashes = self.review["pages"]["1"]["hashes"]
+        lines = record(self.review, parse(text), text)
+        threads = {i: self.review["items"][i]["thread"] for i in ("branch", "c1.s1", "c1.s2")}
+        self.assertEqual(threads["branch"], [{"version": 1, "answer": "ok", "hash": hashes["branch"]}])
+        self.assertEqual(threads["c1.s1"], [{"version": 1, "answer": "ok", "hash": hashes["c1.s1"]}])
+        self.assertEqual(threads["c1.s2"], [{"version": 1, "answer": "no", "note": "Too big.\nSplit it.", "hash": hashes["c1.s2"]}])
+        self.assertEqual(self.review["version"], 2)
+        self.assertEqual(self.review["rounds"][-1], {"version": 1, "text": text})
+        self.assertEqual(lines, ["Read the answers of version 1: 2 approved, 1 disapproved, 0 picked. The page is now version 2.",
+                                 "no c1.s2: Too big.\nSplit it.", "Open: 18 items."])
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright is not installed")
+class RoundTripTest(unittest.TestCase):
+    def test_the_page_and_the_script_agree(self):
+        note = 'Why "</script>"?\nAnd \\n here'
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder, page_path = fixture.make_page(os.path.realpath(tmp))
+            with sync_playwright() as p:
+                try:
+                    browser = p.chromium.launch()
+                except Exception as e:
+                    raise unittest.SkipTest("chromium does not start: %s" % str(e).split("\n")[0])
+                try:
+                    page = browser.new_page()
+                    page.goto("file://" + page_path)
+                    for item_id in ("branch", "c1.s1"):
+                        page.click('article[data-id="%s"] button.approve' % item_id)
+                    page.click('article[data-id="c2.s3"] button.disapprove')
+                    page.keyboard.type('Why "</script>"?')
+                    page.keyboard.press("Enter")
+                    page.keyboard.type("And \\n here")
+                    page.click("#send")
+                    page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
+                    text = page.input_value("#answers")
+                finally:
+                    browser.close()
+            answers = os.path.join(folder, "answers-v1.txt")
+            with open(answers, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            run = subprocess.run([sys.executable, "-I", WALKTHROUGH, "answers", folder, answers],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            review = review_file.load(folder)
+            self.assertEqual(review["items"]["c2.s3"]["thread"][0]["note"], note)
+            self.assertEqual(review["version"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

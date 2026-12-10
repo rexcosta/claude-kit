@@ -11,8 +11,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import argparse  # noqa: E402
 from typing import Callable, Dict, List, Optional  # noqa: E402
 
+import review_answers  # noqa: E402
 import review_file  # noqa: E402
 import review_page  # noqa: E402
+from review_answers import AnswersError  # noqa: E402
 from review_file import ReviewError  # noqa: E402
 from review_git import GitError  # noqa: E402
 
@@ -62,6 +64,24 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_answers(args: argparse.Namespace) -> int:
+    folder = os.path.abspath(args.folder)
+    review = review_file.load(folder)
+    if args.file == "-":
+        text = sys.stdin.read()
+    else:
+        try:
+            with open(args.file, encoding="utf-8", newline="") as f:
+                text = f.read()
+        except (OSError, ValueError) as e:
+            raise ReviewError("Cannot read %s: %s" % (args.file, e))
+    lines = review_answers.record(review, review_answers.parse(text), text)
+    review_file.save(folder, review)
+    for line in lines:
+        print(line)
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="walkthrough.py", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", metavar="command")
@@ -90,6 +110,11 @@ def make_parser() -> argparse.ArgumentParser:
     build = commands.add_parser("build", help="write review.html for the current version of the review")
     build.add_argument("folder", help="the review folder")
     build.set_defaults(run=cmd_build)
+
+    answers = commands.add_parser("answers", help="read the answers of the page into the review file")
+    answers.add_argument("folder", help="the review folder")
+    answers.add_argument("file", help="the file with the answers text, or - for standard input")
+    answers.set_defaults(run=cmd_answers)
     return parser
 
 
@@ -97,7 +122,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = make_parser().parse_args(argv)
     try:
         return args.run(args)
-    except (ReviewError, GitError) as e:
+    except (ReviewError, GitError, AnswersError) as e:
         print("Error: %s" % e, file=sys.stderr)
         return 1
 

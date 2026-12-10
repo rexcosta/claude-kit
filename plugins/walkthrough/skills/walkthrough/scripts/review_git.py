@@ -3,9 +3,9 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from review_diff import Part, diff_parts
+from review_diff import EditError, Part, apply_edits, diff_parts
 
 GENERATED = frozenset({"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock",
                        "Gemfile.lock", "go.sum", "composer.lock", "Podfile.lock", "Package.resolved"})
@@ -180,6 +180,49 @@ def commit_files(repo: str, parent: str, commit: str) -> List[FileDiff]:
                 else:
                     files.append(FileDiff(path, status, old, new, parts, None, mode))
     return files
+
+
+def option_steps(repo: str, rev: str, option: Dict[str, Any]) -> List[Tuple[str, Optional[str], str]]:
+    """For each step of an option of a step item: (path, the text before the step or None, the text after it).
+    The files start as they are at `rev`, and a later step on a file starts from the result of the earlier steps.
+    Raise EditError when a step does not apply."""
+    texts = {}  # type: Dict[str, Optional[str]]
+    found = []  # type: List[Tuple[str, Optional[str], str]]
+    for k, step in enumerate(option["steps"], 1):
+        path = step["file"]
+        if path not in texts:
+            data = blob_at(repo, rev, path)
+            texts[path] = None if data is None else _text(data)
+            if data is not None and texts[path] is None:
+                raise EditError("step %d: %s is not a text file" % (k, path))
+        before = texts[path]
+        if "new" in step:
+            if before is not None:
+                raise EditError("step %d: %s exists; use edits" % (k, path))
+            after = step["new"]
+        elif before is None:
+            raise EditError("step %d: %s does not exist; use new" % (k, path))
+        else:
+            try:
+                after = apply_edits(before, step["edits"])
+            except EditError as e:
+                raise EditError("step %d: %s in %s" % (k, e, path)) from None
+        texts[path] = after
+        found.append((path, before, after))
+    return found
+
+
+def option_result(repo: str, rev: str, option: Dict[str, Any]) -> Dict[str, str]:
+    """The text of each file of an option after all its steps, from `rev`. Raise EditError as option_steps."""
+    return {path: after for path, _, after in option_steps(repo, rev, option)}
+
+
+def is_branch_name(repo: str, name: str) -> bool:
+    """True if git takes `name` as it is for a branch name (check-ref-format --branch, which also expands @{-N})."""
+    if "\x00" in name:  # no argument of a command can hold a NUL
+        return False
+    run = _run(repo, ("check-ref-format", "--branch", name))
+    return run.returncode == 0 and run.stdout == (name + "\n").encode("utf-8")
 
 
 def worktree_of(repo: str, branch: str) -> Optional[str]:

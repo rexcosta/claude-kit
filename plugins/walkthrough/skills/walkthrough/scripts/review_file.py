@@ -4,12 +4,13 @@ import datetime
 import hashlib
 import json
 import os
+import posixpath
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from review_diff import parse_piece
+from review_diff import EditError, parse_piece
 from review_git import (Commit, FileDiff, GitError, commit_files, commits, default_base_ref, git, ignore_reviews,
-                        is_ancestor, merge_base, pr_info, resolve, toplevel)
+                        is_ancestor, is_branch_name, merge_base, option_result, pr_info, resolve, toplevel)
 
 FORMAT = 1
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
@@ -239,8 +240,85 @@ def _coverage(sid: str, path: str, i: int, pieces: List[Tuple[str, int, int, boo
     return errors
 
 
+def _has_text(value: Any) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def _in_repo(path: str) -> bool:
+    """True for a plain path in the repository: relative, normalized, with no "..", and not in .git."""
+    parts = path.split("/")
+    return (posixpath.normpath(path) == path and path != "." and not path.startswith("/")
+            and ".." not in parts and parts[0].lower() != ".git" and "\x00" not in path)
+
+
+def _option_step_errors(name: str, option: Dict[str, Any]) -> List[str]:
+    """The errors of the form of the steps of an option of a step item."""
+    steps = option.get("steps")
+    if not isinstance(steps, list) or not steps:
+        return ["%s: no steps" % name]
+    errors = []  # type: List[str]
+    for k, step in enumerate(steps, 1):
+        where = "%s step %d" % (name, k)
+        if not isinstance(step, dict):
+            errors.append("%s: not an object" % where)
+            continue
+        if not _has_text(step.get("file")):
+            errors.append("%s: no file" % where)
+        elif not _in_repo(step["file"]):
+            errors.append('%s: "%s" is not a path in the repository' % (where, step["file"]))
+        if not _has_text(step.get("text")):
+            errors.append("%s: no text" % where)
+        if ("edits" in step) == ("new" in step):
+            errors.append("%s: give edits or new%s" % (where, ", not both" if "new" in step else ""))
+        elif "new" in step:
+            if not isinstance(step["new"], str):
+                errors.append("%s: new is not a text" % where)
+        elif not isinstance(step["edits"], list) or not step["edits"]:
+            errors.append("%s: no edits" % where)
+        else:
+            errors.extend("%s: edit %d needs old and new texts" % (where, e) for e, edit in enumerate(step["edits"], 1)
+                          if not (isinstance(edit, dict) and all(isinstance(edit.get(key), str) for key in ("old", "new"))))
+    return errors
+
+
+def _entry_errors(review: Dict[str, Any], repo: str, item_id: str, kind: Optional[str],
+                  entry: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """The errors and warnings of an entry of Claude at the current version: its reply and its options.
+    `kind` is the kind of the item (branch, commit, or step), or None if the review has no such item."""
+    if kind is None:
+        return ["%s: not an item of the review" % item_id], []
+    errors, warnings = [], []  # type: Tuple[List[str], List[str]]
+    if "reply" in entry and not _has_text(entry["reply"]):
+        errors.append("%s: the reply is empty" % item_id)
+    options = entry.get("options") or []
+    if not isinstance(options, list):
+        return errors + ["%s: the options are not a list" % item_id], warnings
+    if len(options) > 3:
+        errors.append("%s: %d options (at most 3)" % (item_id, len(options)))
+    elif len(options) == 1:
+        warnings.append("%s: 1 option (give 2 or 3)" % item_id)
+    for n, option in enumerate(options, 1):
+        name = "%s option %d" % (item_id, n)
+        if not isinstance(option, dict):
+            errors.append("%s: not an object" % name)
+            continue
+        if not _has_text(option.get("text")):
+            errors.append("%s: no text" % name)
+        elif kind == "branch" and not is_branch_name(repo, option["text"]):
+            errors.append('%s: "%s" is not a branch name' % (name, option["text"]))
+        if kind == "step":
+            form = _option_step_errors(name, option)
+            errors.extend(form)
+            if not form:
+                try:
+                    option_result(repo, review["branch"]["head"], option)
+                except EditError as e:
+                    errors.append("%s %s" % (name, e))
+    return errors, warnings
+
+
 def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Tuple[List[str], List[str]]:
-    """Check the cut of a review. Return (errors, warnings). `repo` is for the checks of options (Task 9)."""
+    """Check the cut of a review, and the entries of Claude at the current version. Return (errors, warnings)."""
     errors = []  # type: List[str]
     warnings = []  # type: List[str]
     seen = set()  # type: set
@@ -292,14 +370,21 @@ def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: s
         for path, diff in section_files_.items():
             for part in range(len(diff.parts)):
                 errors.extend(_coverage(sid, path, part + 1, used.get((path, part), []), len(diff.parts[part].new)))
-    known = set(item_ids(review))
+    kinds = {"branch": "branch"}  # the kind of each item
+    for section in review["sections"]:
+        kinds.update((step["id"], "step") for step in section["steps"] if step.get("id"))
+        kinds[section["id"]] = "commit"
     for item_id, item in review.get("items", {}).items():
         thread = item.get("thread", [])
         for entry in thread:
             if entry.get("version", 0) > review["version"]:
                 errors.append("%s: an entry of version %d is after the version of the review (%d)"
                               % (item_id, entry["version"], review["version"]))
-        if item_id not in known and any("answer" in entry for entry in thread):
+            elif "answer" not in entry and entry.get("version") == review["version"]:
+                more_errors, more_warnings = _entry_errors(review, repo, item_id, kinds.get(item_id), entry)
+                errors.extend(more_errors)
+                warnings.extend(more_warnings)
+        if item_id not in kinds and any("answer" in entry for entry in thread):
             warnings.append("%s: has answers but is not in the review" % item_id)
     return errors, warnings
 

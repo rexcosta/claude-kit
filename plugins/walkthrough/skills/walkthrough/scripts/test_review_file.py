@@ -219,6 +219,79 @@ class TestCheck(FixtureCase):
         self.assertIn("c1: 21 steps (more than 20)", warnings)
 
 
+class TestCheckOfOptions(unittest.TestCase):
+    """The check of the entries of Claude, on version 2 of the fixture (`fixture.with_options`)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shas, self.folder, _ = fixture.make_page(os.path.realpath(tmp.name))
+        fixture.with_options(self.folder)
+        self.repo = shas["repo"]
+        self.review = review_file.load(self.folder)
+        self.files = review_file.section_files(self.review, self.repo)
+
+    def check(self, change=None):
+        """The errors and warnings of a copy of the review, after `change(copy, entries)`, where entries[id] is the
+        entry of Claude for item id at version 2."""
+        review = copy.deepcopy(self.review)
+        if change:
+            change(review, {i: item["thread"][-1] for i, item in review["items"].items()})
+        return review_file.check(review, self.files, self.repo)
+
+    def test_check_of_options(self):
+        self.assertEqual(self.check(), ([], []))
+
+        def old_text(review, entries):
+            entries["c1.s1"]["options"][0]["steps"][0]["edits"][0]["old"] = "    return 999\n"
+        self.assertEqual(self.check(old_text), (["c1.s1 option 1 step 1: edit 1: the old text occurs 0 times in app.py"], []))
+
+        def four(review, entries):
+            entries["c1.s1"]["options"] *= 2
+        self.assertEqual(self.check(four), (["c1.s1: 4 options (at most 3)"], []))
+
+        def one(review, entries):
+            del entries["c1.s1"]["options"][1]
+        self.assertEqual(self.check(one), ([], ["c1.s1: 1 option (give 2 or 3)"]))
+
+        def new_file(review, entries):
+            step = entries["c1.s1"]["options"][0]["steps"][0]
+            step["new"] = step.pop("edits")[0]["new"]
+        self.assertEqual(self.check(new_file), (["c1.s1 option 1 step 1: app.py exists; use edits"], []))
+
+        def branch_name(review, entries):
+            entries["branch"]["options"][0]["text"] = "a..b"
+        self.assertEqual(self.check(branch_name), (['branch option 1: "a..b" is not a branch name'], []))
+
+    def test_the_form_of_the_entries(self):
+        def step(review, entries):
+            return entries["c1.s1"]["options"][1]["steps"][0]
+
+        cases = [
+            (lambda r, e: e["c1.s1"].update(reply=" "), "c1.s1: the reply is empty"),
+            (lambda r, e: e["c1"]["options"][1].update(text=""), "c1 option 2: no text"),
+            (lambda r, e: e["branch"]["options"][1].pop("text"), "branch option 2: no text"),
+            (lambda r, e: e["c1.s1"]["options"][0].update(steps=[]), "c1.s1 option 1: no steps"),
+            (lambda r, e: step(r, e).pop("text"), "c1.s1 option 2 step 1: no text"),
+            (lambda r, e: step(r, e).update(new="x\n"), "c1.s1 option 2 step 1: give edits or new, not both"),
+            (lambda r, e: step(r, e).pop("edits"), "c1.s1 option 2 step 1: give edits or new"),
+            (lambda r, e: step(r, e).update(edits=[]), "c1.s1 option 2 step 1: no edits"),
+            (lambda r, e: step(r, e).update(edits=[{"old": "def f1():\n"}]), "c1.s1 option 2 step 1: edit 1 needs old and new texts"),
+            (lambda r, e: step(r, e).update(file="../app.py"), 'c1.s1 option 2 step 1: "../app.py" is not a path in the repository'),
+            (lambda r, e: step(r, e).update(file="/tmp/app.py"), 'c1.s1 option 2 step 1: "/tmp/app.py" is not a path in the repository'),
+            (lambda r, e: r["items"].update({"c9.s1": {"thread": [{"version": 2, "reply": "Yes."}]}}),
+             "c9.s1: not an item of the review"),
+        ]
+        for change, error in cases:
+            with self.subTest(error):
+                errors, _ = self.check(change)
+                self.assertEqual(errors, [error])
+
+        def older(review, entries):  # only the entries of the current version are checked
+            entries["c1.s1"].update(version=1, options=entries["c1.s1"]["options"] * 2)
+        self.assertEqual(self.check(older), ([], []))
+
+
 class TestIdsAndHashes(FixtureCase):
     def setUp(self):
         super().setUp()

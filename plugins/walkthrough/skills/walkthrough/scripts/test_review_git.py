@@ -11,7 +11,7 @@ from unittest import mock
 
 import fixture
 import review_git
-from review_diff import Part, apply_parts, lines
+from review_diff import EditError, Part, apply_parts, lines
 
 
 class FixtureCase(unittest.TestCase):
@@ -69,6 +69,46 @@ class TestCommitFiles(FixtureCase):
         self.assertIsNone(review_git.blob_at(self.repo, self.r["c3"], "old.txt"))
         self.assertEqual(review_git.blob_at(self.repo, self.r["base"], "old.txt"), b"x\ny\nz\n")
         self.assertEqual(review_git.blob_at(self.repo, self.r["c3"], "docs/read me.md"), b"# Read me\n")
+
+
+class TestOptions(FixtureCase):
+    def test_option_steps_start_at_the_revision(self):
+        # A later step on the same file starts from the result of the earlier step. A new file starts from None.
+        option = {"text": "Add a constant.", "steps": [
+            {"file": "app.py", "text": "Add ONE.", "edits": [{"old": "def f1():\n", "new": "ONE = 100\n\n\ndef f1():\n"}]},
+            {"file": "docs/new.md", "text": "Add a file.", "new": "# New\n"},
+            {"file": "app.py", "text": "Use ONE.", "edits": [{"old": "ONE = 100\n\n\ndef f1():\n    return 100\n",
+                                                             "new": "ONE = 100\n\n\ndef f1():\n    return ONE\n"}]}]}
+        head = review_git.blob_at(self.repo, self.r["c4"], "app.py").decode("utf-8")
+        first = head.replace("def f1():\n", "ONE = 100\n\n\ndef f1():\n")
+        last = first.replace("    return 100\n", "    return ONE\n")
+        self.assertEqual(review_git.option_steps(self.repo, self.r["c4"], option),
+                         [("app.py", head, first), ("docs/new.md", None, "# New\n"), ("app.py", first, last)])
+        self.assertEqual(review_git.option_result(self.repo, self.r["c4"], option), {"app.py": last, "docs/new.md": "# New\n"})
+
+    def test_option_errors(self):
+        cases = [
+            ({"file": "app.py", "edits": [{"old": "    return 999\n", "new": "x"}]},
+             "step 1: edit 1: the old text occurs 0 times in app.py"),
+            ({"file": "logo.png", "edits": [{"old": "PNG", "new": "x"}]}, "step 1: logo.png is not a text file"),
+            ({"file": "app.py", "new": "x\n"}, "step 1: app.py exists; use edits"),
+            ({"file": "old.txt", "edits": [{"old": "x\n", "new": "y\n"}]}, "step 1: old.txt does not exist; use new"),
+        ]
+        for step, message in cases:
+            with self.subTest(message):
+                with self.assertRaises(EditError) as caught:
+                    review_git.option_result(self.repo, self.r["c4"], {"text": "t", "steps": [dict(step, text="t")]})
+                self.assertEqual(str(caught.exception), message)
+        new_twice = {"text": "t", "steps": [{"file": "a.txt", "text": "t", "new": "a\n"}, {"file": "a.txt", "text": "t", "new": "b\n"}]}
+        with self.assertRaisesRegex(EditError, "^step 2: a.txt exists; use edits$"):
+            review_git.option_steps(self.repo, self.r["c4"], new_twice)
+
+    def test_branch_names(self):
+        for name in ("f1-and-extra", "team/x", "café"):
+            self.assertTrue(review_git.is_branch_name(self.repo, name), name)
+        # "@{-1}" is the branch before the last checkout: git expands it, so it is not a name.
+        for name in ("a..b", "", "a b", "-x", "HEAD", "x.lock", "@{-1}"):
+            self.assertFalse(review_git.is_branch_name(self.repo, name), name)
 
 
 class TestRefs(FixtureCase):

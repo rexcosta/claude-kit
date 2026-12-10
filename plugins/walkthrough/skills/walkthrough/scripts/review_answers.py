@@ -1,9 +1,11 @@
 """Read the answers text of the walkthrough page into the review file (Shared Format C)."""
+import copy
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import review_page
+from review_file import content_hash
 
 KINDS = ("branch", "before", "after")
 _HEADER = re.compile(r"walkthrough-answers ([^ \t]+) ([^ \t]+) v([0-9]+)")
@@ -114,22 +116,29 @@ def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
         if entry.id not in hashes:
             raise AnswersError("%s is not an item of the page of version %d." % (entry.id, version))
         if entry.answer == "pick":
-            # Until Task 9 writes options, no item has options.
-            raise AnswersError("%s has no options in version %d." % (entry.id, version))
+            options = review_page.current_options(review, entry.id)
+            if not options:
+                raise AnswersError("%s has no options in version %d." % (entry.id, version))
+            if not 1 <= (entry.option or 0) <= len(options):
+                raise AnswersError("%s has no option %s in version %d." % (entry.id, entry.option, version))
     counts = {"ok": 0, "no": 0, "pick": 0}
-    notes = []  # type: List[str]
+    notes, picks = [], []  # type: List[str], List[str]
     for entry in answers.entries:
-        thread = review.setdefault("items", {}).setdefault(entry.id, {}).setdefault("thread", [])
         mark = {"version": version, "answer": entry.answer}  # type: Dict[str, Any]
         if entry.answer == "no":
             mark["note"] = entry.note
             notes.append("no %s: %s" % (entry.id, entry.note))
-        mark["hash"] = hashes[entry.id]
-        thread.append(mark)
+        if entry.answer == "pick":  # the hash and a copy of the option as Claude wrote it
+            option = review_page.current_options(review, entry.id)[entry.option - 1]
+            mark.update(option=entry.option, hash=content_hash(option), picked=copy.deepcopy(option))
+            picks.append("pick %s: option %d" % (entry.id, entry.option))
+        else:
+            mark["hash"] = hashes[entry.id]
+        review.setdefault("items", {}).setdefault(entry.id, {}).setdefault("thread", []).append(mark)
         counts[entry.answer] += 1
     review.setdefault("rounds", []).append({"version": version, "text": text})
     review["version"] = version + 1
     still_open = [i for i, (state, _) in review_page.states(review, hashes).items() if state in ("open", "changed")]
     return (["Read the answers of version %d: %d approved, %d disapproved, %d picked. The page is now version %d."
              % (version, counts["ok"], counts["no"], counts["pick"], version + 1)]
-            + notes + ["Open: %d items." % len(still_open)])
+            + notes + picks + ["Open: %d items." % len(still_open)])

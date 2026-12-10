@@ -3,7 +3,8 @@
 
 The check opens the page, clicks each step, and compares the lines of the code panel with the lines of
 review_page.rebuild for the data of the page, and the number of highlighted lines with the added lines of
-the step. It also counts the script errors, and the network requests other than the page itself.
+the step. Then it clicks each step of each option of Claude, and compares the panel in the same way with
+review_page.rebuild_option. It also counts the script errors, and the network requests other than the page itself.
 
 Needs Playwright with Chromium (pip install playwright && python3 -m playwright install chromium).
 Run it without -I, because Playwright is a user package. Exit status: 0 when everything matches,
@@ -22,12 +23,13 @@ import pathlib  # noqa: E402
 import re  # noqa: E402
 from typing import Any, Dict, List, Optional, Tuple  # noqa: E402
 
-from review_page import rebuild  # noqa: E402
+from review_page import items_of, rebuild, rebuild_option  # noqa: E402
 
 DATA = re.compile(r'<script type="application/json" id="review">(.*?)</script>', re.S)
 # The texts of the lines in the code panel, and the number of highlighted lines
 PANEL = """() => ({src: [...document.querySelectorAll('#code-lines .ln .src')].map(e => e.textContent),
                    hl: document.querySelectorAll('#code-lines .ln.hl').length})"""
+OSTEP = 'article[data-id="%s"] .option[data-n="%d"] .ostep[data-k="%d"]'
 NO_PLAYWRIGHT = "check_page.py needs Playwright with Chromium: pip install playwright && python3 -m playwright install chromium"
 
 
@@ -36,9 +38,14 @@ def read_data(path: str) -> Dict[str, Any]:
         return json.loads(DATA.search(f.read()).group(1))
 
 
+def src(line: str) -> str:
+    """A line as the panel shows it: without "\\n", and without a "\\r" just before it."""
+    return re.sub(r"\r?\n\Z", "", line)
+
+
 def expected(data: Dict[str, Any], section: Dict[str, Any], step: Dict[str, Any]) -> Tuple[List[str], int]:
     """The lines that the panel must show for a step, without their line ends, and the number of added lines of the step."""
-    lines = [re.sub(r"\r?\n\Z", "", line) for line in rebuild(data, section["id"], step["file"], step["n"])]
+    lines = [src(line) for line in rebuild(data, section["id"], step["file"], step["n"])]
     return lines, sum(b - a for _, a, b in step["pieces"])
 
 
@@ -74,6 +81,26 @@ def check_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List
     return count, found
 
 
+def check_option_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List[str]]:
+    """Click each step of each option and compare its panel: all the added lines of the step are highlighted.
+    Return the number of option steps and the differences."""
+    count, found = 0, []  # type: Tuple[int, List[str]]
+    for item in items_of(data):
+        for option in item["options"] or []:
+            for k, step in enumerate(option.get("steps") or [], 1):
+                count += 1
+                name = "%s option %d step %d" % (item["id"], option["n"], k)
+                try:
+                    page.click(OSTEP % (item["id"], option["n"], k))
+                except error as e:
+                    found.append("%s: cannot click the option step: %s" % (name, str(e).split("\n")[0]))
+                    continue
+                shown = page.evaluate(PANEL)
+                want = [src(line) for line in rebuild_option(data, item["id"], option["n"], k)]
+                found += differences(name, want, shown["src"], sum(len(p["add"]) for p in step["parts"]), shown["hl"])
+    return count, found
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("page", help="the page (review.html)")
@@ -101,6 +128,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             page.route("**/*", lambda r: r.abort() if r.request.url.startswith(("http:", "https:")) else r.continue_())
             page.goto(url)
             count, found = check_steps(page, data, Error)
+            option_count, option_found = check_option_steps(page, data, Error)
+            found += option_found
             own = page.url
         finally:
             browser.close()
@@ -111,7 +140,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if found:
         print("\n".join(found))
         return 1
-    print("%d steps match. No script errors. No network requests. %.1f KB." % (count, os.path.getsize(args.page) / 1000))
+    options = "%d option steps match. " % option_count if option_count else ""
+    print("%d steps match. %sNo script errors. No network requests. %.1f KB." % (count, options, os.path.getsize(args.page) / 1000))
     return 0
 
 

@@ -46,6 +46,9 @@ IN_VIEW = """row => { const r = row.getBoundingClientRect();
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
 DISAPPROVE = ITEM + " button.disapprove"
+OPTION = ITEM + ' .option[data-n="%d"]'
+OSTEP = OPTION + ' .ostep[data-k="%d"]'
+PICK = OPTION + " button.pick"
 # The mark of an item as the page shows it: data-mark, the two buttons, and the text of the note (null when it is hidden)
 MARK = """id => { const item = document.querySelector(`article[data-id="${id}"]`), note = item.querySelector(':scope > .note');
   return {mark: item.dataset.mark || null, approve: item.querySelector('.approve').getAttribute('aria-pressed'),
@@ -475,6 +478,15 @@ class MarkTest(PageTest):
         self.assertEqual(self.mark(page, "c2.s1"), {"mark": None, "approve": "false", "disapprove": "true", "note": ""})
         self.assertEqual(self.counts(page), (1, 1, 19))
 
+    def test_a_reload_keeps_the_place(self):
+        # At load, the first item that is not approved becomes current, and the marks of this version count (R14).
+        page = self.open()
+        for item_id in ("branch", "c1.s1", "c1.s2"):
+            page.click(APPROVE % item_id)
+        page.reload()
+        settle(page)
+        self.assertEqual(self.current(page), "c1")
+
     def test_marks_of_another_version_are_not_used(self):
         page = self.open(before=stored(2, {"c1.s1": {"mark": "ok", "hash": self.item_hash("c1.s1")}})
                          + stored(1, {"c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")}}))
@@ -629,6 +641,196 @@ class MarkTest(PageTest):
         page.click(APPROVE % "c1.s1")
         self.assertTrue(page.is_visible("#store-warning"))
         self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
+
+
+class OptionTest(PageTest):
+    """Version 2 of the fixture page (`fixture.with_options`): the thread, the options, and the picks."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.page_path = fixture.with_options(cls.folder)
+        cls.data = page_data(cls.page_path)
+        cls.head = blob_at(cls.shas["repo"], cls.shas["c4"], "app.py").decode("utf-8")
+
+    def highlighted(self, page):
+        return page.eval_on_selector_all("#code-lines .ln.hl .src", TEXTS)
+
+    def test_the_thread_and_the_options(self):
+        page = self.open()
+        item = ITEM % "c1.s1"
+        self.assertEqual(page.eval_on_selector_all(item + " .thread > *", TEXTS),
+                         ["You (v1): Why 100?", "Claude (v2): The tests need a large value."])
+        self.assertEqual(page.eval_on_selector(item, "a => [...a.children].slice(-2).map(e => e.className)"), ["thread", "options"])
+        self.assertEqual(page.locator(item + " .option").count(), 2)
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .pos", TEXTS), ["Option 1", "Option 2"])
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .text", TEXTS), ["Return 1000.", "Add a constant."])
+        self.assertEqual(page.eval_on_selector_all(OPTION % ("c1.s1", 2) + " .ostep > .text", TEXTS), ["Add ONE.", "Use ONE."])
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .pick", TEXTS), ["Pick option 1", "Pick option 2"])
+        # A click on an option step makes its item current, and the panel shows the file at the head with the option.
+        self.assertEqual(self.current(page), "branch")
+        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.assertEqual(self.current(page), "c1.s1")
+        want = self.head.replace("    return 100\n", "    return 1000\n")
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in lines(want)])
+        self.assertEqual(self.highlighted(page), ["    return 1000"])
+        self.assertEqual(page.locator('#code-lines button.cut[data-lines="1"]').count(), 1)
+        self.assertEqual(page.get_attribute(OSTEP % ("c1.s1", 1, 1), "aria-pressed"), "true")
+        self.assertIn("option 1, step 1 of 1", page.text_content("#code-file"))
+        # The second step of option 2 starts after its first step.
+        page.click(OSTEP % ("c1.s1", 2, 2))
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in review_page.rebuild_option(self.data, "c1.s1", 2, 2)])
+        self.assertEqual(self.highlighted(page), ["    return ONE"])
+        self.assertEqual(page.get_attribute(OSTEP % ("c1.s1", 1, 1), "aria-pressed"), "false")
+        # A second click on the option step that the panel shows brings back the step itself.
+        page.click(OSTEP % ("c1.s1", 2, 2))
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in review_page.rebuild(self.data, "c1", "app.py", 1)])
+        self.assertEqual(page.text_content("#code-file"), "app.py")
+        self.assertEqual(page.locator('.ostep[aria-pressed="true"]').count(), 0)
+        # Another current item also brings back the item's own view.
+        page.click(OSTEP % ("c1.s1", 2, 1))
+        self.show(page, "c1.s2")
+        self.show(page, "c1.s1")
+        self.assertEqual(page.text_content("#code-file"), "app.py")
+        self.assertEqual(page.locator('.ostep[aria-pressed="true"]').count(), 0)
+
+    def test_an_option_step_in_a_narrow_window(self):
+        # Below 900 px the panel goes just after the option step that it shows, and the step stays where it was.
+        page = self.open(size=NARROW)
+        step = page.locator(OSTEP % ("c1.s1", 2, 2))
+        step.scroll_into_view_if_needed()
+        top = step.evaluate("e => e.getBoundingClientRect().top")
+        step.click()
+        self.assertEqual(self.current(page), "c1.s1")
+        self.assertTrue(step.evaluate("e => e.nextElementSibling === document.getElementById('code')"))
+        self.assertAlmostEqual(step.evaluate("e => e.getBoundingClientRect().top"), top, delta=1)
+        self.assertEqual(self.highlighted(page), ["    return ONE"])
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), NARROW[0])
+        step.click()
+        self.assertTrue(page.evaluate("document.querySelector('%s > .text').nextElementSibling === document.getElementById('code')"
+                                      % (ITEM % "c1.s1")))
+        self.assertAlmostEqual(step.evaluate("e => e.getBoundingClientRect().top"), top, delta=1)
+
+    def test_pick_an_option(self):
+        page = self.open()
+        self.assertEqual(self.counts(page), (0, 3, 18))
+        page.click(PICK % ("c1.s1", 2))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual([page.get_attribute(PICK % ("c1.s1", n), "aria-pressed") for n in (1, 2)], ["false", "true"])
+        self.assertEqual(self.counts(page), (1, 2, 18))
+        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v2\npick c1.s1 2\n")
+        page.keyboard.press("Escape")
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "the pick stays after a reload")
+        self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "true")
+        # Approve replaces the pick, and a pick replaces Disapprove.
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "false")
+        page.click(DISAPPROVE % "c1.s1")
+        page.keyboard.type("Neither.")
+        page.click(PICK % ("c1.s1", 1))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v2\npick c1.s1 1\n")
+        page.keyboard.press("Escape")
+        # A second click on the pressed pick removes the mark.
+        page.click(PICK % ("c1.s1", 1))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (0, 3, 18))
+
+    def test_a_kept_pick_needs_the_same_option(self):
+        # A kept pick also keeps the hash of its option. If Claude builds version 2 again with another option 2 before
+        # the user sends, the pick is dropped: it would approve code that the user did not see (R15).
+        option_hash = self.data["sections"][0]["steps"][0]["options"][1]["hash"]
+        path = self.variant("rebuilt", lambda review: None)
+        folder = os.path.dirname(path)
+        page = self.open(path)
+        page.click(PICK % ("c1.s1", 2))
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('walkthrough:rebuilt:v2'))")["c1.s1"]["optionHash"],
+                         option_hash)
+        review_page.build(folder)
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "a build with the same options keeps the pick")
+        review = review_file.load(folder)
+        review["items"]["c1.s1"]["thread"][-1]["options"][1]["text"] = "Add the constant ONE."
+        review_file.save(folder, review)
+        review_page.build(folder)
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "false")
+        self.assertEqual(self.counts(page), (0, 3, 18))
+        # A kept pick without the hash of its option is dropped too.
+        page = self.open(before=stored(2, {"c1.s1": {"mark": "pick", "option": 2, "hash": self.item_hash("c1.s1")}}))
+        self.assertIsNone(self.mark(page, "c1.s1")["mark"])
+
+    def test_options_of_a_commit_message_and_a_branch_name(self):
+        page = self.open()
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1" + " .option > pre.text", TEXTS),
+                         ["Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.", "Update app.py"])
+        self.assertEqual(page.eval_on_selector_all(ITEM % "branch" + " .option > .text", TEXTS), ["f1-and-extra", "app-changes"])
+        self.assertEqual(page.locator(".option .ostep").count(), 3, "only the options of a step have steps")
+        page.click(PICK % ("c1", 1))
+        page.click(PICK % ("branch", 1))
+        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v2\npick branch 1\npick c1 1\n")
+        page.keyboard.press("Escape")
+        page.reload()
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s1", "a pick counts as approved at load (R14)")
+
+    def test_the_thread_texts(self):
+        # A pick, and an approval of the code of a pick, on a copy of the review at version 3.
+        def at_version_3(review):
+            review["version"] = 3
+            option = review["items"]["c1.s1"]["thread"][-1]["options"][1]
+            review["items"]["c1.s1"]["thread"].append({"version": 2, "answer": "pick", "option": 2, "hash": "0", "picked": option})
+            review["items"]["c1.s2"] = {"thread": [{"version": 3, "answer": "auto", "item": "c1.s1", "option": 2, "hash": "0"}]}
+        page = self.open(self.variant("version-3", at_version_3))
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1.s1" + " .thread > *", TEXTS),
+                         ["You (v1): Why 100?", "Claude (v2): The tests need a large value.", "You picked option 2 (v2)"])
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1.s2" + " .thread > *", TEXTS),
+                         ["You picked this code: option 2 of c1.s1 (v3)"])
+        self.assertEqual(page.locator(".option").count(), 0, "the options of version 2 are not options of version 3")
+
+    def test_check_page_with_options(self):
+        result = subprocess.run([sys.executable, CHECK_PAGE, self.page_path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"^16 steps match\. 3 option steps match\. No script errors\. No network requests\. "
+                                        r"\d+\.\d KB\.\n$")
+
+    def test_option_steps_from_a_text_and_from_nothing(self):
+        # The page and rebuild_option agree for each start of an option step: after a section, from a text
+        # (run.sh changes only its mode in c3), from nothing (a new file), and after the previous step.
+        def more_steps(review):
+            review["items"]["c1.s1"]["thread"][-1]["options"][0]["steps"] += [
+                {"file": "run.sh", "text": "Stop on errors.", "edits": [{"old": "echo hi\n", "new": "set -e\necho hi\n"}]},
+                {"file": "notes.md", "text": "Add notes.", "new": "# Notes\n"},
+                {"file": "notes.md", "text": "Add a line.", "edits": [{"old": "# Notes\n", "new": "# Notes\n\nOne.\n"}]}]
+        path = self.variant("starts", more_steps)
+        steps = page_data(path)["sections"][0]["steps"][0]["options"][0]["steps"]
+        self.assertEqual([step["start"] and list(step["start"]) for step in steps], [["after"], ["text"], None, ["prev"]])
+        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(" 6 option steps match.", result.stdout)
+        page = self.open(path)
+        page.click(OSTEP % ("c1.s1", 1, 2))
+        self.assertEqual(page.evaluate(PANEL), {"src": ["set -e", "echo hi"], "hl": 1})
+        page.click(OSTEP % ("c1.s1", 1, 3))
+        self.assertEqual(page.text_content("#code-file"), "notes.md · option 1, step 3 of 4 · new file")
+        self.assertEqual(self.highlighted(page), ["# Notes"])
+
+    def test_check_page_reports_a_difference_in_an_option_step(self):
+        # A copy of the page that highlights one more line in the panel of each option step.
+        wrong = ("<script>new MutationObserver(() => { const row = document.querySelector('#code-lines .ln:not(.hl)');"
+                 " if (document.getElementById('code').dataset.view === 'option' && row) row.classList.add('hl'); })"
+                 ".observe(document.getElementById('code-lines'), {childList: true});</script>\n</body>")
+        path = os.path.join(os.path.dirname(self.page_path), "wrong-option.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(read(self.page_path).replace("</body>", wrong, 1))
+        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "c1.s1 option 1 step 1: 2 highlighted lines, not 1\n"
+                                        "c1.s1 option 2 step 1: 4 highlighted lines, not 3\n"
+                                        "c1.s1 option 2 step 2: 2 highlighted lines, not 1\n")
 
 
 class WebKitPageTest(PageTest):

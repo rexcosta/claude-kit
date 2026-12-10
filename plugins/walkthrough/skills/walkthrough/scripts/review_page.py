@@ -4,12 +4,12 @@ import html
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import review_file
-from review_diff import lines
+from review_diff import Part, diff_parts, lines
 from review_file import ReviewError
-from review_git import FileDiff
+from review_git import FileDiff, option_steps
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "walkthrough-template.html")
 _DATA_BLOCK = re.compile(r'(<script type="application/json" id="review">).*?(</script>)', re.S)
@@ -63,17 +63,35 @@ def _thread(review: Dict[str, Any], item_id: str) -> List[Dict[str, Any]]:
     return shown
 
 
+def current_options(review: Dict[str, Any], item_id: str) -> Optional[List[Dict[str, Any]]]:
+    """The options of the last entry of Claude at the current version of the review, or None."""
+    entries = [e for e in review.get("items", {}).get(item_id, {}).get("thread", [])
+               if "answer" not in e and e.get("version") == review["version"]]
+    return (entries[-1].get("options") or None) if entries else None
+
+
+def items_of(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The items of the page data in page order: the branch, then each section's steps and its commit."""
+    found = [data["branch"]]
+    for section in data["sections"]:
+        found.extend(section["steps"] + [section["commit"]])
+    return found
+
+
+def _start(data: Dict[str, Any], start: Optional[Dict[str, Any]], path: str) -> List[str]:
+    """The lines of a start that is null, {"text": i}, or {"after": "<section id>"}."""
+    if start is None:
+        return []
+    if "text" in start:
+        return lines(data["texts"][start["text"]])
+    return rebuild(data, start["after"], path)
+
+
 def rebuild(data: Dict[str, Any], section_id: str, path: str, upto: Optional[int] = None) -> List[str]:
     """The lines of `path` after the first `upto` steps of the section (None = all)."""
     section = next(s for s in data["sections"] if s["id"] == section_id)
     file = section["files"][path]
-    start = file["start"]
-    if start is None:
-        current = []  # type: List[str]
-    elif "text" in start:
-        current = lines(data["texts"][start["text"]])
-    else:
-        current = rebuild(data, start["after"], path)
+    current = _start(data, file["start"], path)
     taken = {}  # type: Dict[int, int]
     for step in section["steps"][:upto]:
         if step["file"] != path:
@@ -86,9 +104,57 @@ def rebuild(data: Dict[str, Any], section_id: str, path: str, upto: Optional[int
     return current
 
 
+def rebuild_option(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
+    """The lines of the file after step k (from 1) of option n of an item, with all the parts of the step."""
+    option = next(o for o in next(i for i in items_of(data) if i["id"] == item_id)["options"] if o["n"] == n)
+    step = option["steps"][k - 1]
+    if step["start"] is not None and step["start"].get("prev"):  # after the previous step of the option on this file
+        previous = max(j for j in range(1, k) if option["steps"][j - 1]["file"] == step["file"])
+        current = rebuild_option(data, item_id, n, previous)
+    else:
+        current = _start(data, step["start"], step["file"])
+    for part in sorted(step["parts"], key=lambda p: p["at"], reverse=True):
+        current[part["at"]:part["at"] + part["del"]] = part["add"]
+    return current
+
+
+def _parts(parts: List[Part]) -> List[Dict[str, Any]]:
+    return [{"at": p.at, "del": len(p.old), "add": list(p.new)} for p in parts]
+
+
 def _item(review: Dict[str, Any], item_id: str, item_hash: str, state: Tuple[str, str]) -> Dict[str, Any]:
     return {"hash": item_hash, "state": state[0], "label": state[1], "thread": _thread(review, item_id),
             "options": None}
+
+
+def _options(review: Dict[str, Any], item: Dict[str, Any], repo: str, data: Dict[str, Any], touched: Dict[str, str],
+             text_index: Callable[[str], int]) -> Optional[List[Dict[str, Any]]]:
+    """The options of an item in the page data. An option of a step has steps that start at the head of the branch:
+    after the last section that touches the file when its rebuild is the head's text, after the previous step of
+    the option on the same file, from a text, or from nothing (a new file)."""
+    options = current_options(review, item["id"])
+    if not options:
+        return None
+    found = []  # type: List[Dict[str, Any]]
+    for n, option in enumerate(options, 1):
+        shown = {"n": n, "text": option["text"], "hash": review_file.content_hash(option)}  # type: Dict[str, Any]
+        if item["type"] == "step":
+            shown["steps"] = []
+            seen = set()  # type: set
+            for step, (path, before, after) in zip(option["steps"], option_steps(repo, review["branch"]["head"], option)):
+                if before is None:
+                    start = None  # type: Optional[Dict[str, Any]]
+                elif path in seen:
+                    start = {"prev": True}
+                elif path in touched and "".join(rebuild(data, touched[path], path)) == before:
+                    start = {"after": touched[path]}
+                else:
+                    start = {"text": text_index(before)}
+                seen.add(path)
+                shown["steps"].append({"file": path, "text": step["text"], "start": start,
+                                       "parts": _parts(diff_parts(before or "", after)), "summary": None})
+        found.append(shown)
+    return found
 
 
 def page_data(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Dict[str, Any]:
@@ -134,16 +200,16 @@ def page_data(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], rep
                 start = {"after": touched[path]}
             else:
                 start = {"text": text_index(diff.old)}
-            out["files"][path] = {
-                "start": start,
-                "parts": [{"at": p.at, "del": len(p.old), "add": list(p.new)} for p in diff.parts],
-                "summary": diff.summary, "mode": diff.mode, "status": diff.status}
+            out["files"][path] = {"start": start, "parts": _parts(list(diff.parts)), "summary": diff.summary,
+                                  "mode": diff.mode, "status": diff.status}
             stat.append([path, sum(len(p.new) for p in diff.parts), sum(len(p.old) for p in diff.parts), diff.summary])
             if not diff.summary:
                 touched[path] = sid
         out["commit"] = {"id": sid, "type": "commit", "n": n, "of": total, "sha": section["commit"],
                          "message": commits[sid].message, "stat": stat,
                          **_item(review, sid, item_hashes[sid], labels[sid])}
+    for item in items_of(data):  # after all the sections: an option starts at the head of the branch
+        item["options"] = _options(review, item, repo, data, touched, text_index)
     return data
 
 
@@ -184,10 +250,7 @@ def build(folder: str) -> Tuple[str, int]:
         raise ReviewError("\n".join(errors))
     data = page_data(review, files, repo)
     verify(data, files)
-    hashes = {data["branch"]["id"]: data["branch"]["hash"]}
-    for section in data["sections"]:
-        for item in section["steps"] + [section["commit"]]:
-            hashes[item["id"]] = item["hash"]
+    hashes = {item["id"]: item["hash"] for item in items_of(data)}
     review.setdefault("pages", {})[str(review["version"])] = {"hashes": hashes}
     review_file.save(folder, review)
     path = write_page(folder, data)

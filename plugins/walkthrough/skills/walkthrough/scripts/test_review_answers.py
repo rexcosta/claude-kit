@@ -109,8 +109,25 @@ class RecordTest(unittest.TestCase):
         self.assert_refused("walkthrough-answers fixture branch v1\nok branch c9.s1\n", "c9.s1")
         self.assert_refused("walkthrough-answers fixture branch v1\nok branch\nno nope Why?\n", "nope")
 
-    def test_record_refuses_every_pick_for_now(self):
+    def test_record_refuses_a_pick_without_options(self):
         self.assert_refused("walkthrough-answers fixture branch v1\nok branch\npick c1.s1 1\n", "c1.s1 has no options in version 1")
+
+    def test_record_a_pick(self):
+        fixture.with_options(self.folder)
+        self.review = review_file.load(self.folder)
+        options = self.review["items"]["c1.s1"]["thread"][-1]["options"]
+        self.assert_refused("walkthrough-answers fixture branch v2\npick c1.s1 3\n", "c1.s1 has no option 3 in version 2")
+        self.assert_refused("walkthrough-answers fixture branch v2\npick c1.s2 1\n", "c1.s2 has no options in version 2")
+        text = "walkthrough-answers fixture branch v2\nok c1.s2\npick c1.s1 2\npick branch 1\n"
+        lines = record(self.review, parse(text), text)
+        self.assertEqual(self.review["items"]["c1.s1"]["thread"][-1], {
+            "version": 2, "answer": "pick", "option": 2, "hash": review_file.content_hash(options[1]), "picked": options[1]})
+        self.assertEqual(self.review["items"]["branch"]["thread"][-1]["picked"], {"text": "f1-and-extra"})
+        self.assertEqual(lines, ["Read the answers of version 2: 1 approved, 0 disapproved, 2 picked. The page is now version 3.",
+                                 "pick c1.s1: option 2", "pick branch: option 1", "Open: 17 items."])
+        # The options of version 2 are not options of version 3.
+        self.review["pages"]["3"] = self.review["pages"]["2"]
+        self.assert_refused("walkthrough-answers fixture branch v3\npick c1 1\n", "c1 has no options in version 3")
 
     def test_record_writes_the_threads_and_the_next_version(self):
         text = "walkthrough-answers fixture branch v1\nok branch c1.s1\nno c1.s2 Too big.\\nSplit it.\n"

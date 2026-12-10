@@ -13,8 +13,8 @@ import unittest
 import fixture
 import review_file
 import review_page
-from review_file import ReviewError
-from review_git import blob_at, commit_files
+from review_file import ReviewError, content_hash
+from review_git import blob_at, commit_files, option_steps
 
 
 def read_data(page):
@@ -178,6 +178,59 @@ class BuildTest(PageCase):
         html, back = read_data(path)
         self.assertEqual(back["name"], "a\\1 <&>")
         self.assertIn("<title>Walkthrough: a\\1 &lt;&amp;&gt; v1</title>", html)
+
+
+class OptionsTest(PageCase):
+    """The options of version 2 of the fixture (`fixture.with_options`) in the page data."""
+
+    def setUp(self):
+        super().setUp()
+        self.html, self.data = read_data(fixture.with_options(self.folder))
+        self.review = review_file.load(self.folder)
+        self.head = blob_at(self.repo, self.shas["c4"], "app.py").decode("utf-8")
+
+    def items(self, data):
+        return {item["id"]: item for item in review_page.items_of(data)}
+
+    def written(self, item_id):
+        """The options as Claude wrote them in the review file."""
+        return self.review["items"][item_id]["thread"][-1]["options"]
+
+    def test_options_in_the_page_data(self):
+        self.assertEqual("".join(review_page.rebuild_option(self.data, "c1.s1", 1, 1)),
+                         self.head.replace("    return 100\n", "    return 1000\n"))
+        options = self.items(self.data)["c1.s1"]["options"]
+        self.assertEqual(options[1]["steps"][1]["start"], {"prev": True})
+        self.assertEqual([(o["n"], o["text"], o["hash"]) for o in options],
+                         [(n, o["text"], content_hash(o)) for n, o in enumerate(self.written("c1.s1"), 1)])
+        self.assertEqual(options[0]["steps"], [{"file": "app.py", "text": "Make f1 return 1000.", "start": {"after": "c4"},
+                                                "parts": [{"at": 1, "del": 1, "add": ["    return 1000\n"]}], "summary": None}])
+        self.assertEqual(options[1]["steps"][0]["parts"], [{"at": 0, "del": 0, "add": ["ONE = 100\n", "\n", "\n"]}])
+        for item_id in ("c1", "branch"):
+            self.assertEqual(self.items(self.data)[item_id]["options"],
+                             [{"n": n, "text": o["text"], "hash": content_hash(o)} for n, o in enumerate(self.written(item_id), 1)])
+        self.assertIsNone(self.items(self.data)["c1.s2"]["options"])
+
+    def test_the_starts_of_option_steps(self):
+        # An option step starts at the last section that touches its file when that rebuild equals the head, after the
+        # previous step of the option on the same file, from a text, or (a new file) from nothing.
+        self.written("c1.s1")[0]["steps"] += [
+            {"file": "run.sh", "text": "Stop on errors.", "edits": [{"old": "echo hi\n", "new": "set -e\necho hi\n"}]},  # c3: mode only
+            {"file": "page.html", "text": "Add a title.", "edits": [{"old": "<body>\n", "new": "<body>\n<h1>Hi</h1>\n"}]},
+            {"file": "notes.md", "text": "Add notes.", "new": "# Notes\n"},
+            {"file": "notes.md", "text": "Add a line.", "edits": [{"old": "# Notes\n", "new": "# Notes\n\nOne.\n"}]},
+            {"file": "app.py", "text": "Return 1001.", "edits": [{"old": "    return 1000\n", "new": "    return 1001\n"}]}]
+        files = review_file.section_files(self.review, self.repo)
+        self.assertEqual(review_file.check(self.review, files, self.repo), ([], []))
+        data = review_page.page_data(self.review, files, self.repo)
+        option = self.items(data)["c1.s1"]["options"][0]
+        starts = [s["start"] for s in option["steps"]]
+        self.assertEqual(starts[1:], [{"text": starts[1]["text"]}, {"after": "c3"}, None, {"prev": True}, {"prev": True}])
+        self.assertEqual(data["texts"][starts[1]["text"]], "echo hi\n")
+        steps = option_steps(self.repo, self.shas["c4"], self.written("c1.s1")[0])
+        for k, (path, _, after) in enumerate(steps, 1):
+            with self.subTest(k=k):
+                self.assertEqual("".join(review_page.rebuild_option(data, "c1.s1", 1, k)), after)
 
 
 if __name__ == "__main__":

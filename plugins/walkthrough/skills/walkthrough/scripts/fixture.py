@@ -147,3 +147,31 @@ def make_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
     shas, folder = make_review(tmp)
     page, _ = review_page.build(folder)
     return shas, folder, page
+
+
+def with_options(folder: str) -> str:
+    """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2
+    (Shared Formats F), and build version 2. Return the path of review.html."""
+    import review_answers
+    import review_file
+    import review_page
+    review = review_file.load(folder)
+    text = ("walkthrough-answers %s branch v1\nno branch Use a better name.\nno c1.s1 Why 100?\nno c1 Name the two changes.\n"
+            % review["name"])
+    review_answers.record(review, review_answers.parse(text), text)
+    entries = {
+        "c1.s1": {"version": 2, "reply": "The tests need a large value.", "options": [
+            {"text": "Return 1000.", "steps": [
+                {"file": "app.py", "text": "Make f1 return 1000.",
+                 "edits": [{"old": "    return 100\n", "new": "    return 1000\n"}]}]},
+            {"text": "Add a constant.", "steps": [
+                {"file": "app.py", "text": "Add ONE.", "edits": [{"old": "def f1():\n", "new": "ONE = 100\n\n\ndef f1():\n"}]},
+                {"file": "app.py", "text": "Use ONE.", "edits": [{"old": "    return 100\n", "new": "    return ONE\n"}]}]}]},
+        "c1": {"version": 2, "options": [{"text": "Change f1 and add extra()\n\nf1 returns 100. extra() returns 0."},
+                                         {"text": "Update app.py"}]},
+        "branch": {"version": 2, "options": [{"text": "f1-and-extra"}, {"text": "app-changes"}]},
+    }
+    for item_id, entry in entries.items():
+        review["items"][item_id]["thread"].append(entry)
+    review_file.save(folder, review)
+    return review_page.build(folder)[0]

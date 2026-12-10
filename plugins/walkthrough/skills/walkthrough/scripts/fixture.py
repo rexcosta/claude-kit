@@ -139,3 +139,11 @@ def make_review(tmp: str, shas: Optional[Dict[str, str]] = None) -> Tuple[Dict[s
     cut(review)
     review_file.save(folder, review)
     return shas, folder
+
+
+def make_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
+    """`make_review`, then `build`. Return the shas, the folder, and the path of review.html."""
+    import review_page
+    shas, folder = make_review(tmp)
+    page, _ = review_page.build(folder)
+    return shas, folder, page

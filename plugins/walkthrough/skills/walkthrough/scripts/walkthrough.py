@@ -12,6 +12,7 @@ import argparse  # noqa: E402
 from typing import Callable, Dict, List, Optional  # noqa: E402
 
 import review_file  # noqa: E402
+import review_page  # noqa: E402
 from review_file import ReviewError  # noqa: E402
 from review_git import GitError  # noqa: E402
 
@@ -55,6 +56,12 @@ def cmd_update(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_build(args: argparse.Namespace) -> int:
+    path, size = review_page.build(os.path.abspath(args.folder))
+    print("Wrote %s (%.1f KB)" % (path, size / 1000))
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="walkthrough.py", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", metavar="command")
@@ -79,6 +86,10 @@ def make_parser() -> argparse.ArgumentParser:
     update = commands.add_parser("update", help="add a section for each new commit of the branch")
     update.add_argument("folder", help="the review folder")
     update.set_defaults(run=cmd_update)
+
+    build = commands.add_parser("build", help="write review.html for the current version of the review")
+    build.add_argument("folder", help="the review folder")
+    build.set_defaults(run=cmd_build)
     return parser
 
 

@@ -51,6 +51,14 @@ class TestCommandLine(unittest.TestCase):
             self.assertIn("error: c1: p2 of app.py is in no step", broken.stdout)
             self.assertIn("1 errors, ", broken.stdout.rstrip("\n").split("\n")[-1])
 
+    def test_build_from_the_command_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder = fixture.make_review(os.path.realpath(tmp))
+            built = run(shas["repo"], "build", folder)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            self.assertRegex(built.stdout, r"^Wrote .*review\.html \(\d+\.\d KB\)\n$")
+            self.assertTrue(os.path.exists(os.path.join(folder, "review.html")))
+
 
 if __name__ == "__main__":
     unittest.main()

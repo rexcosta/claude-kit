@@ -43,6 +43,8 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     commandText: '',
     sessionId: 'sess-1',
     settingsUltracode: false,
+    // CLAUDE_CONFIG_DIR as the environment has it: not set until a test sets it.
+    configDir: undefined as string | undefined,
     // The session's Anthropic credential as $.session.authorize answers it: none until a test signs in.
     auth: null as Authorization,
     // What GET /api/oauth/usage answers, and each request the band sent to it.
@@ -55,7 +57,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
 
   on('session.id', () => ({ value: state.sessionId }))
   on('settings.read', () => ({ value: state.settingsUltracode ? { ultracode: true } : {} }))
-  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/me' : e.name === 'CLAUDE_CONFIG_DIR' ? state.configDir : undefined }))
   on('session.cwd', () => ({ value: state.cwd }))
   on('session.model', () => ({ value: state.model }))
   on('session.usage', () =>
@@ -215,6 +217,14 @@ test('the band shows the last /rename name in the transcript, and Unnamed sessio
   state.transcript = '"customTitle":"Old name"\n"customTitle":"Search \\"v2\\" refactor"\n'
   await start()
   expect(await title()).toBe('Search "v2" refactor')
+})
+
+test('the transcript search uses the projects folder of CLAUDE_CONFIG_DIR', async ($, on) => {
+  const { state, start } = setup($, on)
+  state.configDir = '/custom/config'
+  await start()
+
+  expect(state.greps[0]?.slice(-2)).toEqual(['--include=sess-1.jsonl', '/custom/config/projects'])
 })
 
 test('/rename updates the band at once, from its args or, bare, from the transcript', async ($, on) => {
@@ -478,6 +488,31 @@ test('/effort changes the band at once when its answer says so, until a later ro
   expect(await effort('max', 'Failed to set effort level: busy')).toBe('  |  Opus 5.5 · high 🤔')
 })
 
+test('ultracode off in the middle of a turn stays off when the turn ends on the enter row of its prompt', async ($, on) => {
+  const { state, start, step, modelLine } = setup($, on)
+  await start()
+  await step('max')
+
+  const effort = async (args: string, text: string) => {
+    state.commandText = text
+    await $.command.run({ command: 'effort', args, ...TYPED })
+  }
+  const complete = () => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+
+  await effort('ultracode', 'Ultracode on (this session only): standing orchestration. Effort stays max.')
+  state.transcript = ultracodeRow('ultra_effort_enter')
+  await complete()
+  expect(await modelLine()).toBe('  |  Opus 5.5 · max 💪 🤔')
+
+  // The next prompt writes its enter row, and the band does no search before /effort runs.
+  state.transcript += ultracodeRow('ultra_effort_enter')
+  await effort('ultracode off', 'Ultracode off. Effort stays max.')
+  expect(await modelLine()).toBe('  |  Opus 5.5 · max 💪')
+
+  await complete()
+  expect(await modelLine()).toBe('  |  Opus 5.5 · max 💪')
+})
+
 test('the path line adds the branch, or the worktree, and nothing outside git', async ($, on) => {
   const { state, start } = setup($, on)
   const top = '/Users/me/Documents/Projects/my-app'
@@ -519,6 +554,19 @@ test('a repository with no commit yet shows its branch', async ($, on) => {
   await start()
   const ui = await $.ui.mount(BAND)
   expect((await ui.find({ type: 'Text', text: /^\.\.\// }))?.text).toBe('../Projects/my-app  |  ⎇ main')
+  await ui.unmount()
+})
+
+test('a detached HEAD reads as detached, not as a branch with the name HEAD', async ($, on) => {
+  const { state, start } = setup($, on)
+  const top = '/Users/me/Documents/Projects/my-app'
+  state.cwd = top
+  // As git answers with a detached HEAD: --abbrev-ref prints HEAD, and the exit status is 0.
+  state.git = () => ({ exitCode: 0, stdout: `HEAD\n${top}/.git\n${top}/.git\n${top}\n` })
+
+  await start()
+  const ui = await $.ui.mount(BAND)
+  expect((await ui.find({ type: 'Text', text: /^\.\.\// }))?.text).toBe('../Projects/my-app  |  ⎇ detached')
   await ui.unmount()
 })
 
@@ -676,6 +724,56 @@ test('a band short of rows drops its top margin and puts both windows on one row
   ])
 })
 
+test('the shells are in the count of rows: with two shells, a band of 8 rows is short of rows', async ($, on) => {
+  const { state, start, rows } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  const backgroundIds = ['b1', 'b2']
+  state.rateLimits = WINDOWS
+
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: backgroundIds.shift() } }))
+  await start()
+
+  for (const description of ['Dev server', 'Log']) {
+    await $.tool.call({ tool: 'Bash', command: 'sleep 60', description, run_in_background: true })
+  }
+
+  // The whole band takes 9 rows: the 7 rows of a band with no shell, and a row for each shell.
+  expect(await rows(9)).toEqual([
+    '',
+    'Unnamed session  run /rename <name> to set one',
+    '/projects/a',
+    'ctx: 10% used  |  Opus 5.5',
+    '5h: 20% used  |  resets in 2h 14m',
+    'week: 42% used  |  resets in 3d 3h',
+    '○ waiting for input',
+    '⚙ Dev server  · background',
+    '⚙ Log  · background',
+  ])
+  expect(await rows(8)).toEqual([
+    'Unnamed session  run /rename <name> to set one',
+    '/projects/a',
+    'ctx: 10% used  |  Opus 5.5',
+    '5h: 20% used  |  resets in 2h 14m  ·  week: 42% used  |  resets in 3d 3h',
+    '○ waiting for input',
+    '⚙ Dev server  · background',
+    '⚙ Log  · background',
+  ])
+})
+
+test('a band short of rows keeps one window on a row of its own', async ($, on) => {
+  const { state, start, rows } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.rateLimits = [{ kind: 'five_hour', percentUsed: 20, resetsAt: '2026-10-22T12:14:00Z' }]
+  await start()
+
+  // The whole band takes 6 rows. With no second window, the row has no separator.
+  expect(await rows(5)).toEqual([
+    'Unnamed session  run /rename <name> to set one',
+    '/projects/a',
+    'ctx: 10% used  |  Opus 5.5',
+    '5h: 20% used  |  resets in 2h 14m',
+    '○ waiting for input',
+  ])
+})
+
 test('the band shows the Fable limit under the week, from the usage endpoint, whatever the model', async ($, on) => {
   const { state, start, rows } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
   state.rateLimits = WINDOWS
@@ -827,6 +925,15 @@ test('the last line says working during a turn and waiting for input otherwise',
   }
 })
 
+test('the band gives its place to a survey', async ($, on) => {
+  const { start } = setup($, on)
+  await start()
+
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, hasSurvey: true } })
+  expect(await ui.findAll({ type: 'Text' })).toEqual([])
+  await ui.unmount()
+})
+
 test('an unnamed session hints at /rename; a named one shows its name alone', async ($, on) => {
   const { start } = setup($, on)
   await start()
@@ -954,6 +1061,50 @@ test('a background shell stays until the notice of its end: a notice that it wai
 
   await notify(endNotice('b1', 'Make the app'))
   expect(await shellLines()).toEqual([])
+})
+
+test('TaskStop removes a row only when it stopped the shell, by task_id or by the old shell_id', async ($, on) => {
+  const { start, shellLines } = setup($, on)
+  const backgroundIds = ['b1', 'b2']
+  let isStopFailing = true
+
+  on('tool.call', (_, e) => {
+    if (e.tool === 'TaskStop') {
+      return isStopFailing ? { result: { message: 'no such task' }, isError: true } : { result: { message: 'stopped' } }
+    }
+
+    return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: backgroundIds.shift() } }
+  })
+  await start()
+
+  for (const description of ['Dev server', 'Log']) {
+    await $.tool.call({ tool: 'Bash', command: 'sleep 60', description, run_in_background: true })
+  }
+
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' })
+  expect(await shellLines()).toEqual(['magenta: ⚙ Dev server  · background', 'magenta: ⚙ Log  · background'])
+
+  isStopFailing = false
+  await $.tool.call({ tool: 'TaskStop', shell_id: 'b1' })
+  expect(await shellLines()).toEqual(['magenta: ⚙ Log  · background'])
+})
+
+test('a Bash call that fails with an error removes its row', async ($, on) => {
+  const { start, shellLines } = setup($, on)
+  let duringCall: string[] = []
+
+  on('tool.call', async () => {
+    duringCall = await shellLines()
+    throw new Error('the tool failed')
+  })
+  await start()
+
+  const outcome = await $.tool.call({ tool: 'Bash', command: 'make', description: 'Build the app' }).then(
+    () => 'resolved',
+    () => 'rejected',
+  )
+  expect(duringCall).toEqual(['yellow: ⚙ Build the app'])
+  expect([outcome, await shellLines()]).toEqual(['rejected', []])
 })
 
 test('a Bash call running now shows ahead of the background shells', async ($, on) => {

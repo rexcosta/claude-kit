@@ -8,14 +8,16 @@ details, and checks the
 All screens tab: the version line and What changed link, the test case export
 and the generated tables (also as stacked tables on the phone). Then it selects
 each layout at laptop width and in a 720px pane, and in Tree only it points at
-every screen and opens its pop-up. Needs
+every screen and opens its pop-up, and it stops the mouse on every line and
+opens the card of the line. Needs
 Playwright with Chromium (pip install playwright && python -m playwright install chromium).
 
 Look at phone-tree.png (the tree alone) and phone-1.png, phone-2.png... (the
 phone page one screen at a time); phone.png is the whole page in one tall image.
 layout-tree.png is the page as it opens on a laptop. layout-popup.png is the
 pop-up while the reader points at a screen, and layout-popup-open.png after a
-click. There is one layout-NAME.png and one pane-NAME.png (720px) for each layout.
+click. layout-line-popup.png is the card of a line in the pop-up. There is one
+layout-NAME.png and one pane-NAME.png (720px) for each layout.
 
 Usage: python3 shoot.py page.html out_dir
 """
@@ -94,6 +96,41 @@ def check_popup(page, name, screens, out_dir, problems):
     page.keyboard.press("Escape")
 
 
+# A point of the line with this key, [x, y] in the window, where the hover area of the line is the top element: the middle first,
+# then points nearer to the ends. null if screens or labels cover all the points.
+LINE_POINT = """key => { const parts = [...document.querySelectorAll(`#tree .hit[data-line="${key}"]`)];
+  if (parts.length) parts[0].scrollIntoView({block: 'nearest', inline: 'center'});
+  for (const t of [.5, .4, .6, .3, .7, .2, .8, .1, .9]) for (const p of parts) {
+    const q = p.getPointAtLength(p.getTotalLength() * t).matrixTransform(p.getScreenCTM()), hit = document.elementFromPoint(q.x, q.y)?.closest('#tree .hit');
+    if (hit && hit.dataset.line === key) return [q.x, q.y];
+  }
+  return null; }"""
+
+
+def check_line_popup(page, name, out_dir, problems):
+    """Tree only: stop the mouse on each line, and the card of the line opens in the pop-up."""
+    pick_layout(page, "tree")
+    keys = page.evaluate("[...new Set([...document.querySelectorAll('#tree .hit')].map(h => h.dataset.line))]")
+    for key in [*keys, *keys[:1]]:  # the first line again, for the screenshot
+        page.mouse.move(2, 2)
+        page.keyboard.press("Escape")
+        at = page.evaluate(LINE_POINT, key)
+        if not at:
+            problems.append(f"{name}: screens or labels cover all the line '{key}'")
+            continue
+        page.mouse.move(*at, steps=4)
+        page.wait_for_timeout(400)
+        if not page.is_visible("#p-line") or page.get_attribute("#p-line", "data-line") != key:
+            problems.append(f"{name}: the card of the line '{key}' does not open when the mouse stops on it")
+            continue
+        box, window = page.locator("#panel").bounding_box(), page.viewport_size
+        if min(box["x"], box["y"]) < 0 or box["x"] + box["width"] > window["width"] or box["y"] + box["height"] > window["height"]:
+            problems.append(f"{name}: the pop-up of the line '{key}' goes past the edge of the window")
+    if keys:
+        page.screenshot(path=os.path.join(out_dir, f"{name}-line-popup.png"))
+    page.keyboard.press("Escape")
+
+
 def check_layouts(browser, url, out_dir, problems, screens):
     """Select each layout in the header, and save a screenshot of it."""
     for name, w in (("layout", 1280), ("pane", 720)):
@@ -108,6 +145,8 @@ def check_layouts(browser, url, out_dir, problems, screens):
                 problems.append(f"{name} at {w}px, layout '{layout}': page scrolls sideways by {over}px")
         if page.locator("#shut").count():
             check_popup(page, name, screens, out_dir, problems)
+        if page.locator("#p-line").count():  # older pages have no card for the lines
+            check_line_popup(page, name, out_dir, problems)
         page.close()
     print("layouts:", ", ".join(layouts) or "none (older page code; build_page.py --upgrade adds them)")
 

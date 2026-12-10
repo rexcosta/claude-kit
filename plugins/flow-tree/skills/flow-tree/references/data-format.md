@@ -240,6 +240,7 @@ The page shows the types in different colors.
 - To put a different connection around the tree, add `"left"` or `"right"` as the last item. Do this for a long connection that goes across the middle of the tree.
 - The layouts `Top`, `Bottom`, and `Tree only` show a horizontal tree. In this tree, the left side becomes the top, and the right side becomes the bottom. Thus, a connection with `"left"` goes above the tree, and a connection with `"right"` goes below it.
 - The page shows two opposite connections (`a → b` and `b → a`) as two parallel connections.
+- In `Tree only`, when the reader points at a connection, the page shows the outcomes that go along it. These are the outcomes of the first screen that have the second screen in `to`. Thus, you do not write other data for them. If no outcome goes along a connection, the dialog tells this.
 - Give a connection for each important movement of an outcome. A movement with `Back` usually does not have a connection. The checker gives the movements that have no connection.
 
 ## Images and Links

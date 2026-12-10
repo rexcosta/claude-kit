@@ -26,6 +26,13 @@ All the specification is in one JSON section in the page. The template gives the
 - **The platform buttons.** If the flow is for more than one platform (iOS, Android, macOS, web), the header line has a button for each platform. A platform button changes the names of the ID fields (`accessibilityIdentifier`, `testTag` or `resource-id`, `data-testid`), the IDs of each platform, and the notes for each platform.
 - **The layout buttons.** The `ⓘ` panel has six layout buttons. `Tree only` is the default: the tree fills the window. In the other layouts, the tree is adjacent to the text (`Left`, `Right`, `Top`, or `Bottom`), or the page shows only the text (`Text only`). In `Tree only`, `Top`, and `Bottom`, the tree is horizontal. The page does not keep the selected layout: each time that the page opens, it shows `Tree only`. On a phone, the page has no layout buttons, and the vertical tree is above the text.
 - **The card in `Tree only`.** When the reader points at a node, a dialog near the node shows its card. If the reader taps the node, the dialog stays open and also shows the `Journey` tab and the `All screens` tab. The `Esc` key closes the dialog. A tap on a different part of the page also closes it.
+- **The outcomes of a connection in `Tree only`.** When the reader points at a connection and stops there, a dialog near it shows each outcome along the connection, with these items:
+  - The step of the app user, and the accessibility ID of the element.
+  - The API request and the response code.
+  - The events, the saved data, the spoken text, and the movement of the focus.
+  - The example paths that include the outcome.
+
+  Two opposite connections have one dialog. If the reader taps the connection, the dialog stays open. The names of the two screens in the dialog open their cards.
 - **The HTTP examples.** An API request can have example requests (`path` and `query` parameters, headers, and a body) and a response body for each status code. The page does not show them at the start. The reader opens them one at a time, or with a `Show HTTP details` button.
 - **Images and links of the screens.** A card can show screenshots or designs of the screen and its states (empty, error, and other states). The reader taps an image to make it larger. The card can also have links to the design frame, the ticket, or the API specification. When the reader goes along a path, the image of the screen is near the selections. Thus, the reader sees the app one screen at a time.
 - **The `Journey` tab.** This tab shows these items:
@@ -85,10 +92,10 @@ All the specification is in one JSON section in the page. The template gives the
   - It does all the example paths, opens all the cards, selects each platform, and opens the HTTP examples.
   - It examines the version line, the test cases, and the tables.
   - It selects each layout.
-  - In `Tree only`, it points at each node, and it examines the dialog with the card.
+  - In `Tree only`, it points at each node and at each connection, and it examines the dialog.
   - It tells you about script errors and images that do not show.
 
-  Examine `phone-tree.png`, the screenshots `phone-1.png`, `phone-2.png`, and the subsequent files, and `phone-all-screens.png`. Also examine `layout-tree.png`, which shows the page as it opens on a computer, and `layout-popup.png`, which shows a card in the dialog. The script also saves the test cases in `all-tests.feature` and the tables as CSV files.
+  Examine `phone-tree.png`, the screenshots `phone-1.png`, `phone-2.png`, and the subsequent files, and `phone-all-screens.png`. Also examine `layout-tree.png`, which shows the page as it opens on a computer, and `layout-popup.png`, which shows a card in the dialog. Then examine `layout-line-popup.png`, which shows the outcomes of a connection in the dialog. The script also saves the test cases in `all-tests.feature` and the tables as CSV files.
 
 In the commands below, `<skill>` is the folder of this skill (the `Base directory` that shows when the skill loads). You cannot always write in this folder. Thus, write `flow.json`, `page.html`, and the images in the folder in which you work.
 

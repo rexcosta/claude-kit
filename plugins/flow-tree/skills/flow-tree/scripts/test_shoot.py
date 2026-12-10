@@ -74,6 +74,15 @@ class PageCheckTest(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertFalse(page.evaluate("document.querySelector('#about-panel').matches(':popover-open')"), "the panel of the ⓘ button stays open")
 
+    def test_the_line_check_finds_no_problem_and_saves_a_screenshot(self):
+        with open(TEMPLATE, encoding="utf-8") as f:
+            flow = json.loads(re.search(r'id="flow">(.*?)</script>', f.read(), re.S).group(1))
+        page, problems, folder = self.open(flow), [], tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        shoot.check_line_popup(page, "layout", folder.name, problems)
+        self.assertEqual(problems, [])
+        self.assertTrue(os.path.exists(os.path.join(folder.name, "layout-line-popup.png")))
+
 
 if __name__ == "__main__":
     unittest.main()

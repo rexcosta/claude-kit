@@ -33,11 +33,12 @@ LOOK = """() => {
     pressed: [...document.querySelectorAll('[data-lay][aria-pressed=true]')].map(b => b.dataset.lay),
     tree_is_first: !!(document.querySelector('.treebox').compareDocumentPosition(document.querySelector('#panel')) & Node.DOCUMENT_POSITION_FOLLOWING)};
 }"""
-# The pop-up of Tree only: whether the reader sees it, its box, its title and its tabs; and each topic with its box and its circle
+# The pop-up of Tree only: whether the reader sees it, its box, its title and its tabs; and each topic with its box and its circle.
+# The pop-up of a line has no tab panel: then the title and the text are empty.
 POPUP = """() => {
   const p = document.querySelector('#panel'), seen = e => e.getClientRects().length > 0, box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
   const part = p.querySelector('[role=tabpanel]:not([hidden])');
-  return {open: seen(p) && getComputedStyle(p).position === 'fixed', box: box(p), title: part.querySelector('h2').textContent, text: part.textContent, down: part.scrollTop,
+  return {open: seen(p) && getComputedStyle(p).position === 'fixed', box: box(p), title: part ? part.querySelector('h2').textContent : '', text: part ? part.textContent : '', down: part ? part.scrollTop : 0,
     tabs: [...p.querySelectorAll('[role=tab]')].filter(seen).map(t => t.textContent),
     topics: Object.fromEntries([...document.querySelectorAll('#tree .n')].map(g => [g.dataset.k, {box: box(g), circle: box(g.querySelector('.ring'))}]))};
 }"""
@@ -116,6 +117,42 @@ class PageTest(unittest.TestCase):
         page.click(f'#lay [data-lay="{layout}"]')
         page.evaluate("(p => p.matches(':popover-open') && p.hidePopover())(document.querySelector('#about-panel'))")
         return page.evaluate(LOOK)
+
+    # The pop-up of Tree only, for the tests of the screens and of the lines
+
+    def middle(self, box):
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    def covers(self, box, circle):
+        """The middle of the circle is below the pop-up: the reader cannot point at it."""
+        x, y = self.middle(circle)
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+    def point_at(self, page, key):
+        """Move the mouse to a topic from an empty part of the page, and wait for its card."""
+        page.mouse.move(page.viewport_size["width"] - 4, 4)
+        page.keyboard.press("Escape")
+        page.hover(f'#tree .n[data-k="{key}"] .ring')
+        return self.wait_for(page, key)
+
+    def wait_for(self, page, key):
+        page.wait_for_function("""k => { const s = JSON.parse(document.querySelector('#flow').textContent).screens[k], p = document.querySelector('#panel');
+            return p.getClientRects().length && p.querySelector('[role=tabpanel]:not([hidden]) h2')?.textContent.startsWith(`${s.id} · ${s.name}`); }""", arg=key)
+        return page.evaluate(POPUP)
+
+    def away(self, page, look=POPUP):
+        """Move the mouse to an empty part of the page, and wait longer than the pop-up waits."""
+        page.mouse.move(page.viewport_size["width"] - 4, 4)
+        page.wait_for_timeout(600)
+        return page.evaluate(look)
+
+    def count_openings(self, page):
+        page.evaluate("""() => { if (window.watch) watch.disconnect(); window.openings = 0; let was = false; const p = document.querySelector('#panel');
+            window.watch = new MutationObserver(() => { const now = p.getClientRects().length > 0; if (now && !was) openings++; was = now; }); watch.observe(p, {attributes: true}); }""")
+
+    def click(self, page, key):
+        page.click(f'#tree .n[data-k="{key}"] .ring')
+        return self.wait_for(page, key)
 
 
 class LayoutTest(PageTest):
@@ -375,36 +412,6 @@ class PopupTest(PageTest):
     """The pop-up of Tree only: the card of a topic, when the reader points at the topic or clicks it."""
     EXAMPLES = (("template", None), ("signup", signup()), ("long path", long_path()))
 
-    def middle(self, box):
-        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-
-    def covers(self, box, circle):
-        """The middle of the circle is below the pop-up: the reader cannot point at it."""
-        x, y = self.middle(circle)
-        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-
-    def point_at(self, page, key):
-        """Move the mouse to a topic from an empty part of the page, and wait for its card."""
-        page.mouse.move(page.viewport_size["width"] - 4, 4)
-        page.keyboard.press("Escape")
-        page.hover(f'#tree .n[data-k="{key}"] .ring')
-        return self.wait_for(page, key)
-
-    def wait_for(self, page, key):
-        page.wait_for_function("""k => { const s = JSON.parse(document.querySelector('#flow').textContent).screens[k], p = document.querySelector('#panel');
-            return p.getClientRects().length && p.querySelector('[role=tabpanel]:not([hidden]) h2').textContent.startsWith(`${s.id} · ${s.name}`); }""", arg=key)
-        return page.evaluate(POPUP)
-
-    def away(self, page):
-        """Move the mouse to an empty part of the page, and wait longer than the pop-up waits."""
-        page.mouse.move(page.viewport_size["width"] - 4, 4)
-        page.wait_for_timeout(600)
-        return page.evaluate(POPUP)
-
-    def count_openings(self, page):
-        page.evaluate("""() => { if (window.watch) watch.disconnect(); window.openings = 0; let was = false; const p = document.querySelector('#panel');
-            window.watch = new MutationObserver(() => { const now = p.getClientRects().length > 0; if (now && !was) openings++; was = now; }); watch.observe(p, {attributes: true}); }""")
-
     def test_the_pop_up_has_the_text_of_the_card(self):
         page = self.open()
         keys = list(page.evaluate(POPUP)["topics"])
@@ -540,10 +547,6 @@ class PopupTest(PageTest):
         page.wait_for_timeout(2600)
         self.assertIn("cur", page.get_attribute('#tree .n[data-k="conf"]', "class"), "the path goes to its end")
         self.assertEqual(page.evaluate(POPUP)["title"], now["title"])
-
-    def click(self, page, key):
-        page.click(f'#tree .n[data-k="{key}"] .ring')
-        return self.wait_for(page, key)
 
     def test_a_click_keeps_the_pop_up_open_and_shows_the_other_tabs(self):
         for size in (LAPTOP, PANE):
@@ -733,6 +736,370 @@ class PopupTest(PageTest):
                 page.wait_for_timeout(400)
                 self.assertEqual({k: page.evaluate(LOOK)["text"][k] for k in size}, size)
                 self.assertEqual(page.evaluate(POPUP)["title"], title)
+
+
+# The text of the card of a line, as the page makes it
+CARD_OF_LINE = "key => { const d = document.createElement('div'); d.innerHTML = lineCard(key); return d.textContent; }"
+
+
+class LineCardTest(PageTest):
+    """The card of a line: the steps that go along it, from the data of the screens."""
+
+    def card(self, page, key):
+        return page.evaluate(CARD_OF_LINE, key)
+
+    def test_the_card_of_a_line_has_its_steps(self):
+        text = self.card(self.open(), "auth|ship")
+        for part in ("AUTH-01 Sign in → CHK-01 Shipping", "Detour", "2 steps", "Tap “Sign in”", "[email and password filled]",
+                     "auth_sign_in_button", "POST /auth/sessions", "200", "Event user_signed_in",
+                     "Saves the session token (device) and moves the guest cart to the account (DB)", "Tap “Continue as guest”",
+                     "[valid email]", "auth_guest_button", "PATCH /checkouts/{id}", "Event guest_checkout_chosen",
+                     "Used in the example path “Guest + bank check”"):
+            self.assertIn(part, text)
+        self.assertEqual(text.count("Used in the example path"), 1, "auth-in is in no example path")
+
+    def test_the_card_of_a_line_back_to_fix(self):
+        text = self.card(self.open(), "cart|pay")
+        for part in ("CHK-02 Payment → CART-01 Cart", "Back to fix", "1 step", "Tap “Pay”", "[card details valid]", "pay_submit_button", "409",
+                     "An item sold out: back to the cart with a banner", "Event checkout_blocked {reason}",
+                     "Focus → Changes banner cart_changes_banner", "Used in the example path “Sold out”"):
+            self.assertIn(part, text)
+        self.assertNotIn("1 steps", text)
+
+    def test_two_opposite_lines_have_one_card_with_a_part_for_each_direction(self):
+        page = self.open()
+        text = self.card(page, "bank|pay")
+        for part in ("CHK-02 Payment ⇄ CHK-03 Bank check", "3 steps", "202", "The bank wants a check", "Bank rejects",
+                     "Shows “Your bank couldn’t confirm this payment”", "Tap “Cancel”", "bank_cancel_button", "No error shown"):
+            self.assertIn(part, text)
+        parts = page.evaluate("key => { const d = document.createElement('div'); d.innerHTML = lineCard(key); return [...d.querySelectorAll('h3')].map(h => h.textContent); }", "bank|pay")
+        self.assertEqual(parts, ["CHK-02 Payment → CHK-03 Bank checkDetour", "CHK-03 Bank check → CHK-02 PaymentBack to fix"])
+
+    def test_the_card_of_a_line_has_the_ids_of_the_selected_platform(self):
+        flow = template()
+        next(e for e in flow["screens"]["auth"]["elements"] if e["aid"] == "auth_sign_in_button")["ids"] = {"android": "signInButton"}
+        page = self.open(flow=flow)
+        self.assertIn("auth_sign_in_button", self.card(page, "auth|ship"))
+        page.click('[data-pl="android"]')
+        text = self.card(page, "auth|ship")
+        self.assertIn("signInButton", text)
+        self.assertNotIn("auth_sign_in_button", text)
+
+    def test_a_line_that_no_exit_takes_says_so(self):
+        flow = template()
+        flow["edges"].append(["pdp", "conf", "d", "right"])
+        text = self.card(self.open(flow=flow), "conf|pdp")
+        self.assertIn("No exit of PDP-01 goes to CONF-01.", text)
+        self.assertIn("0 steps", text)
+
+
+# The pop-up of a line: whether the reader sees it, its line, its box, its title, its text, its tabs, the close button, the
+# hint, the lines and the screens with the open mark, and the circle of each screen
+LINE_POPUP = """() => {
+  const p = document.querySelector('#panel'), c = document.querySelector('#p-line'), seen = e => !!e && e.getClientRects().length > 0;
+  const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, hint = p.querySelector('.hint');
+  return {open: seen(p) && getComputedStyle(p).position === 'fixed', line: seen(c) ? c.dataset.line : '', box: box(p),
+    title: seen(c) ? c.querySelector('h2').textContent : '', text: seen(c) ? c.textContent : '',
+    tabs: [...p.querySelectorAll('[role=tab]')].filter(seen).map(t => t.textContent), shut: seen(document.querySelector('#shut')),
+    hint: seen(hint) ? hint.innerText : '', lit: [...document.querySelectorAll('#tree .hit.open')].map(h => h.dataset.line),
+    nodes: [...document.querySelectorAll('#tree .n.open')].map(g => g.dataset.k),
+    circles: Object.fromEntries([...document.querySelectorAll('#tree .n')].map(g => [g.dataset.k, box(g.querySelector('.ring'))]))};
+}"""
+
+
+def line_keys(flow):
+    """The key of each line of the tree, in the order of the edges: the keys of its two screens, sorted, with "|" between them."""
+    return list(dict.fromkeys("|".join(sorted(e[:2])) for e in flow["edges"]))
+
+
+# A point of a line, [x, y] in the window, where the hover area of the line is the top element: the middle of each part first,
+# then points nearer to the ends. part selects one of the two parts of two opposite lines. null if all the points are covered.
+LINE = """([key, part]) => { const parts = [...document.querySelectorAll(`#tree .hit[data-line="${key}"]`)].filter((p, i) => part == null || i === part);
+  if (parts.length) parts[0].scrollIntoView({block: 'nearest', inline: 'center'});
+  for (const t of [.5, .4, .6, .3, .7, .2, .8, .1, .9]) for (const p of parts) {
+    const q = p.getPointAtLength(p.getTotalLength() * t).matrixTransform(p.getScreenCTM()), hit = document.elementFromPoint(q.x, q.y)?.closest('#tree .hit');
+    if (hit && hit.dataset.line === key) return [q.x, q.y];
+  }
+  return null; }"""
+
+
+class LinePopupTest(PageTest):
+    """The pop-up of a line in Tree only: the card of the line, when the mouse stops on the line or the reader clicks it."""
+
+    def point_at_line(self, page, key, part=None):
+        """Move the mouse from an empty part of the page to the line, stop it there, and wait for the card of the line."""
+        page.mouse.move(page.viewport_size["width"] - 4, 4)
+        page.keyboard.press("Escape")
+        at = page.evaluate(LINE, [key, part])
+        self.assertIsNotNone(at, f"screens and labels cover all the line {key}")
+        page.mouse.move(*at, steps=5)
+        return dict(self.wait_for_line(page, key), at=at)
+
+    def wait_for_line(self, page, key):
+        page.wait_for_function("k => { const c = document.querySelector('#p-line'); return !!c && c.getClientRects().length > 0 && c.dataset.line === k; }", arg=key)
+        return page.evaluate(LINE_POPUP)
+
+    def test_a_line_opens_its_card_when_the_mouse_stops_on_it(self):
+        now = self.point_at_line(self.open(), "auth|ship")
+        self.assertTrue(now["open"])
+        self.assertTrue(now["title"].startswith("AUTH-01 Sign in → CHK-01 Shipping"))
+        self.assertEqual((now["tabs"], now["shut"], now["hint"]), ([], False, "Click to keep this open"))
+        self.assertEqual((now["lit"], now["nodes"]), (["auth|ship"], []))
+
+    def test_each_line_opens_its_card(self):
+        for name, flow in (("template", None), ("signup", signup())):
+            page = self.open(flow=flow)
+            for key in line_keys(flow or template()):
+                with self.subTest(name, line=key):
+                    self.assertEqual(self.point_at_line(page, key)["line"], key)
+
+    def test_two_opposite_lines_open_one_card(self):
+        page = self.open()
+        for part in (0, 1):
+            with self.subTest(part=part):
+                now = self.point_at_line(page, "bank|pay", part)
+                self.assertTrue(now["title"].startswith("CHK-02 Payment ⇄ CHK-03 Bank check"))
+                self.assertEqual(now["lit"], ["bank|pay", "bank|pay"])
+
+    def test_a_mouse_that_goes_across_a_line_opens_nothing(self):
+        page = self.open()
+        x, y = page.evaluate(LINE, ["cart|pdp", None])
+        page.mouse.move(x, y - 24)
+        self.count_openings(page)
+        for i in range(1, 13):  # 4 px each 50 ms, across the line
+            page.mouse.move(x, y - 24 + 4 * i)
+            page.wait_for_timeout(50)
+        page.wait_for_timeout(400)
+        self.assertEqual(page.evaluate("openings"), 0)
+
+    def test_a_slow_mouse_goes_across_lines_to_the_pop_up_of_a_screen(self):
+        crossed = 0
+        for size in (LAPTOP, PANE):
+            for k in ("pdp", "cart", "auth", "ship", "pay", "bank", "conf"):
+                with self.subTest(size=size, screen=k):
+                    page = self.open(size)
+                    now = self.point_at(page, k)
+                    (x, y), (x0, y0, x1, y1) = self.middle(now["topics"][k]["circle"]), now["box"]
+                    to_x, to_y = min(max(x, x0 + 15), x1 - 15), min(max(y, y0 + 15), y1 - 15)
+                    steps = round(((to_x - x) ** 2 + (to_y - y) ** 2) ** .5 / 4)
+                    way = [(x + (to_x - x) * i / steps, y + (to_y - y) * i / steps) for i in range(1, steps + 1)]
+                    if not page.evaluate("way => way.some(([x, y]) => document.elementFromPoint(x, y)?.closest('#tree .hit'))", way):
+                        continue
+                    crossed += 1
+                    for point in way:  # 4 px each 50 ms
+                        page.mouse.move(*point)
+                        page.wait_for_timeout(50)
+                    page.wait_for_timeout(600)
+                    self.assertEqual(page.evaluate(POPUP)["title"], now["title"])
+        self.assertGreater(crossed, 0, "no way to a pop-up goes across a line: the test examines nothing")
+
+    def test_the_line_pop_up_closes_when_the_mouse_goes_away(self):
+        page = self.open()
+        self.point_at_line(page, "auth|ship")
+        self.assertFalse(self.away(page, LINE_POPUP)["open"])
+        now = self.point_at_line(page, "auth|ship")
+        page.mouse.move(*self.middle(now["box"]), steps=5)
+        self.assertFalse(self.away(page, LINE_POPUP)["open"], "also from the pop-up")
+
+    def test_escape_closes_the_line_pop_up_and_it_stays_closed(self):
+        page = self.open()
+        x, y = self.point_at_line(page, "auth|ship")["at"]
+        page.keyboard.press("Escape")
+        page.mouse.move(x + 2, y + 1, steps=3)  # still on the line
+        page.wait_for_timeout(500)
+        now = page.evaluate(LINE_POPUP)
+        self.assertEqual((now["open"], now["lit"]), (False, []))
+
+    def test_a_path_that_plays_does_not_change_the_line_pop_up(self):
+        page = self.open(reduced_motion="no-preference")
+        page.click('[data-p="0"]')
+        self.point_at_line(page, "auth|ship")
+        page.wait_for_timeout(300)  # the pop-up comes 6 px from below in 0.14 s
+        now = page.evaluate(LINE_POPUP)
+        page.wait_for_timeout(2600)
+        later = page.evaluate(LINE_POPUP)
+        self.assertEqual((later["line"], later["box"]), ("auth|ship", now["box"]))
+
+    def test_nothing_opens_when_the_pop_up_closes_above_a_line(self):
+        page = self.open()
+        now = self.click(page, "cart")
+        under = page.evaluate("""([x0, y0, x1, y1]) => { for (const p of document.querySelectorAll('#tree .hit')) for (let i = 0; i <= 40; i++) {
+            const q = p.getPointAtLength(p.getTotalLength() * i / 40).matrixTransform(p.getScreenCTM());
+            if (q.x > x0 + 4 && q.x < x1 - 4 && q.y > y0 + 4 && q.y < y1 - 4) return [q.x, q.y]; } return null; }""", now["box"])
+        self.assertIsNotNone(under, "no line is below the pop-up: the test examines nothing")
+        page.mouse.move(*under)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+        self.assertFalse(page.evaluate(LINE_POPUP)["open"])
+
+    def test_the_position_of_the_line_pop_up(self):
+        for name, flow in (("template", None), ("signup", signup()), ("long path", long_path())):
+            screens = (flow or template())["screens"]
+            for size in (LAPTOP, (1440, 790), SCREEN, (1024, 768), PANE, (1280, 600)):
+                page = self.open(size, flow=flow)
+                for key in line_keys(flow or template()):
+                    with self.subTest(name, size=size, line=key):
+                        x, y = page.evaluate(LINE, [key, None])
+                        now = page.evaluate("([key, x, y, look]) => { peekLine(key, x, y); const now = eval(look)(); shut(); return now; }", [key, x, y, LINE_POPUP])
+                        x0, y0, x1, y1 = now["box"]
+                        self.assertTrue(now["open"] and 0 <= x0 and 0 <= y0 and x1 <= size[0] and y1 <= size[1], f"not in the window: {now['box']}")
+                        self.assertGreaterEqual(x1 - x0, 280)
+                        self.assertFalse(overlap(now["box"], [x - 12, y - 12, x + 12, y + 12]), "the pop-up covers the place of the mouse")
+                        if size[1] > 700:
+                            self.assertEqual([k for k in screens if not screens[k].get("col") and self.covers(now["box"], now["circles"][k])], [],
+                                             "the pop-up covers the primary path")
+
+    def test_a_long_line_card_scrolls_in_the_pop_up(self):
+        flow = template()
+        flow["screens"]["pdp"]["exits"].append({"act": "Wait", "out": [{"id": f"pdp-wait{i}", "to": "cart", "note": "Shows the cart after a long wait. " * 6} for i in range(12)]})
+        page = self.open(flow=flow)
+        now = self.point_at_line(page, "cart|pdp")
+        page.mouse.move(*self.middle(now["box"]), steps=8)
+        page.mouse.wheel(0, 400)
+        page.wait_for_timeout(300)
+        self.assertGreater(page.evaluate("document.querySelector('#p-line').scrollTop"), 100)
+        self.assertEqual(page.evaluate("scrollY"), 0)
+        self.assertTrue(page.evaluate(LINE_POPUP)["open"])
+
+    def test_moving_along_a_line_onto_a_screen_opens_the_screen_card(self):
+        page = self.open()
+        self.point_at_line(page, "cart|pdp")
+        page.mouse.move(*page.evaluate(NODE, "cart"), steps=10)
+        self.wait_for(page, "cart")
+        self.assertEqual(page.evaluate(LINE_POPUP)["lit"], [])
+
+    def test_the_about_panel_closes_when_a_line_pop_up_opens(self):
+        page = self.open()
+        x, y = page.evaluate(LINE, ["auth|ship", None])
+        self.about(page)
+        page.mouse.move(x, y, steps=5)
+        self.wait_for_line(page, "auth|ship")
+        self.assertFalse(page.evaluate("document.querySelector('#about-panel').matches(':popover-open')"))
+
+    def test_a_double_click_in_the_line_pop_up_selects_an_id_and_keeps_it_open(self):
+        page = self.open()
+        before = self.point_at_line(page, "auth|ship")
+        page.mouse.move(*self.middle(before["box"]), steps=6)
+        page.dblclick("#p-line code.aid")
+        self.assertEqual(page.evaluate("getSelection().toString().trim()"), "auth_sign_in_button")
+        now = page.evaluate(LINE_POPUP)
+        self.assertEqual((now["shut"], now["box"]), (True, before["box"]))
+        self.assertTrue(self.away(page, LINE_POPUP)["open"])
+
+    def click_line(self, page, key):
+        """Click a line without pointing at it first, and wait for its card."""
+        page.mouse.move(page.viewport_size["width"] - 4, 4)
+        at = page.evaluate(LINE, [key, None])
+        page.mouse.click(*at)
+        return dict(self.wait_for_line(page, key), at=at)
+
+    def test_a_click_keeps_the_line_pop_up_open_in_its_place(self):
+        page = self.open()
+        before = self.point_at_line(page, "auth|ship")
+        page.mouse.click(*before["at"])
+        now = page.evaluate(LINE_POPUP)
+        self.assertEqual((now["open"], now["line"], now["shut"], now["tabs"], now["hint"], now["box"]), (True, "auth|ship", True, [], "", before["box"]))
+        self.assertTrue(self.away(page, LINE_POPUP)["open"], "the mouse is away, and the pop-up is open")
+
+    def test_a_click_opens_a_line_without_pointing_first(self):
+        page = self.open()
+        now = self.click_line(page, "cart|pay")
+        self.assertEqual((now["open"], now["shut"]), (True, True))
+        self.assertTrue(self.away(page, LINE_POPUP)["open"])
+
+    def test_a_tap_opens_and_closes_the_line_pop_up(self):
+        page = self.open((1024, 768), has_touch=True)
+        page.touchscreen.tap(*page.evaluate(LINE, ["auth|ship", None]))
+        now = self.wait_for_line(page, "auth|ship")
+        self.assertTrue(now["shut"])
+        x0, _, x1, _ = now["box"]
+        page.touchscreen.tap(12 if x0 > 1024 - x1 else 1012, 740)  # far beside the pop-up: the browser moves a tap near it into it
+        self.assertFalse(page.evaluate(LINE_POPUP)["open"])
+
+    def test_a_screen_in_the_line_pop_up_opens_its_card(self):
+        page = self.open()
+        self.click_line(page, "auth|ship")
+        page.click('#p-line .go[data-go="ship"]')
+        self.assertEqual(self.wait_for(page, "ship")["tabs"], ["Journey", "Screen card", "All screens"])
+        self.assertIn("sel", page.get_attribute('#tree .n[data-k="ship"]', "class"))
+        self.assertEqual(page.evaluate(LINE_POPUP)["lit"], [])
+
+    def test_the_open_line_pop_up_closes(self):
+        page = self.open()
+        for how, close in {"Escape": lambda: page.keyboard.press("Escape"), "the close button": lambda: page.click("#shut"),
+                           "the tree": lambda: page.mouse.click(LAPTOP[0] - 10, LAPTOP[1] - 60), "the title": lambda: page.click("h1")}.items():
+            with self.subTest(how):
+                self.click_line(page, "auth|ship")
+                close()
+                now = page.evaluate(LINE_POPUP)
+                self.assertEqual((now["open"], now["lit"]), (False, []))
+
+    def test_escape_puts_the_focus_on_a_screen_of_the_line(self):
+        page = self.open()
+        self.click_line(page, "auth|ship")
+        self.assertTrue(page.evaluate("!!document.activeElement.closest('#p-line')"), "the focus is on the card")
+        page.keyboard.press("Escape")
+        self.assertEqual(page.evaluate("document.activeElement.dataset.k"), "auth")
+
+    def test_a_platform_button_changes_the_ids_in_the_open_line_pop_up(self):
+        flow = template()
+        next(e for e in flow["screens"]["auth"]["elements"] if e["aid"] == "auth_sign_in_button")["ids"] = {"android": "signInButton"}
+        page = self.open(flow=flow)
+        box = self.click_line(page, "auth|ship")["box"]
+        page.click('[data-pl="android"]')
+        now = page.evaluate(LINE_POPUP)
+        self.assertEqual((now["open"], now["box"]), (True, box))
+        self.assertIn("signInButton", now["text"])
+
+    def test_a_click_on_a_line_replaces_an_open_screen_pop_up(self):
+        page = self.open()
+        self.click(page, "pdp")
+        key, at = next((k, p) for k in line_keys(template()) for p in [page.evaluate(LINE, [k, None])] if p)
+        page.mouse.click(*at)
+        self.assertTrue(self.wait_for_line(page, key)["shut"])
+
+    def test_the_line_pop_up_follows_its_line_when_the_window_changes(self):
+        page = self.open()
+        self.click_line(page, "auth|ship")
+        page.set_viewport_size({"width": 1024, "height": 768})
+        page.wait_for_timeout(300)
+        now = page.evaluate(LINE_POPUP)
+        x0, y0, x1, y1 = now["box"]
+        self.assertTrue(now["open"] and 0 <= x0 and 0 <= y0 and x1 <= 1024 and y1 <= 768, f"not in the window: {now['box']}")
+        self.assertLessEqual(x1 - x0, 520, "a line pop-up does not get the size of an open screen card")
+        self.assertEqual(now["lit"], ["auth|ship"])
+
+    def test_the_hover_area_is_wider_than_the_line(self):
+        beside = self.open().evaluate("""key => { const p = document.querySelector(`#tree .hit[data-line="${key}"]`), L = p.getTotalLength(), m = p.getScreenCTM();
+            const a = p.getPointAtLength(L / 2).matrixTransform(m), b = p.getPointAtLength(L / 2 + 1).matrixTransform(m), d = Math.hypot(b.x - a.x, b.y - a.y);
+            return [-5, 5].map(s => { const h = document.elementFromPoint(a.x - (b.y - a.y) / d * s, a.y + (b.x - a.x) / d * s)?.closest('#tree .hit');
+              return h ? h.dataset.line : ''; }); }""", "cart|pdp")
+        self.assertEqual(beside, ["cart|pdp", "cart|pdp"], "5 px beside the line, the mouse is on its hover area")
+
+    def test_the_screens_are_above_the_lines(self):
+        for flow in (None, signup()):
+            page = self.open(flow=flow)
+            owners = page.evaluate("""() => [...document.querySelectorAll('#tree .n')].map(g => { const r = g.querySelector('.ring').getBoundingClientRect(),
+                x = r.left + r.width / 2, y = r.top + r.height / 2, d = r.width / 2 - 3;
+                return [g.dataset.k, [[x, y], [x - d, y], [x + d, y], [x, y - d], [x, y + d]].map(([px, py]) => document.elementFromPoint(px, py)?.closest('#tree .n')?.dataset.k || '')]; })""")
+            for k, at in owners:
+                self.assertEqual(at, [k] * 5, f"a hover area is above the screen {k}")
+
+    def test_lines_have_no_hover_area_in_the_other_layouts(self):
+        page = self.open()
+        for layout in ("left", "top"):
+            with self.subTest(layout):
+                self.select(page, layout)
+                self.assertEqual(page.locator("#tree .hit").count(), 0)
+                x, y = page.evaluate("() => { const p = document.querySelector('#tree .e'), q = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM()); return [q.x, q.y]; }")
+                page.mouse.move(x, y, steps=5)
+                page.wait_for_timeout(400)
+                self.assertFalse(page.evaluate(LINE_POPUP)["open"])
+
+    def test_a_flow_without_lines_has_no_hover_areas(self):
+        flow = {"start": "a", "platforms": ["web"], "edges": [], "screens": {"a": {"id": "A-01", "name": "Only screen", "short": "Only",
+                "icon": "tag", "kind": "goal", "col": 0, "row": 0, "enter": {}, "exits": []}}}
+        self.assertEqual(self.open(flow=flow).locator("#tree .hit").count(), 0)
 
 
 # The header line and the panel of the ⓘ button, as the reader sees them. A part that is not shown is null.

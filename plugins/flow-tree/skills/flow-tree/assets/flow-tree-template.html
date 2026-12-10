@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="flow-tree 3">
+<meta name="generator" content="flow-tree 4">
 <!-- EDIT: page name, two to four words -->
 <title>Purchase Flow Tree</title>
 <style>
@@ -111,6 +111,9 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 #tree .ah{fill:var(--line)}
 #tree .ah.c{fill:var(--coral)}
 #tree .ah.w{fill:var(--lime)}
+/* The hover area of a line in Tree only: wider than the line, and below the screens. It shows only for the line of the open pop-up. */
+#tree .hit{fill:none;stroke:var(--lime);stroke-opacity:0;stroke-width:14;stroke-linecap:round;pointer-events:stroke;cursor:pointer}
+#tree .hit.open{stroke-opacity:.25}
 #tree .n{cursor:pointer;outline:none}
 #tree .ring{fill:var(--node);stroke:var(--line);stroke-width:2}
 #tree .detour .ring{stroke-dasharray:4 3}
@@ -261,7 +264,7 @@ th{color:var(--mute);font-weight:600}
 .panel.pop{display:flex;flex-direction:column;position:fixed;z-index:5;padding:0;overflow:hidden;border:1px solid var(--line);box-shadow:0 16px 48px rgba(0,20,16,.65);animation:pop .14s ease-out}
 @keyframes pop{from{opacity:0;transform:translateY(6px)}}
 .pop .tabs{display:none}
-.pop [role=tabpanel]{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;scroll-padding:14px;padding:14px 22px 22px}
+.pop [role=tabpanel],.pop #p-line{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;scroll-padding:14px;padding:14px 22px 22px}
 .pop h2{font-size:24px}
 .pop .zoom img,.pop .step>.zoom img{height:200px;max-width:100%}
 .pop .step.pic{grid-template-columns:minmax(0,1fr)}
@@ -272,6 +275,9 @@ th{color:var(--mute);font-weight:600}
 .pop .tabs button{flex:1 1 auto;padding:6px 8px}
 .pop.stay .shut{display:grid;place-items:center;position:absolute;top:14px;right:8px;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute)}
 .pop.stay .shut:hover{background:var(--well);color:var(--ink)}
+/* The card of a line has no tabs. Its title leaves room for the close button. */
+.panel.pop.line .tabs,.pop.line .hint span{display:none}
+.pop #p-line h2{padding-right:40px}
 .shut svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .pop table.stack thead,.pop table.stack td:empty{display:none}
 .pop table.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -289,7 +295,8 @@ th{color:var(--mute);font-weight:600}
 <div id="p-journey" role="tabpanel" aria-labelledby="t-journey"></div>
 <div id="p-screen" role="tabpanel" aria-labelledby="t-screen" hidden></div>
 <div id="p-rules" role="tabpanel" aria-labelledby="t-rules" hidden></div>
-<p class="hint">Click to keep this open and see the other tabs</p>
+<div id="p-line" hidden></div>
+<p class="hint">Click to keep this open<span> and see the other tabs</span></p>
 </section>
 </main>
 <p id="say" class="sr" aria-live="polite"></p>
@@ -1855,6 +1862,10 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEYS = Object.keys(D);
 const OUT = {};
 for (const k of KEYS) for (const x of D[k].exits || []) for (const o of x.out || []) OUT[o.id] = {k, x, o};
+// The lines of the tree. Two opposite edges are one line, with one hover area and one card. The key of a line is the keys of its two
+// screens, sorted, with "|" between them. A line has its directions [from, to, kind], each one time, in the order of EDGES.
+const lineKey = (a, b) => [a, b].sort().join('|'), LINES = new Map(), KIND = {m: 'Main path', d: 'Detour', r: 'Back to fix'};
+for (const [a, b, t] of EDGES) { const key = lineKey(a, b), dirs = LINES.get(key) || []; if (!dirs.some(d => d[0] === a && d[1] === b)) dirs.push([a, b, t]); LINES.set(key, dirs); }
 const enterHas = k => { const en = D[k].enter || {}; return en.req !== undefined || en.res !== undefined; };
 const exitHas = x => x.api && (x.req !== undefined || (x.out || []).some(o => o.res !== undefined));
 const screenHas = k => enterHas(k) || (D[k].exits || []).some(exitHas);
@@ -2158,6 +2169,8 @@ function draw(w) {
   let s = `<defs>${mk('am', '')}${mk('ac', 'c')}${mk('aw', 'w')}</defs>`;
   EDGES.forEach((e, i) => { const t = e[2]; s += `<path class="e ${t}" d="${g.line(e, i)}" marker-end="url(#a${t === 'r' ? 'c' : 'm'})"/>`; });
   EDGES.forEach((e, i) => { const [a, b, t] = e; if (w.edges.has(a + '>' + b)) s += `<path class="on ${t}${fresh === a + '>' + b ? ' fresh' : ''}" pathLength="1" d="${g.line(e, i)}" marker-end="url(#a${t === 'r' ? 'c' : 'w'})"/>`; });
+  // Tree only: a hover area for each line, in the order of EDGES. It comes after the lines and before the screens: the screens are above it.
+  if (lay === 'tree') EDGES.forEach((e, i) => { s += `<path class="hit" data-line="${E(lineKey(e[0], e[1]))}" d="${g.line(e, i)}"/>`; });
   for (const k of KEYS) {
     const n = D[k], p = g.at(k), cur = k === w.cur && !w.end, on = w.seen.has(k);
     const [tx, ty, ta] = {below: [p.x, p.y + R + 21, 'middle'], above: [p.x, p.y - R - 12, 'middle'], right: [p.x + R + 10, p.y + 5, 'start'], left: [p.x - R - 10, p.y + 5, 'end']}[g.spot(k)];
@@ -2196,19 +2209,24 @@ function pin() {
 // Tree only has no place for the text: it is a pop-up beside a screen. While the reader points at the screen, it shows the card.
 // After a click it stays open, with all its tabs. pop is null, or k: the screen of the card, at: the screen that it is beside
 // ('' for the link to the changes), stay: it stays open, and still: it also keeps its size and place.
-let pop = null, popTimer = 0, mouse = '', shutAt = '', far = 0;
+// The pop-up of a line has line: the key of the line, at: '', and on: [the index of its edge, a part of the length of the edge], the
+// place on the line that it is beside. lineTimer and waiting (the key of a line) are for a line that waits to open.
+let pop = null, popTimer = 0, mouse = '', shutAt = '', far = 0, lineTimer = 0, waiting = '';
 const pointing = () => !!pop && !pop.stay;
 const nodeOf = k => [...svg.querySelectorAll('.n')].find(g => g.dataset.k === k), rect = el => el.getBoundingClientRect();
 const later = (job, ms) => { clearTimeout(popTimer); popTimer = setTimeout(job, ms); };
 function putPop() {
   panel.classList.toggle('pop', !!pop);
   panel.classList.toggle('stay', !!pop && !pointing());
+  panel.classList.toggle('line', !!pop && !!pop.line);
   for (const g of svg.querySelectorAll('.n')) g.classList.toggle('open', !!pop && g.dataset.k === pop.at);
+  for (const h of svg.querySelectorAll('.hit')) h.classList.toggle('open', !!pop && h.dataset.line === pop.line);
   if (!pop) { panel.removeAttribute('style'); panel.removeAttribute('role'); return; }
   if (aboutPanel.matches(':popover-open')) aboutPanel.hidePopover();  // it is above the page, and it would hide a part of the card
   panel.setAttribute('role', 'dialog');
   if (pop.still) return;
-  const edge = 12, low = innerHeight - edge, own = rect(opener()), cx = (own.left + own.right) / 2, cy = (own.top + own.bottom) / 2;
+  // The card of a line is short: its pop-up never gets the size of an open screen card.
+  const edge = 12, low = innerHeight - edge, own = pop.on ? anchor() : rect(opener()), cx = (own.left + own.right) / 2, cy = (own.top + own.bottom) / 2, big = pop.stay && !pop.line;
   const arrow = (a, b) => EDGES.some(e => e[0] === a && e[1] === b);
   const others = KEYS.filter(k => k !== pop.at).map(k => ({r: rect(nodeOf(k)), cost: arrow(pop.at, k) ? 3 : arrow(k, pop.at) ? 1.5 : 1}));
   // The best place from this height down to the bottom of the window: next to its own screen, or right below it, but never on it.
@@ -2229,20 +2247,40 @@ function putPop() {
   const path = Math.max(...KEYS.filter(k => !D[k].col).map(k => rect(nodeOf(k)).bottom)) + 6;
   const under = Math.max(edge, Math.min(path, low - 260)), over = Math.max(edge, Math.min(rect(box).top + edge, low - 440));
   let spot = best(false, under, cx, 520, 440, 360);
-  if (pop.stay) spot = best(true, over, spot ? spot.x + spot.w / 2 : cx, 600, 520, 440, 360) || best(true, under, cx, 520, 440, 360) || best(true, over, cx, 280, 220);
+  if (big) spot = best(true, over, spot ? spot.x + spot.w / 2 : cx, 600, 520, 440, 360) || best(true, under, cx, 520, 440, 360) || best(true, over, cx, 280, 220);
   spot = spot || best(false, under, cx, 280, 220) || {x: edge, w: Math.min(520, innerWidth - 2 * edge), top: under};
-  const most = Math.min(pop.stay ? 760 : 560, low - spot.top), px = v => f(v) + 'px';
-  Object.assign(panel.style, {left: px(spot.x), width: px(spot.w), maxHeight: px(most), height: pop.stay ? px(most) : ''});
-  const high = pop.stay ? most : panel.offsetHeight;
+  const most = Math.min(big ? 760 : 560, low - spot.top), px = v => f(v) + 'px';
+  Object.assign(panel.style, {left: px(spot.x), width: px(spot.w), maxHeight: px(most), height: big ? px(most) : ''});
+  const high = big ? most : panel.offsetHeight;
   Object.assign(panel.style, {height: px(high), top: px(Math.max(spot.top, Math.min(low - high, cy - high / 2)))});
 }
-const opener = () => nodeOf(pop.at) || $('#about');
+const opener = () => nodeOf(pop.on ? EDGES[pop.on[0]][0] : pop.at) || $('#about');
 function peek(k) { pop = {k, at: k, stay: false}; fill(); $('#p-screen').scrollTop = 0; putPop(); }
+// A line: the pop-up is beside the place on the line that is nearest to the point x, y of the window. It keeps that place as [the index
+// of the edge, a part of its length]: thus it follows the line when the tree is drawn again or gets a different size.
+const lineSpot = (key, x, y) => {
+  let near = [0, 0], d = Infinity;
+  svg.querySelectorAll('.hit').forEach((p, i) => {
+    if (p.dataset.line !== key) return;
+    const L = p.getTotalLength(), m = p.getScreenCTM();
+    for (let s = 0; s <= 60; s++) { const q = p.getPointAtLength(L * s / 60).matrixTransform(m), e = Math.hypot(q.x - x, q.y - y); if (e < d) { d = e; near = [i, s / 60]; } }
+  });
+  return near;
+};
+const anchor = () => {
+  const p = svg.querySelectorAll('.hit')[pop.on[0]];
+  if (!p) return rect(opener());
+  const q = p.getPointAtLength(p.getTotalLength() * pop.on[1]).matrixTransform(p.getScreenCTM());
+  return {left: q.x - 12, right: q.x + 12, top: q.y - 12, bottom: q.y + 12};
+};
+function peekLine(key, x, y) { clearTimeout(popTimer); far = 0; pop = {line: key, at: '', on: lineSpot(key, x, y), stay: false}; fill(); $('#p-line').scrollTop = 0; putPop(); }
 function keep(still) {
   // The reader clicked the screen, or something in the pop-up. Then it also stays in its place, and the text does not move under the mouse.
   const part = $('#p-screen'), y = part.offsetTop;
   clearTimeout(timer);
   clearTimeout(popTimer);
+  // The card of a line has no tabs: its pop-up stays in its place, with its size.
+  if (pop.line) { Object.assign(pop, {stay: true, still: true}); putPop(); return; }
   Object.assign(pop, {stay: true, still});
   st.sel = pop.k;
   st.tab = 'screen';
@@ -2252,6 +2290,8 @@ function keep(still) {
 }
 function shut(back) {
   clearTimeout(popTimer);
+  clearTimeout(lineTimer);
+  waiting = '';
   if (!pop) return;
   const from = back === true && panel.contains(document.activeElement) && opener();
   pop = null;
@@ -2308,6 +2348,9 @@ function a11y(k) {
   return h;
 }
 
+// What an outcome does, as lines of a card: the text that the user sees, the events, the saved data, the spoken text and the focus
+const facts = (k, o) => `${o.note ? `<div>${F(o.note)}</div>` : ''}${evs(o).map(it => `<div>Event <code>${E(it.ev)}</code>${by(it)}</div>`).join('')}${o.save ? `<div>Saves ${F(o.save)}</div>` : ''}${o.announce ? `<div>Announces “${E(o.announce)}”</div>` : ''}${o.focus ? `<div>Focus → ${focusHtml(landsOn(k, o), o.focus)}</div>` : ''}`;
+
 function card(k) {
   const n = D[k], en = n.enter || {};
   const badge = (n.system ? '<span class="badge">System</span>' : '') + (n.kind === 'detour' || n.kind === 'goal' ? `<span class="badge">${n.kind === 'goal' ? 'Goal' : 'Detour'}</span>` : '');
@@ -2318,8 +2361,27 @@ function card(k) {
   h += `<h3>On enter</h3><dl class="kv">${n.aid ? `<dt>Screen</dt><dd><code>${E(n.aid)}</code></dd>` : ''}<dt>API</dt><dd>${en.api ? `<code>${E(en.api)}</code>` : 'None'}${en.note ? `<div class="sub">${F(en.note)}</div>` : ''}</dd><dt>Event</dt><dd>${evs(en).length ? evs(en).map(it => `<code>${E(it.ev)}</code>${by(it)}`).join('<br>') : 'None'}</dd></dl>${enterHttp(n)}`;
   if (en.warn) h += `<p class="note warn">${F(en.warn)}</p>`;
   h += a11y(k) + '<h3>Exits</h3>';
-  h += (n.exits || []).map(x => `<div class="exit"><p><b>${E(x.act)}</b>${conds(x)}${aidTag(k, x)}</p>${x.api ? `<p class="api"><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''}</p>` : ''}<ul class="outs">${x.out.map(o => `<li>${chip(o)}${o.cond ? `<em>[${E(o.cond)}]</em> ` : ''}${o.to && o.to !== k ? `→ <button class="go" data-go="${E(o.to)}">${E(D[o.to].id)} ${E(D[o.to].name)}</button>` : E(o.end ? '→ ' + o.end : 'Stays here')}${o.note ? `<div>${F(o.note)}</div>` : ''}${evs(o).map(it => `<div>Event <code>${E(it.ev)}</code>${by(it)}</div>`).join('')}${o.save ? `<div>Saves ${F(o.save)}</div>` : ''}${o.announce ? `<div>Announces “${E(o.announce)}”</div>` : ''}${o.focus ? `<div>Focus → ${focusHtml(landsOn(k, o), o.focus)}</div>` : ''}</li>`).join('')}</ul>${x.api ? http('Request and responses', x.api, x.req, x.out.map(o => [o.code, o.res])) : ''}</div>`).join('') || '<p class="sub">No exits: the flow ends here.</p>';
+  h += (n.exits || []).map(x => `<div class="exit"><p><b>${E(x.act)}</b>${conds(x)}${aidTag(k, x)}</p>${x.api ? `<p class="api"><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''}</p>` : ''}<ul class="outs">${x.out.map(o => `<li>${chip(o)}${o.cond ? `<em>[${E(o.cond)}]</em> ` : ''}${o.to && o.to !== k ? `→ <button class="go" data-go="${E(o.to)}">${E(D[o.to].id)} ${E(D[o.to].name)}</button>` : E(o.end ? '→ ' + o.end : 'Stays here')}${facts(k, o)}</li>`).join('')}</ul>${x.api ? http('Request and responses', x.api, x.req, x.out.map(o => [o.code, o.res])) : ''}</div>`).join('') || '<p class="sub">No exits: the flow ends here.</p>';
   if (n.extra) h += `<p class="note">${F(n.extra)}</p>`;
+  return h;
+}
+
+// The card of a line: the steps that go along it, from the outcomes of its first screen. Two opposite lines have one card, with a
+// part for each direction. The names of the two screens open their cards.
+function lineCard(key) {
+  const dirs = LINES.get(key) || [], two = dirs.length > 1;
+  if (!dirs.length) return '';
+  const name = k => `${D[k].id} ${D[k].short || D[k].name}`, link = k => `<button class="go" data-go="${E(k)}" data-at="${E(k)}">${E(name(k))}</button>`;
+  const badge = t => KIND[t] ? `<span class="badge">${KIND[t]}</span>` : '';
+  const steps = ([a, b]) => (D[a].exits || []).flatMap(x => (x.out || []).filter(o => o.to === b).map(o => [x, o]));
+  const used = id => { const l = PRE.filter(p => (p.steps || []).includes(id)).map(p => `“${E(p.label)}”`); return l.length ? `<div>Used in the example path${l.length > 1 ? `s ${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : ` ${l[0]}`}</div>` : ''; };
+  const [a, b, t] = dirs[0], n = dirs.reduce((sum, d) => sum + steps(d).length, 0);
+  let h = `<h2 class="now" tabindex="-1">${link(a)} ${two ? '⇄' : '→'} ${link(b)}${two ? '' : badge(t)}</h2><p class="sub">${n} step${n === 1 ? '' : 's'}</p>`;
+  for (const d of dirs) {
+    const [from, to] = d, list = steps(d);
+    if (two) h += `<h3>${E(name(from))} → ${E(name(to))}${badge(d[2])}</h3>`;
+    h += list.length ? `<ul class="outs">${list.map(([x, o]) => `<li><b>${E(x.act)}</b>${conds(x)}${aidTag(from, x)}${x.api ? `<div><code>${E(x.api)}</code>${x.apinote ? ' ' + F(x.apinote) : ''} ${chip(o)}${o.cond ? ` <em>[${E(o.cond)}]</em>` : ''}</div>` : o.cond ? `<div><em>[${E(o.cond)}]</em></div>` : ''}${facts(from, o)}${used(o.id)}</li>`).join('')}</ul>` : `<p class="sub">No exit of ${E(D[from].id)} goes to ${E(D[to].id)}.</p>`;
+  }
   return h;
 }
 
@@ -2412,6 +2474,10 @@ function rules() {
 }
 
 function fill(w) {
+  // The card of a line has no tabs: it is in its own part of the pop-up.
+  const lc = $('#p-line'), line = !!pop && !!pop.line;
+  lc.hidden = !line;
+  if (line) { for (const t of ['journey', 'screen', 'rules']) $('#p-' + t).hidden = true; lc.dataset.line = pop.line; lc.innerHTML = lineCard(pop.line); return; }
   const tab = pointing() ? 'screen' : st.tab;
   for (const t of ['journey', 'screen', 'rules']) {
     const on = tab === t, b = $('#t-' + t);
@@ -2439,7 +2505,7 @@ function render() {
   putPop();
 }
 
-const focusNow = () => { const h = $('[role=tabpanel]:not([hidden]) .now'); if (h) h.focus({preventScroll: true}); };
+const focusNow = () => { const h = $('[role=tabpanel]:not([hidden]) .now, #p-line:not([hidden]) .now'); if (h) h.focus({preventScroll: true}); };
 function advance(id) {
   const from = walk(st.steps, st.from).cur;
   st.steps = st.steps.concat(id);
@@ -2548,6 +2614,17 @@ svg.addEventListener('pointerover', e => {
   if (pop && pop.k === g.dataset.k) clearTimeout(popTimer); else later(() => peek(g.dataset.k), 150);
 });
 svg.addEventListener('pointerout', e => { const g = topicOf(e.target); if (g && g !== topicOf(e.relatedTarget)) leave(e); });
+// A line opens its card when the mouse stops on it for 150 ms: while the mouse moves on the line, the line waits again. Thus a mouse on
+// its way across a line, for example to the pop-up of a screen, opens nothing. After Esc, a line opens again only after the mouse leaves it.
+const lineOf = el => el && el.closest ? el.closest('#tree .hit') : null;
+const waitOn = (key, x, y) => { clearTimeout(lineTimer); waiting = key; lineTimer = setTimeout(() => { waiting = ''; peekLine(key, x, y); }, 150); };
+svg.addEventListener('pointerover', e => {
+  const h = lineOf(e.target), from = lineOf(e.relatedTarget);
+  if (!h || (from && from.dataset.line === h.dataset.line) || e.pointerType === 'touch' || layNow() !== 'tree' || e.clientX + ',' + e.clientY === shutAt || (pop && pop.stay)) return;
+  if (pop && pop.line === h.dataset.line) { far = 0; clearTimeout(popTimer); } else waitOn(h.dataset.line, e.clientX, e.clientY);
+});
+svg.addEventListener('pointermove', e => { const h = lineOf(e.target); if (h && waiting === h.dataset.line) waitOn(waiting, e.clientX, e.clientY); });
+svg.addEventListener('pointerout', e => { const h = lineOf(e.target), to = lineOf(e.relatedTarget); if (h && !(to && to.dataset.line === h.dataset.line)) { clearTimeout(lineTimer); waiting = ''; leave(e); } });
 panel.addEventListener('pointerenter', () => { if (pop) { far = 0; clearTimeout(popTimer); } });
 panel.addEventListener('pointerleave', leave);
 addEventListener('pointermove', e => {
@@ -2559,8 +2636,13 @@ addEventListener('pointermove', e => {
   far = now;
 });
 // A click beside the pop-up closes it. The platform buttons do not: they change its text.
-for (const part of [$('header'), main]) part.addEventListener('click', e => { if (!e.target.closest('#panel,#plat,#tree .n')) shut(); }, true);
-svg.addEventListener('click', e => { const g = topicOf(e.target), k = g && g.dataset.k; if (pointing() && pop.k === k) { keep(); focusNow(); } else if (g) select(k, k); });
+for (const part of [$('header'), main]) part.addEventListener('click', e => { if (!e.target.closest('#panel,#plat,#tree .n,#tree .hit')) shut(); }, true);
+svg.addEventListener('click', e => {
+  // A click or a tap on a line opens its card, and the card stays open.
+  const h = lineOf(e.target);
+  if (h && layNow() === 'tree') { clearTimeout(lineTimer); waiting = ''; if (!(pop && pop.line === h.dataset.line)) peekLine(h.dataset.line, e.clientX, e.clientY); keep(true); focusNow(); return; }
+  const g = topicOf(e.target), k = g && g.dataset.k; if (pointing() && pop.k === k) { keep(); focusNow(); } else if (g) select(k, k);
+});
 svg.addEventListener('keydown', e => { const g = topicOf(e.target); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(g.dataset.k, g.dataset.k); } });
 paths.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) play(+b.dataset.p); });
 platBox.addEventListener('click', e => { const b = e.target.closest('[data-pl]'); if (b) { st.pl = b.dataset.pl; render(); say('Showing ' + PLAT[st.pl].name); } });
@@ -2622,7 +2704,7 @@ panel.addEventListener('click', e => {
   else if (b.dataset.img) lbOpen(b.dataset.img, +b.dataset.i);
   else if (b.dataset.http) { st.http = !st.http; render(); const t = $('[role=tabpanel]:not([hidden]) [data-http]'); if (t) t.focus(); }
   else if (b.dataset.o) step(b.dataset.o);
-  else if (b.dataset.go) select(b.dataset.go);
+  else if (b.dataset.go) select(b.dataset.go, b.dataset.at);  // a screen in the card of a line opens beside that screen
   else if (b.id === 'undo') { clearTimeout(timer); st.steps = st.steps.slice(0, -1); fresh = ''; st.sel = walk(st.steps, st.from).cur; render(); say('Step undone'); focusNow(); }
   else if (b.id === 'reset') { clearTimeout(timer); st = Object.assign({}, st, {steps: [], from: '', sel: START, tab: 'journey', p: -1}); fresh = ''; render(); say('Back at the start'); focusNow(); }
   else if (b.dataset.entry !== undefined) { clearTimeout(timer); const id = ENTRY[b.dataset.entry] ? b.dataset.entry : ''; st = Object.assign({}, st, {steps: [], from: id, tab: 'journey', p: -1}); st.sel = walk([], id).cur; fresh = ''; render(); say(id ? `Opened from ${ENTRY[id].label || id}: ${D[st.sel].id} ${D[st.sel].name}` : 'Back at the start'); focusNow(); }

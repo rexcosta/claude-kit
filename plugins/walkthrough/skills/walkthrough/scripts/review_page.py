@@ -38,7 +38,7 @@ def states(review: Dict[str, Any], item_hashes: Dict[str, str]) -> Dict[str, Tup
         elif kind == "pick":
             label = "Approved: option %s" % last.get("option")
             section = by_commit.get(item.get("applied", {}).get("commit"))
-            if section:
+            if section and "." in item_id:  # a step item; a commit item is not "in" its own commit
                 label += " (in %s)" % section
             found[item_id] = ("approved", label)
         else:

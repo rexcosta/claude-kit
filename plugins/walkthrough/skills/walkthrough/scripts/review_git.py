@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from review_diff import EditError, Part, apply_edits, diff_parts
 
@@ -37,26 +37,26 @@ class FileDiff:
 
 
 def _run(repo: str, args: Tuple[str, ...], data: Optional[bytes] = None,
-         literal: bool = True) -> "subprocess.CompletedProcess[bytes]":
+         literal: bool = True, env: Optional[Mapping[str, str]] = None) -> "subprocess.CompletedProcess[bytes]":
     magic = ["--literal-pathspecs"] if literal else []  # check-ignore rejects pathspec magic
     try:
         return subprocess.run(
             ["git", *magic, "-c", "core.quotePath=false", "-C", repo, *args],
-            input=data if data is not None else b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            input=data if data is not None else b"", env=dict(os.environ, **env) if env else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
         raise GitError("cannot run git: %s" % e)
 
 
-def git_bytes(repo: str, *args: str) -> bytes:
-    run = _run(repo, args)
+def git_bytes(repo: str, *args: str, env: Optional[Mapping[str, str]] = None) -> bytes:
+    run = _run(repo, args, env=env)
     if run.returncode != 0:
         raise GitError("git %s failed: %s" % (" ".join(args), run.stderr.decode("utf-8", "replace").strip()))
     return run.stdout
 
 
-def git(repo: str, *args: str, data: Optional[bytes] = None) -> str:
-    """Run git in `repo`; return stdout as text (the newline at the end stays)."""
-    run = _run(repo, args, data)
+def git(repo: str, *args: str, data: Optional[bytes] = None, env: Optional[Mapping[str, str]] = None) -> str:
+    """Run git in `repo`; return stdout as text (the newline at the end stays). `env` is added to the environment."""
+    run = _run(repo, args, data, env=env)
     if run.returncode != 0:
         raise GitError("git %s failed: %s" % (" ".join(args), run.stderr.decode("utf-8", "replace").strip()))
     return run.stdout.decode("utf-8", "replace")
@@ -96,7 +96,7 @@ def default_base_ref(repo: str) -> str:
 
 def commits(repo: str, base: str, head: str) -> List[Commit]:
     """The commits of base..head, oldest first, merges included."""
-    out = git(repo, "log", "--reverse", "--topo-order", "--format=%H%x00%P%x00%B%x01", base + ".." + head)
+    out = git(repo, "-c", "i18n.logOutputEncoding=UTF-8", "log", "--no-show-signature", "--reverse", "--topo-order", "--format=%H%x00%P%x00%B%x01", base + ".." + head)
     found = []  # type: List[Commit]
     for record in out.split("\x01"):
         record = record.lstrip("\n")

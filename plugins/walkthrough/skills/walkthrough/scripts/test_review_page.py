@@ -113,14 +113,17 @@ class BuildTest(PageCase):
         review = {"sections": [{"id": "c1", "commit": "aaa", "steps": []}], "items": {
             "a": {"thread": [{"version": 1, "answer": "auto", "item": "b", "option": 1, "hash": "9"}]},
             "b": {"thread": [{"version": 1, "answer": "auto", "item": "b", "option": 1, "hash": "1"}]},
-            "p": {"thread": [{"version": 1, "answer": "pick", "option": 2, "hash": "1"}],
-                  "applied": {"version": 2, "option": 2, "head": "h", "commit": "aaa"}},
+            "c1.s1": {"thread": [{"version": 1, "answer": "pick", "option": 2, "hash": "1"}],
+                      "applied": {"version": 2, "option": 2, "head": "h", "commit": "aaa"}},
+            "c1": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1"}],
+                   "applied": {"version": 2, "commit": "aaa"}},
             "q": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1"}]},
         }}
-        got = review_page.states(review, {"a": "1", "b": "1", "p": "1", "q": "1", "r": "1"})
+        got = review_page.states(review, {"a": "1", "b": "1", "c1.s1": "1", "c1": "1", "q": "1", "r": "1"})
         self.assertEqual(got["a"], ("changed", "Changed since you approved: look again"))
         self.assertEqual(got["b"], ("approved", "Approved: you picked this code"))
-        self.assertEqual(got["p"], ("approved", "Approved: option 2 (in c1)"))
+        self.assertEqual(got["c1.s1"], ("approved", "Approved: option 2 (in c1)"))
+        self.assertEqual(got["c1"], ("approved", "Approved: option 1"))  # a commit item is not "in" its own commit
         self.assertEqual(got["q"], ("approved", "Approved: option 1"))
         self.assertEqual(got["r"], ("open", "Open"))
 

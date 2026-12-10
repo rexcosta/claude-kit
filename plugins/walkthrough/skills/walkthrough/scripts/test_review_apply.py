@@ -3,17 +3,23 @@
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
 """
+import contextlib
+import copy
+import io
 import os
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import fixture
 import review_answers
+import review_apply
 import review_file
 import review_page
-from review_apply import apply_pick
+from review_apply import apply_pick, reword
 from review_file import ReviewError
-from review_git import option_result
+from review_git import GitError, git, git_bytes, option_result
 
 
 class ApplyCase(unittest.TestCase):
@@ -220,6 +226,265 @@ class TestTheCommitOfAPick(ApplyCase):
         self.cut_new("c5")
         data, states = self.build()
         self.assertEqual({states[s["id"]][0] for s in data["sections"][-1]["steps"]}, {"open"})
+
+
+class TestReword(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = os.path.realpath(self._tmp.name)
+        self.config = config = os.path.join(tmp, "empty-gitconfig")
+        open(config, "w").close()
+        env = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Tester", "GIT_AUTHOR_EMAIL": "tester@example.com",
+            "GIT_COMMITTER_NAME": "Tester", "GIT_COMMITTER_EMAIL": "tester@example.com"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.shas, self.folder, _ = fixture.make_page(tmp)
+        self.repo = self.shas["repo"]
+        fixture.with_options(self.folder)
+        self.review = review_file.load(self.folder)
+        text = "walkthrough-answers fixture branch v2 %s\npick c1 1\npick branch 1\n" % self.review["pages"]["2"]["build"]
+        review_answers.record(self.review, review_answers.parse(text), text)
+
+    def git(self, *args):
+        return fixture.run_git(self.repo, *args)
+
+    def test_reword_changes_the_messages_and_keeps_the_trees(self):
+        old = self.git("rev-list", "--reverse", "--topo-order", "main..feature").split()
+        lines = reword(self.review, self.repo)
+        new = self.git("rev-list", "--reverse", "--topo-order", "main..f1-and-extra").split()
+        self.assertEqual(len(old), len(new))
+        self.assertEqual(lines[-1], "Not pushed.")
+        self.assertEqual(lines[0], "c1: %s \u2192 %s" % (self.shas["c1"][:7], new[0][:7]))
+        self.assertEqual(self.git("log", "-1", "--format=%B", new[0]),
+                         "Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.")
+        self.assertTrue(self.git("cat-file", "commit", new[0]).endswith("f1 returns 100. extra() returns 0."))
+        for o, n in zip(old, new):
+            self.assertEqual(self.git("rev-parse", o + "^{tree}"), self.git("rev-parse", n + "^{tree}"))
+        self.assertEqual(self.git("log", "-1", "--format=%s", new[1]), "Add a big test file and a script tag")
+        merge = new[3]
+        self.assertEqual(self.git("rev-parse", merge + "^2"), self.shas["main"])
+        self.assertEqual(self.git("rev-parse", merge + "^1"), new[2])
+        self.assertEqual(self.git("log", "-1", "--format=%an <%ae> %ad", "--date=raw", new[0]),
+                         self.git("log", "-1", "--format=%an <%ae> %ad", "--date=raw", old[0]))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual([s["commit"] for s in self.review["sections"]], [new[0], new[1], new[2], new[4]])
+        self.assertEqual(self.review["branch"]["head"], new[4])
+        self.assertEqual(self.review["items"]["c1"]["applied"], {"version": 3, "commit": new[0]})
+
+    def test_reword_keeps_the_other_messages_byte_for_byte(self):
+        old = self.git("cat-file", "commit", self.shas["c2"]).split("\n\n", 1)[1]
+        reword(self.review, self.repo)
+        new = self.git("rev-list", "--reverse", "--topo-order", "main..f1-and-extra").split()[1]
+        self.assertEqual(self.git("cat-file", "commit", new).split("\n\n", 1)[1], old)
+
+    def test_reword_renames_the_branch(self):
+        lines = reword(self.review, self.repo)
+        self.assertIn("Renamed the branch feature to f1-and-extra.", lines)
+        self.git("rev-parse", "--verify", "refs/heads/f1-and-extra")
+        with self.assertRaises(Exception):
+            self.git("rev-parse", "--verify", "refs/heads/feature")
+        self.assertEqual(self.review["branch"]["name"], "f1-and-extra")
+        self.assertEqual(self.review["items"]["branch"]["applied"], {"version": 3, "name": "f1-and-extra"})
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD"), "f1-and-extra")
+
+    def unchanged(self, ref, sections, head):
+        self.assertEqual(self.git("rev-parse", ref), head)
+        self.assertEqual([s["commit"] for s in self.review["sections"]], sections)
+        self.assertEqual(self.review["branch"]["head"], self.shas["c4"])
+
+    def test_reword_refuses_a_moved_branch_and_a_dirty_worktree(self):
+        before = self.git("rev-parse", "feature")
+        sections = [s["commit"] for s in self.review["sections"]]
+        with open(os.path.join(self.repo, "app.py"), "a", encoding="utf-8") as f:
+            f.write("# changed\n")
+        with self.assertRaisesRegex(ReviewError, "has changes. Commit or stash them first."):
+            reword(self.review, self.repo)
+        self.unchanged("feature", sections, before)
+        self.git("checkout", "app.py")
+        self.git("commit", "--allow-empty", "-m", "x")
+        with self.assertRaisesRegex(ReviewError, "Run update first."):
+            reword(self.review, self.repo)
+        self.assertNotEqual(self.git("rev-parse", "feature"), before)
+        self.assertEqual(self.review["branch"]["name"], "feature")
+        self.assertNotIn("applied", self.review["items"]["c1"])
+        self.git("rev-parse", "--verify", "refs/heads/feature")
+
+    def test_reword_refuses_a_name_that_is_taken(self):
+        self.git("branch", "f1-and-extra", "main")
+        with self.assertRaisesRegex(ReviewError, "f1-and-extra"):
+            reword(self.review, self.repo)
+        self.unchanged("feature", [s["commit"] for s in self.review["sections"]], self.shas["c4"])
+        self.assertNotIn("applied", self.review["items"]["c1"])
+
+    def test_reword_refuses_a_name_that_clashes_with_another_branch(self):
+        sections = [s["commit"] for s in self.review["sections"]]
+        for taken in ("f1-and-extra/x", "f1-and-extra"):
+            self.git("branch", taken, "main")
+            with self.assertRaisesRegex(ReviewError, "Choose another name"):
+                reword(self.review, self.repo)
+            self.unchanged("feature", sections, self.shas["c4"])
+            self.git("branch", "-D", taken)
+        self.review["items"]["branch"]["thread"][-1]["picked"]["text"] = "f1-and-extra/y"
+        self.git("branch", "f1-and-extra", "main")
+        with self.assertRaisesRegex(ReviewError, "Choose another name"):
+            reword(self.review, self.repo)
+        self.unchanged("feature", sections, self.shas["c4"])
+
+    def test_a_failed_rename_puts_the_branch_back(self):
+        sections = [s["commit"] for s in self.review["sections"]]
+        real = review_apply.git
+
+        def fail_on_rename(repo, *args, **kwargs):
+            if args[0] == "branch":
+                raise GitError("git branch failed")
+            return real(repo, *args, **kwargs)
+        with mock.patch("review_apply.git", side_effect=fail_on_rename):
+            with self.assertRaisesRegex(ReviewError, "Cannot rename the branch feature: git branch failed"):
+                reword(self.review, self.repo)
+        self.unchanged("feature", sections, self.shas["c4"])
+        self.assertEqual(self.review["branch"]["name"], "feature")
+        self.assertNotIn("applied", self.review["items"]["c1"])
+        self.assertNotIn("applied", self.review["items"]["branch"])
+
+    def test_a_review_without_a_local_branch(self):
+        self.review["branch"]["name"] = "gone"
+        with self.assertRaisesRegex(ReviewError, "There is no local branch gone. Check it out first."):
+            reword(self.review, self.repo)
+
+    def test_commits_before_the_picked_one_keep_their_shas(self):
+        for item_id in ("c1", "branch"):
+            self.review["items"][item_id]["thread"].pop()
+        self.review["items"]["c3"] = {"thread": [{"version": 2, "answer": "pick", "option": 1, "hash": "x",
+                                                  "picked": {"text": "Change the logo"}}]}
+        old = self.git("rev-list", "--reverse", "--topo-order", "main..feature").split()
+        lines = reword(self.review, self.repo)
+        new = self.git("rev-list", "--reverse", "--topo-order", "main..feature").split()
+        self.assertEqual(new[:2], old[:2])
+        self.assertNotEqual(new[2], old[2])
+        self.assertEqual(lines[0], "c3: %s → %s" % (old[2][:7], new[2][:7]))
+        self.assertEqual(git_bytes(self.repo, "log", "-1", "--format=%B", new[2]), b"Change the logo\n\n")
+
+    def commit_on_top(self, message, env=None):
+        tip = self.git("rev-parse", "feature")
+        full = {"GIT_AUTHOR_DATE": "@1000 -0530", "GIT_COMMITTER_DATE": "@1000 -0530"}
+        full.update(env or {})
+        new = git(self.repo, "commit-tree", tip + "^{tree}", "-p", tip, "-F", "-", data=message, env=full).strip()
+        self.git("update-ref", "refs/heads/feature", new, tip)
+        self.shas["c4"] = new  # the head of the review
+        review_file.update(self.review, self.repo)
+        return new
+
+    def rewritten(self):
+        return self.git("rev-list", "--reverse", "--topo-order", "main..f1-and-extra").split()
+
+    def message_bytes(self, sha):
+        return git_bytes(self.repo, "cat-file", "commit", sha).split(b"\n\n", 1)[1]
+
+    def test_messages_after_the_picked_commit_stay_byte_for_byte(self):
+        a = self.commit_on_top(b"No final newline")
+        b = self.commit_on_top(b"Blank lines at the end\n\n\n")
+        reword(self.review, self.repo)
+        new = self.rewritten()
+        for old, now in zip((a, b), new[-2:]):
+            self.assertNotEqual(old, now)
+            self.assertEqual(self.message_bytes(now), self.message_bytes(old))
+        self.assertEqual(self.message_bytes(new[-2]), b"No final newline")
+        self.assertEqual(self.message_bytes(new[-1]), b"Blank lines at the end\n\n\n")
+        self.assertEqual(self.message_bytes(new[0]), b"Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.\n")
+
+    def test_the_user_config_does_not_change_the_new_commits(self):
+        with open(self.config, "w") as f:
+            f.write("[log]\n\tshowSignature = true\n[i18n]\n\tlogOutputEncoding = ISO-8859-1\n")
+        env = {"GIT_AUTHOR_NAME": "José Ñ", "GIT_AUTHOR_EMAIL": "jose@example.com"}
+        a = self.commit_on_top("Café\n".encode("utf-8"), env)  # the author date is before 1973
+        reword(self.review, self.repo)
+        now = self.rewritten()[-1]
+        old_header = git_bytes(self.repo, "cat-file", "commit", a).split(b"\n\n", 1)[0]
+        new_header = git_bytes(self.repo, "cat-file", "commit", now).split(b"\n\n", 1)[0]
+        author = [x for x in new_header.split(b"\n") if x.startswith(b"author ")]
+        self.assertEqual(author, [x for x in old_header.split(b"\n") if x.startswith(b"author ")])
+        self.assertEqual(author, ["author José Ñ <jose@example.com> 1000 -0530".encode("utf-8")])
+        self.assertNotIn(b"encoding", new_header)
+
+    def test_a_commit_keeps_its_own_encoding(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "i18n.commitEncoding", "GIT_CONFIG_VALUE_0": "ISO-8859-1"}
+        a = self.commit_on_top(b"Caf\xe9\n", env)
+        reword(self.review, self.repo)
+        now = self.rewritten()[-1]
+        self.assertIn(b"\nencoding ISO-8859-1\n", git_bytes(self.repo, "cat-file", "commit", now))
+        self.assertEqual(self.message_bytes(now), self.message_bytes(a))
+        self.assertEqual(self.message_bytes(now), b"Caf\xe9\n")
+
+    def test_a_picked_option_that_was_applied_follows_the_rewrite(self):
+        item = self.review["items"]["c1.s1"]
+        picked = next(e for e in item["thread"] if "options" in e)["options"][1]
+        item["thread"].append({"version": 3, "answer": "pick", "option": 2, "hash": "x", "picked": picked})
+        apply_pick(self.review, self.repo, "c1.s1")
+        self.git("commit", "-am", "Use a constant in f1")
+        review_file.update(self.review, self.repo)
+        old_head = self.review["branch"]["head"]
+        self.assertEqual(review_page.states(self.review, {"c1.s1": "x"})["c1.s1"][1], "Approved: option 2 (in c5)")
+        reword(self.review, self.repo)
+        new = self.rewritten()
+        applied = item["applied"]
+        self.assertEqual(applied["commit"], self.review["sections"][-1]["commit"])
+        self.assertEqual(applied["commit"], new[-1])
+        self.assertEqual(applied["head"], new[-2])
+        self.assertNotEqual(applied["head"], old_head)
+        self.assertEqual(review_page.states(self.review, {"c1.s1": "x"})["c1.s1"][1], "Approved: option 2 (in c5)")
+        self.assertEqual(review_page.states(self.review, {"c1": "x"})["c1"][1], "Approved: option 1")
+
+    def test_reword_renames_to_a_name_below_and_above_the_old_one(self):
+        self.review["items"]["branch"]["thread"][-1]["picked"]["text"] = "feature/v2"
+        self.assertIn("Renamed the branch feature to feature/v2.", reword(self.review, self.repo))
+        self.git("rev-parse", "--verify", "refs/heads/feature/v2")
+        self.review["items"]["branch"]["thread"].append(
+            {"version": 4, "answer": "pick", "option": 1, "hash": "x", "picked": {"text": "feature"}})
+        self.assertIn("Renamed the branch feature/v2 to feature.", reword(self.review, self.repo))
+        self.git("rev-parse", "--verify", "refs/heads/feature")
+
+    def test_a_rename_that_git_half_does_is_undone(self):
+        sections = [s["commit"] for s in self.review["sections"]]
+        with open(os.path.join(self.repo, ".git", "config.lock"), "w") as f:
+            f.write("")
+        with self.assertRaisesRegex(ReviewError, "(?s)Cannot rename the branch feature: .*lock config.*The branch is as it was."):
+            reword(self.review, self.repo)
+        self.unchanged("feature", sections, self.shas["c4"])
+        self.assertEqual(self.git("branch", "--list", "f1-and-extra"), "")
+        self.assertNotIn("applied", self.review["items"]["branch"])
+
+    def make_signing_key(self, sign):
+        key = os.path.join(os.path.dirname(self.config), "key")
+        if not os.path.exists(key):
+            subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", key, "-q"], check=True)
+        with open(self.config, "w") as f:
+            f.write("[gpg]\n\tformat = ssh\n[user]\n\tsigningKey = %s\n[commit]\n\tgpgSign = %s\n" % (key, sign))
+
+    def test_reword_signs_the_new_commits_only_when_the_user_signs(self):
+        for sign in ("false", "true"):
+            self.make_signing_key(sign)
+            review = copy.deepcopy(self.review)
+            reword(review, self.repo)
+            raw = git_bytes(self.repo, "cat-file", "commit", review["branch"]["head"])
+            self.assertEqual(b"\ngpgsig " in raw, sign == "true", sign)
+            self.git("branch", "-m", "f1-and-extra", "feature")
+            self.git("update-ref", "refs/heads/feature", self.shas["c4"])
+
+    def test_nothing_to_reword(self):
+        reword(self.review, self.repo)
+        self.assertEqual(reword(self.review, self.repo), ["Nothing to reword."])
+
+    def test_the_command_saves_the_review(self):
+        import walkthrough
+        review_file.save(self.folder, self.review)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(walkthrough.main(["reword", self.folder]), 0)
+        self.assertIn("Renamed the branch feature to f1-and-extra.", out.getvalue())
+        self.assertEqual(review_file.load(self.folder)["branch"]["name"], "f1-and-extra")
 
 
 if __name__ == "__main__":

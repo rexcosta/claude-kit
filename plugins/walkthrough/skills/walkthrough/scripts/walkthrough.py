@@ -69,6 +69,16 @@ def cmd_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reword(args: argparse.Namespace) -> int:
+    folder = os.path.abspath(args.folder)
+    review = review_file.load(folder)
+    lines = review_apply.reword(review, review_file.repo_of(folder))
+    review_file.save(folder, review)
+    for line in lines:
+        print(line)
+    return 0
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     path, size = review_page.build(os.path.abspath(args.folder))
     print("Wrote %s (%.1f KB)" % (path, size / 1000))
@@ -122,6 +132,10 @@ def make_parser() -> argparse.ArgumentParser:
     apply.add_argument("folder", help="the review folder")
     apply.add_argument("id", help="the ID of the step item")
     apply.set_defaults(run=cmd_apply)
+
+    reword = commands.add_parser("reword", help="make the picked commit messages and branch name real")
+    reword.add_argument("folder", help="the review folder")
+    reword.set_defaults(run=cmd_reword)
 
     build = commands.add_parser("build", help="write review.html for the current version of the review")
     build.add_argument("folder", help="the review folder")

@@ -23,7 +23,23 @@ class FixtureCase(unittest.TestCase):
         self.repo = self.r["repo"]
 
 
+class TestEnv(FixtureCase):
+    def test_env_is_added_to_the_environment_of_git(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "from env"}
+        self.assertEqual(review_git.git(self.repo, "config", "x.y", env=env), "from env\n")
+        with self.assertRaises(review_git.GitError):
+            review_git.git(self.repo, "config", "x.y")
+
+
 class TestCommits(FixtureCase):
+    def test_the_user_config_does_not_change_the_commits_read(self):
+        before = review_git.commits(self.repo, self.r["base"], self.r["c4"])
+        config = os.path.join(self.tmp, "user-gitconfig")
+        with open(config, "w") as f:
+            f.write("[log]\n\tshowSignature = true\n[i18n]\n\tlogOutputEncoding = ISO-8859-1\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config}):
+            self.assertEqual(review_git.commits(self.repo, self.r["base"], self.r["c4"]), before)
+
     def test_commits_of_the_fixture(self):
         found = review_git.commits(self.repo, self.r["main"], self.r["c4"])
         self.assertEqual([c.subject for c in found], [

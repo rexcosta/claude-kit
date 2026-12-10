@@ -123,6 +123,8 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
     by_id = {s["id"]: s for s in review["sections"]}
     if not ids:
         ids = [s["id"] for s in review["sections"] if not s["steps"]]
+        if not ids:
+            return "All the sections have steps.\n"
     out = []  # type: List[str]
     for sid in ids:
         if sid not in by_id:

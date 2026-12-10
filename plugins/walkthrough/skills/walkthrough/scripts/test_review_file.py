@@ -114,6 +114,11 @@ class TestListing(FixtureCase):
         self.assertIn("c2 ", out)
         self.assertNotIn("c1 ", out)
 
+    def test_no_ids_when_all_the_sections_have_steps(self):
+        self.assertEqual(review_file.parts_listing(self.review, self.files, self.commits),
+                         "All the sections have steps.\n")
+        self.assertTrue(self._listing(["c4"]).startswith("c4 "))
+
 
 class TestCheck(FixtureCase):
     def setUp(self):

@@ -4,7 +4,7 @@ This file gives the format of the review folder, of `review.json`, and of the te
 
 ## The Review Folder
 
-The review folder is `<repository>/docs/superpowers/reviews/<name>/`. It contains these files:
+The review folder is `docs/superpowers/reviews/<name>/` in the top folder of the worktree where `start` operates. It contains these files:
 
 - `review.json`: the review file.
 - `review.html`: the page of the last version that `build` made.

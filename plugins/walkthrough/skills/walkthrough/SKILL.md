@@ -7,7 +7,7 @@ description: Use when the user tells you to review a branch, a PR, or the commit
 
 A walkthrough shows the commits of a branch or a PR as steps on one HTML page. The user reads each step adjacent to its code, and selects `Approve` or `Disapprove` on each item. Then the user gives you the marks as a short text in the session. For each `Disapprove` mark, you write a `reply`, alternatives, or a `reply` with alternatives. Then you build the next version of the page.
 
-The scripts read git, make the page, and record the marks. You divide each commit into steps, and you write the texts. A step refers to the changed lines of its commit, and the scripts get the code from git. Thus, the steps contain no code.
+The scripts read git, make the page, and record the marks. You divide each commit into steps, and you write the texts. A step refers to the changed lines of its commit, and the scripts get the code from git. Thus, the steps of a section contain no code.
 
 ## The Page
 
@@ -42,7 +42,7 @@ The scripts read git, make the page, and record the marks. You divide each commi
 
 In the commands of this skill, `<skill>` is the folder of this skill (the `Base directory` that shows when the skill loads). `FOLDER` is the review folder that `start` gives.
 
-`start` makes the review folder `docs/superpowers/reviews/<date>-<branch>` in the repository. If git does not ignore this folder, `start` adds it to the `info/exclude` file of the repository. Thus, no file of the project changes.
+`start` makes the review folder `docs/superpowers/reviews/<date>-<branch>` in the top folder of the worktree where it operates. If git does not ignore this folder, `start` adds it to the `info/exclude` file of the repository. Thus, no file of the project changes.
 
 ## The Procedure
 
@@ -53,12 +53,16 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    ```
 
    - For a PR, use `start --pr NUMBER`. The script uses `gh` to get the branch and the commits of the PR.
-   - The review starts at the commit that `git merge-base` gives for the branch and the default branch. If the user gives a different start, add `--base REVISION`.
+   - For a branch, the review starts at the commit that `git merge-base` gives for the branch and the default branch.
+   - For a PR, the review starts at the commit that `git merge-base` gives for the head of the PR and its `baseRefOid`. `gh` gives the `baseRefOid`: a commit of the branch that gets the changes of the PR.
+   - If the user gives a different start, add `--base REVISION`.
    - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`.
    - The output is the path of the review folder. Merge commits do not get a section.
+   - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review.
 2. **Get the parts:** `python3 -I <skill>/scripts/walkthrough.py parts FOLDER`
-   - The output gives each section that has no steps, with its commit and its subject. Each file has its status (`A`, `M`, `D`, or `T`) and its number of parts.
+   - The output gives each section that has no steps, with its commit and its subject. Each file has its status (`A`, `M`, `D`, or `T`) and its number of parts. If all the sections have steps, the output is `All the sections have steps.`
    - Each part (`p1 at line 2: -1 +1`) is a group of changed lines. The removed lines start with `-`. The added lines have a number from 1, and then `+`.
+   - `at line 2` is the line in the file before the commit (`git show COMMIT^:PATH`), not in the file at the last commit of the branch.
    - A file that is not text has one part with no lines, and a summary (for example `binary, 16 bytes → 20 bytes`). These files are also summary files: lock files, new or removed empty files, links, `submodule` changes, and changes of only the mode.
    - For a large branch, get the parts of one section at a time: `parts FOLDER c3`.
 3. **Write the steps** of each section into `sections[].steps` of `review.json`. Obey "Rules for Steps" and `references/review-file.md`. An example of a step:
@@ -69,19 +73,22 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
 
 4. **Do the check:** `python3 -I <skill>/scripts/walkthrough.py check FOLDER`
    - Correct each `error` line, for example `error: c2: added lines 31-60 of p1 of test_app.py are in no step`.
-   - Examine each `warning` line. A step that changes more than 40 lines gets a warning, and a section with more than 20 steps also gets a warning. If you can divide the step at a function or at a group of tests, divide it. If you cannot, keep the step.
+   - Examine each `warning` line:
+     - A step that changes more than 40 lines: if you can divide the step at a function or at a group of tests, divide it. If you cannot, keep the step.
+     - A section with more than 20 steps: first, put the small steps of one file that make the same type of change into one step. If the section has more than 20 steps after this, and each step obeys the rules, keep the steps. Then tell the user that the commit is large.
    - Do the check again until the last line shows `0 errors`.
 5. **Build the page:** `python3 -I <skill>/scripts/walkthrough.py build FOLDER`
    - The script gives an ID to each step that has no ID. Then it does the check, and stops if the check finds errors.
-   - The output is `Wrote FOLDER/review.html (54.8 KB)`.
+   - The output gives the `warning` lines of the check, and then `Wrote FOLDER/review.html (54.8 KB)`.
    - If `Playwright` is installed, do the check of the page in a browser: `python3 <skill>/scripts/check_page.py FOLDER/review.html`. The output must show `No script errors. No network requests.`
+   - If `check_page.py` shows a difference (exit code 1), stop. Do not give the page to the user. Tell the user about the difference.
    - If `check_page.py` stops because `Playwright` is not installed, continue without this check. Do not install `Playwright` if the user did not tell you to install it.
 6. **Open the page:** `open FOLDER/review.html` on macOS, or `xdg-open FOLDER/review.html` on Linux. Tell the user the path of the page, and these steps:
    1. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note.
    2. Select `Send`.
    3. Put the text into the session.
 7. **Record the marks.** When the user gives you a text that starts with `walkthrough-answers `, do these steps:
-   1. Get the name and the version from the first line: `walkthrough-answers <name> branch v<N> <build>`. The review folder is `docs/superpowers/reviews/<name>` in the repository.
+   1. Get the name and the version from the first line: `walkthrough-answers <name> branch v<N> <build>`. The review folder is `docs/superpowers/reviews/<name>` in the worktree where you did `start`. If the session is in a different worktree, find the folder by its name in the worktrees that `git worktree list` gives.
    2. If `N` is less than the `version` in `review.json`, the text is from a page of a previous version. Tell the user to refresh the page and to send the marks again. Stop.
    3. Write the text into `FOLDER/answers-v<N>.txt` with the Write tool. Do not change the text.
    4. Do `python3 -I <skill>/scripts/walkthrough.py answers FOLDER FOLDER/answers-v<N>.txt`.
@@ -103,7 +110,7 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    ```
 
    Write one entry for each item in each version. Then do the check, and correct the errors.
-9. **Make each alternative that the user selected for a step.** Do these steps for one `pick` line at a time:
+9. **Make each alternative that the user selected for a step.** If the PR of the review is merged or closed, do not do this step (refer to step 1). Do these steps for one `pick` line at a time:
    1. Do `python3 -I <skill>/scripts/walkthrough.py apply FOLDER ID`. The script writes the files of the alternative into the worktree of the branch: `Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.`
    2. Commit these files in that worktree (`git worktree list` gives its folder). Use `git add` with each path of the output, because an alternative can add a new file. Write a commit message that tells the change. The user examines your message as an item of the next version.
    3. Do `python3 -I <skill>/scripts/walkthrough.py update FOLDER`. The output tells the new section, for example `Added c5: Use a constant for f1` and `c5 is option 2 of c1.s1.`
@@ -128,6 +135,8 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
     - Each step item with `pick` as the last `answer` has `applied` with a `commit`. The `version` of this `applied` is higher than the `version` of the `pick`. An `Approve` mark on the item makes `ok` its last `answer`. Then this condition is not applicable to the item.
     - `update` added no section after the last `answers`.
 
+    If the PR is merged or closed (step 1), tell the user that all the items are approved. Then stop.
+
     If the user selected no commit message and no branch name, tell the user that all the items are approved. If the user selected them, do these steps:
     1. Tell the user that `reword` makes new commits with the same code and new hashes.
     2. If the branch is on a server (for example GitHub), tell the user that the server then has different commits.
@@ -140,13 +149,21 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
 
 ## Rules for Steps
 
+These rules are for the steps of a section. Make steps that the reader can examine quickly. A usual commit has approximately 10 steps.
+
 - One step is one function or one group of tests. In other files, one step is a group of CSS rules, one HTML element, or one section of a document.
+- A group of tests is the tests of one subject, for example the tests in one `class`, or the tests of one function. Small functions that help the tests of one subject can be one step.
+- The code at the top level of a module is one step, for example the text at the start, the imports, and the constant values.
+- If a long function has changes that are not related, each of these changes can be one step.
+- If parts of one file make the same type of small change, put them into one step. Examples are the same word in many lists, the same change of a name, and the same small correction.
 - A step changes a maximum of approximately 40 lines.
 - Each step is on one file.
+- Put the empty lines between two functions into the step of the first function.
+- Keep the sequence of the parts. If a different sequence is easier to read, use it, for example a function before its tests. A step of one file can be between two steps of a different file.
 - Divide a large new file into steps: one step for each function or for each group of tests.
 - A file that is not text, or that a program makes (for example a lock file), is one step.
 - The text of a step is 1 to 3 short sentences. It tells the change that the step makes. If the code does not show the cause of the change, the text also tells the cause.
-- Do not put code into a step. A step refers to parts, and the scripts get the code from git.
+- Do not put code into the steps of a section. A step refers to parts, and the scripts get the code from git.
 - Keep the ID of each step that stays. Do not write a new ID, because `build` gives it.
 - In `parts`, `"p2"` is all of part 2, and `"p2:1-12"` is the added lines 1 to 12 of part 2. The pieces of one part must include each added line of the part one time, in the sequence of the steps.
 - The piece that starts at line 1 of a part also removes the removed lines of the part. A part with no added lines, and the part of a summary file, are always one piece: `"p<i>"`, for example `"p3"`.
@@ -180,7 +197,7 @@ These results are errors, also if the scripts do not stop:
 
 The scripts and the page stop these errors. Thus, obey these rules:
 
-- Do not write code into the steps.
+- Do not write code into the steps of a section.
 - Do not change `review.html`, the hashes, the marks, `pages`, or `rounds`.
 - Record the marks only with `answers`.
 - If you find one of these errors, stop, and tell the user.

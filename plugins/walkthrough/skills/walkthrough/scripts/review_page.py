@@ -250,16 +250,19 @@ def add_auto_answers(review: Dict[str, Any], hashes: Dict[str, str]) -> None:
                                "option": source["option"], "hash": hashes[step["id"]]})
 
 
-def build(folder: str) -> Tuple[str, int]:
-    """Write review.html for the current version. Return its path and its size in bytes."""
+def build(folder: str, warnings: Optional[List[str]] = None) -> Tuple[str, int]:
+    """Write review.html for the current version. Return its path and its size in bytes.
+    If `warnings` is a list, add the warnings of the check to it."""
     review = review_file.load(folder)
     repo = review_file.repo_of(folder)
     review_file.assign_ids(review)
     review_file.save(folder, review)
     files = review_file.section_files(review, repo)
-    errors, _ = review_file.check(review, files, repo)
+    errors, found = review_file.check(review, files, repo)
     if errors:
         raise ReviewError("\n".join(errors))
+    if warnings is not None:
+        warnings.extend(found)
     add_auto_answers(review, review_file.hashes(review, files, review_file.section_commits(review, repo)))
     review_file.save(folder, review)
     data = page_data(review, files, repo)

@@ -49,7 +49,25 @@ class TestCommandLine(unittest.TestCase):
             broken = run(shas["repo"], "check", folder)
             self.assertEqual(broken.returncode, 1)
             self.assertIn("error: c1: p2 of app.py is in no step", broken.stdout)
-            self.assertIn("1 errors, ", broken.stdout.rstrip("\n").split("\n")[-1])
+            self.assertEqual(broken.stdout.rstrip("\n").split("\n")[-1], "1 error, 0 warnings")
+
+    def test_one_warning_and_the_warnings_of_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder = fixture.make_review(os.path.realpath(tmp))
+            parts = run(shas["repo"], "parts", folder)
+            self.assertEqual((parts.returncode, parts.stdout), (0, "All the sections have steps.\n"), parts.stderr)
+            review = review_file.load(folder)
+            review["sections"][0]["steps"][0]["text"] = "x" * 301
+            review_file.save(folder, review)
+            warning = "warning: c1.s1: the text has 301 characters (more than 300)"
+            checked = run(shas["repo"], "check", folder)
+            self.assertEqual((checked.returncode, checked.stdout), (0, warning + "\n0 errors, 1 warning\n"))
+            built = run(shas["repo"], "build", folder)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            lines = built.stdout.rstrip("\n").split("\n")
+            self.assertEqual(len(lines), 2, built.stdout)
+            self.assertEqual(lines[0], warning)
+            self.assertRegex(lines[1], r"^Wrote .*review\.html \(\d+\.\d KB\)$")
 
     def test_build_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:

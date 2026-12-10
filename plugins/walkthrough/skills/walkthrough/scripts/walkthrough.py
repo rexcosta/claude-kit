@@ -45,8 +45,13 @@ def cmd_check(args: argparse.Namespace) -> int:
         print("error: " + line)
     for line in warnings:
         print("warning: " + line)
-    print("%d errors, %d warnings" % (len(errors), len(warnings)))
+    print("%s, %s" % (count(len(errors), "error"), count(len(warnings), "warning")))
     return 1 if errors else 0
+
+
+def count(n: int, word: str) -> str:
+    """The number and the word, singular for 1: 1 warning, 2 warnings."""
+    return "%d %s%s" % (n, word, "" if n == 1 else "s")
 
 
 def cmd_update(args: argparse.Namespace) -> int:
@@ -80,7 +85,10 @@ def cmd_reword(args: argparse.Namespace) -> int:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    path, size = review_page.build(os.path.abspath(args.folder))
+    warnings = []  # type: List[str]
+    path, size = review_page.build(os.path.abspath(args.folder), warnings)
+    for line in warnings:  # the warnings of the check that build does
+        print("warning: " + line)
     print("Wrote %s (%.1f KB)" % (path, size / 1000))
     return 0
 

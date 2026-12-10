@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""walkthrough: turn the commits of a git branch into a step-by-step review page.
+
+Run it as `python3 -I walkthrough.py <command>`. Python 3.9, standard library only.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import argparse  # noqa: E402
+from typing import Callable, Dict, List, Optional  # noqa: E402
+
+import review_file  # noqa: E402
+from review_file import ReviewError  # noqa: E402
+from review_git import GitError  # noqa: E402
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    if (args.branch is None) == (args.pr is None):
+        raise ReviewError("Give a branch or --pr, not both.")
+    print(review_file.start(os.getcwd(), branch=args.branch, pr=args.pr, base=args.base, name=args.name))
+    return 0
+
+
+def cmd_parts(args: argparse.Namespace) -> int:
+    folder = os.path.abspath(args.folder)
+    review = review_file.load(folder)
+    repo = review_file.repo_of(folder)
+    files = review_file.section_files(review, repo)
+    sys.stdout.write(review_file.parts_listing(review, files, review_file.section_commits(review, repo), args.ids))
+    return 0
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="walkthrough.py", description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", metavar="command")
+    commands.required = True
+
+    start = commands.add_parser("start", help="start a review of a branch or a PR; print the folder")
+    start.add_argument("branch", nargs="?", help="the branch to review")
+    start.add_argument("--pr", type=int, help="the number of a PR, instead of a branch")
+    start.add_argument("--base", help="the base revision (an ancestor of the head)")
+    start.add_argument("--name", help="the folder name (default: <date>-<branch>)")
+    start.set_defaults(run=cmd_start)
+
+    parts = commands.add_parser("parts", help="list the parts of the commits of a review")
+    parts.add_argument("folder", help="the review folder")
+    parts.add_argument("ids", nargs="*", help="section ids (default: the sections without steps)")
+    parts.set_defaults(run=cmd_parts)
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = make_parser().parse_args(argv)
+    try:
+        return args.run(args)
+    except (ReviewError, GitError) as e:
+        print("Error: %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

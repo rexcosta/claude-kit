@@ -3,7 +3,7 @@ import json
 import os
 import stat
 import subprocess
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Tuple
 
 GIT_OPTIONS = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
                "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false")
@@ -110,3 +110,32 @@ def fake_gh(tmp: str, payload: Any) -> str:
         f.write("#!/bin/sh\ncat '%s'\n" % data.replace("'", "'\\''"))
     os.chmod(script, 0o755)
     return folder
+
+
+def cut(review: Dict[str, Any]) -> None:
+    """Write the steps of Shared Formats F into `review` (made by `start` on the fixture)."""
+    plan = {
+        "c1": [("app.py", ["p1"]), ("app.py", ["p2"])],
+        "c2": [("test_app.py", ["p1:1-30"]), ("test_app.py", ["p1:31-60"]), ("page.html", ["p1"])],
+        "c3": [(path, ["p1"]) for path in ("docs/café.md", "docs/read me.md", "empty.txt", "logo.png", "notes.txt",
+                                          "old.txt", "package-lock.json", "page.html", "run.sh", "win.txt")],
+        "c4": [("app.py", ["p1"])],
+    }
+    for section in review["sections"]:
+        steps = plan[section["id"]]
+        section["steps"] = [{"id": "%s.s%d" % (section["id"], n), "file": path, "parts": parts,
+                             "text": "Step %s.s%d." % (section["id"], n)}
+                            for n, (path, parts) in enumerate(steps, 1)]
+        section["next"] = len(steps) + 1
+
+
+def make_review(tmp: str, shas: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, str], str]:
+    """Make the fixture repository (or use `shas`), start a review named "fixture", cut and save it.
+    Return the shas and the folder."""
+    import review_file
+    shas = shas or make_repo(tmp)
+    folder = review_file.start(shas["repo"], branch="feature", name="fixture")
+    review = review_file.load(folder)
+    cut(review)
+    review_file.save(folder, review)
+    return shas, folder

@@ -382,6 +382,41 @@ class TestUpdate(FixtureCase):
         with self.assertRaises(review_file.ReviewError):
             review_file.update(self.review, self.repo)
 
+    def test_update_stops_when_the_local_branch_is_behind(self):
+        old = self.review["branch"]["head"]
+        fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["merge"])
+        before = copy.deepcopy(self.review)
+        with self.assertRaises(review_file.ReviewError) as caught:
+            review_file.update(self.review, self.repo)
+        self.assertEqual(str(caught.exception),
+                         "The local branch feature is behind this review (it is at %s; the review is at %s). Bring it "
+                         "to %s first, for example with git pull --ff-only, then run update again."
+                         % (self.r["merge"][:7], old[:7], old[:7]))
+        self.assertEqual(self.review, before)
+
+    def test_update_follows_the_pr_when_the_local_branch_is_behind(self):
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "On the PR")
+        pr_head = fixture.run_git(self.repo, "rev-parse", "HEAD")
+        fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["merge"])
+        self.review["branch"]["pr"] = 7
+        gh = fixture.fake_gh(self.tmp, {"headRefName": "feature", "headRefOid": pr_head, "baseRefOid": self.r["main"]})
+        behind = ("The local branch feature is behind the PR. Bring it to %s before apply "
+                  "(for example with git pull --ff-only)." % pr_head[:7])
+        with mock.patch.dict(os.environ, {"PATH": gh + os.pathsep + os.environ["PATH"]}):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: On the PR", behind])
+            self.assertEqual(self.review["branch"]["head"], pr_head)
+            self.assertEqual(self.review["sections"][-1]["commit"], pr_head)
+            self.assertEqual(review_file.update(self.review, self.repo), ["No new commits.", behind])
+
+    def test_update_stops_when_the_local_branch_diverged(self):
+        old = self.review["branch"]["head"]
+        fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["merge"])
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Another way")
+        before = copy.deepcopy(self.review)
+        with self.assertRaisesRegex(review_file.ReviewError, "rewritten: %s is not in it" % old[:7]):
+            review_file.update(self.review, self.repo)
+        self.assertEqual(self.review, before)
+
 
 if __name__ == "__main__":
     unittest.main()

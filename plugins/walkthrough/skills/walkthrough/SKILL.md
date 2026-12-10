@@ -112,18 +112,20 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    If the commit has only the change of the alternative, `build` gives an approval to the steps of the new section automatically. Their label is `Approved: you picked this code`. Thus, do not add other changes to this commit. `reword` makes the `pick` lines of commit items and of the branch item at the end (step 12).
 
    `apply` uses the copy of the alternative that `answers` recorded with the `pick`. Thus, a change of the alternative in the thread does not change the result of `apply`. To change the code of a selected alternative, write new alternatives, and get a new `pick`.
-10. **When the branch has new commits** (from the user, or from a different session), do `python3 -I <skill>/scripts/walkthrough.py update FOLDER`. Then divide each new section into steps, and do the check.
+10. **When the user tells you that the branch has new commits**, do `python3 -I <skill>/scripts/walkthrough.py update FOLDER`. Then divide each new section into steps, and do the check. Step 9 does `update` for your commits.
 11. **Make the next version.**
-    1. Do `update` as in step 10. Divide each new section into steps.
+    1. If the user told you about new commits, do step 10. If `update` stops with an error, tell the user the error, and continue at item 3.
     2. If the conditions of step 12 are correct, go to step 12.
-    3. If they are not correct, build the page again as in step 5, and open it again.
+    3. Build the page again as in step 5, and open it again.
     4. Tell the user that the page has a new version.
-    5. Find each step item that does not agree with the condition about `applied` in step 12. The code of its selected alternative is not in a commit. Tell the user the ID of each of these items.
+    5. Find each step item that does not agree with the condition about `applied` in step 12. Tell the user the ID of each of these items:
+       - If the item has no `applied` with a higher `version` than its `pick`, `apply` did not write its alternative. Tell the user to select an alternative of the item again.
+       - If the item has `applied` with no `commit`, the commit is not the same as the alternative, for example because a hook changed the code. Tell the user to examine the new section, and then to select `Approve` on the item.
     6. Continue at step 7 when the user gives you the next text.
 12. **Complete the review.** All the items are approved when these conditions are correct:
     - The output of the last `answers` shows `0 disapproved` and `Open: 0 items.`
     - No item in `review.json` has `no` as the last `answer` of its `thread`.
-    - Each step item with `pick` as the last `answer` has `applied` with a `commit`. The `version` of this `applied` is higher than the `version` of the `pick`.
+    - Each step item with `pick` as the last `answer` has `applied` with a `commit`. The `version` of this `applied` is higher than the `version` of the `pick`. An `Approve` mark on the item makes `ok` its last `answer`. Then this condition is not applicable to the item.
     - `update` added no section after the last `answers`.
 
     If the user selected no commit message and no branch name, tell the user that all the items are approved. If the user selected them, do these steps:
@@ -200,7 +202,7 @@ python3 -I <skill>/scripts/walkthrough.py reword FOLDER
 python3 <skill>/scripts/check_page.py FOLDER/review.html
 ```
 
-If a command cannot do its work, it stops with `Error: …`. For these errors, do these steps:
+If a command cannot do its work, it stops with `Error: …`. For these errors, and for one line of `update` that is not an error, do these steps:
 
 | The error | Do this |
 |---|---|
@@ -208,13 +210,15 @@ If a command cannot do its work, it stops with `Error: …`. For these errors, d
 | `line N: …` from `answers` | Tell the user to select `Send` again, and to give you all the text. |
 | `There is no branch …`, `… has no commits after its base …`, or `gh pr view … failed` | Tell the user. |
 | `… is not a path in the repository` from `check` or `build` | Correct the path in the alternative. Use a path in the repository with no `/` at the start, no `..`, and no `.git`. |
-| `… is not a path in the repository` from `apply` | A link in the worktree goes out of the repository. Tell the user about the link. If the user keeps the link, write new alternatives for the item without this path. Then do step 11, and tell the user to select an alternative again. |
+| `… is not a path in the repository` from `apply` | A link in the worktree goes out of the repository. Tell the user about the link. If the user changes the link, do `apply` again. If the user keeps the link, write new alternatives for the item without this path. Then continue with the other `pick` lines and with step 8. Then do step 11, and tell the user to select an alternative again. |
 | `… has changes. Commit or stash them first.` | Tell the user. Do not remove or move the changes of the user. |
 | `… exists in … but not in git. Move it away first.` or `… is a file in …, not a folder.` | Tell the user. A file of the user is at a path that the alternative writes. |
-| `The branch is at …, not at …. Run update first.` from `apply` | Do `update`, and divide the new sections into steps. Then do `apply` again. |
+| `The branch is at …, not at …. Run update first.` from `apply` | Do `update`, and divide the new sections into steps. Then do `apply` again. If `update` gives `No new commits.`, tell the user that the worktree of the branch is at a different commit. |
 | `The branch is not at …. Run update first.` from `reword` | Do `update`, and divide the new sections into steps. Then continue at step 11, because the user must examine the new commits before `reword`. |
-| `The option does not apply to the head any more` | Write new alternatives for the item, with the `version` of `review.json`. Then do step 11, and tell the user to select an alternative again. |
+| `The local branch … is behind this review …` from `update` | Tell the user. Get the approval of the user before you use `git pull --ff-only` in the worktree of the branch. Then do `update` again. Do not use `git pull` without the approval of the user. |
+| The line `The local branch … is behind the PR. …` from `update` | This line is not an error: the review continues with the commits of the PR. Tell the user. Before the next `apply`, get the approval of the user, and then use `git pull --ff-only` in the worktree of the branch. |
+| `The option does not apply to the head any more` | Write new alternatives for the item, with the `version` of `review.json`. Then continue with the other `pick` lines and with step 8. Then do step 11, and tell the user to select an alternative again. |
 | `Check out BRANCH in a worktree first.` or `There is no local branch BRANCH.` | Tell the user. Check out the branch only with the approval of the user, for example with `gh pr checkout NUMBER`. |
-| `The branch was rewritten: … Start a new review.` | Tell the user. With the approval of the user, start a new review with `--name`. |
+| `The branch was rewritten: … Start a new review.` | This error is only for a branch with different commits, for example after `git rebase` or `git commit --amend`. A branch that is only behind gives a different error. Tell the user. With the approval of the user, start a new review with `--name`. |
 | `The branch … stops git from making the branch …` | Tell the user. The user can remove that branch, and then you do `reword` again. If the user keeps that branch, write new alternatives for the branch item, with the `version` of `review.json`. Then build the page as in step 5, open it, and tell the user to select a name again. |
 | `… the steps do not give the file of the commit` | Stop, and tell the user. This is an error of the plugin. |

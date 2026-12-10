@@ -430,22 +430,39 @@ def _picked_by(review: Dict[str, Any], repo: str, parent: str, commit: str) -> O
     return None
 
 
+def _new_head(branch: Dict[str, Any], repo: str) -> Tuple[str, List[str]]:
+    """The head that `update` goes to, and lines about the local branch (Ruling R17): the local branch when it is at
+    the review's head or after it; else the PR head when it is; else an error that tells why."""
+    name, old = branch["name"], branch["head"]
+    try:
+        local = resolve(repo, "refs/heads/" + name)
+    except GitError:
+        local = ""
+    if local and is_ancestor(repo, old, local):  # a commit is its own ancestor
+        return local, []
+    if branch.get("pr") is not None:
+        head = pr_info(repo, branch["pr"])["head"]
+        if is_ancestor(repo, old, head):
+            behind = bool(local) and local != head and is_ancestor(repo, local, head)
+            note = ("The local branch %s is behind the PR. Bring it to %s before apply "
+                    "(for example with git pull --ff-only).")
+            return head, ([note % (name, head[:7])] if behind else [])
+    if local and is_ancestor(repo, local, old):
+        raise ReviewError("The local branch %s is behind this review (it is at %s; the review is at %s). "
+                          "Bring it to %s first, for example with git pull --ff-only, then run update again."
+                          % (name, local[:7], old[:7], old[:7]))
+    if not local and branch.get("pr") is None:
+        raise ReviewError("There is no branch %s, and the review has no PR." % name)
+    raise ReviewError("The branch was rewritten: %s is not in it. Start a new review." % old[:7])
+
+
 def update(review: Dict[str, Any], repo: str) -> List[str]:
     """Add a section for each new commit of the branch. The review does not change if this raises."""
     branch = review["branch"]
-    try:
-        head = resolve(repo, "refs/heads/" + branch["name"])
-    except GitError:
-        head = ""
-    if not head and branch.get("pr") is not None:
-        head = pr_info(repo, branch["pr"])["head"]
-    if not head:
-        raise ReviewError("There is no branch %s, and the review has no PR." % branch["name"])
+    head, notes = _new_head(branch, repo)
     old = branch["head"]
     if head == old:
-        return ["No new commits."]
-    if not is_ancestor(repo, old, head):
-        raise ReviewError("The branch was rewritten: %s is not in it. Start a new review." % old[:7])
+        return ["No new commits."] + notes
     lines = []  # type: List[str]
     links = []  # type: List[Tuple[Dict[str, Any], str]]
     sections = list(review["sections"])
@@ -465,4 +482,4 @@ def update(review: Dict[str, Any], repo: str) -> List[str]:
         applied_item["commit"] = sha
     review["sections"] = sections
     branch["head"] = head
-    return lines or ["No new commits."]
+    return (lines or ["No new commits."]) + notes

@@ -452,14 +452,15 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     const used = current?.percent ?? 0
-    // Bold past 50%, red past 70%: the context and the 5h window alike.
+    // Bold past 50%, red past 70%: the context and the 5h window alike. Each Text of a window cuts at
+    // the edge: on one row, the 5h and 7-day windows are wider than a narrow band.
     const usage = (text: string, percent: number) =>
       percent > 70 ? (
-        <Text bold color="red">
+        <Text bold color="red" wrap="truncate-end">
           {text}
         </Text>
       ) : (
-        <Text dimColor bold={percent > 50}>
+        <Text dimColor bold={percent > 50} wrap="truncate-end">
           {text}
         </Text>
       )
@@ -467,33 +468,39 @@ export const register: Register = on => {
     // for extra usage, and the band cannot tell which.
     const weeklyUsage = (label: string, percent: number) =>
       percent >= 100 ? (
-        <Text bold color="red">
+        <Text bold color="red" wrap="truncate-end">
           {`${label}: limit reached`}
         </Text>
       ) : percent > 80 ? (
-        <Text bold color="red">
+        <Text bold color="red" wrap="truncate-end">
           {`${label}: ${percent}% used`}
         </Text>
       ) : (
-        <Text dimColor>{`${label}: ${percent}% used`}</Text>
+        <Text dimColor wrap="truncate-end">{`${label}: ${percent}% used`}</Text>
       )
     const weeklyLine = (label: string, window: Limit, at: number) =>
       isReset(window, at) ? (
-        <Text dimColor>{`${label}: reset`}</Text>
+        <Text dimColor wrap="truncate-end">{`${label}: reset`}</Text>
       ) : (
         <Box>
           {weeklyUsage(label, window.percent)}
-          <Text dimColor>{describeReset(window.resetsAt, at)}</Text>
+          <Text dimColor wrap="truncate-end">
+            {describeReset(window.resetsAt, at)}
+          </Text>
         </Box>
       )
     const limitLine =
       current?.limit &&
       (isReset(current.limit, current.at) ? (
-        <Text dimColor>5h: reset</Text>
+        <Text dimColor wrap="truncate-end">
+          5h: reset
+        </Text>
       ) : (
         <Box>
           {usage(`5h: ${current.limit.percent}% used`, current.limit.percent)}
-          <Text dimColor>{describeReset(current.limit.resetsAt, current.at)}</Text>
+          <Text dimColor wrap="truncate-end">
+            {describeReset(current.limit.resetsAt, current.at)}
+          </Text>
         </Box>
       ))
     const weekLine = current?.week && weeklyLine('week', current.week, current.at)
@@ -542,7 +549,9 @@ export const register: Register = on => {
         {isMerged ? (
           <Box>
             {limitLine}
-            <Text dimColor>{'  ·  '}</Text>
+            <Text dimColor wrap="truncate-end">
+              {'  ·  '}
+            </Text>
             {weekLine}
           </Box>
         ) : (

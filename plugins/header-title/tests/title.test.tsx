@@ -679,6 +679,48 @@ test('the title, its hint, the path and the model cut at the edge instead of wra
   expect(await wraps()).toEqual(['Login screen: truncate-end', '/projects/a: truncate-end', '  |  Opus 5.5: truncate-end'])
 })
 
+test('each Text of the 5h, week and Fable rows cuts at the edge instead of wrapping', async ($, on) => {
+  const { state, clock, start } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.auth = SIGNED_IN
+
+  // How many Texts the rows of the windows have in a band of `maxRows` rows, and which of them wrap.
+  const windows = async (limits: readonly RateLimit[], fable: { percent: number; resets_at: string }, maxRows: number) => {
+    state.rateLimits = [...limits]
+    state.usage = usageAnswer(fable)
+    await clock.advance(300_000)
+    await start()
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows } })
+    const found = await ui.findAll({ type: 'Text', text: /^(5h|week|fable):|resets in|^  ·  $/ })
+    await ui.unmount()
+
+    return { texts: found.length, wrapping: found.filter(one => one.props.wrap !== 'truncate-end').map(one => one.text) }
+  }
+  const later = '2026-10-25T13:30:00Z'
+  const before = '2026-10-22T09:00:00Z'
+
+  for (const [five, week, fable, maxRows, texts] of [
+    // Each window with its countdown: 6 Texts.
+    [20, 42, 63, 40, 6],
+    // Short of rows, the 5h and week windows are on one row, with a separator: 7 Texts.
+    [20, 42, 63, 7, 7],
+    // The red forms, and a limit that is reached.
+    [73, 81, 100, 40, 6],
+  ] as const) {
+    const limits = [
+      { kind: 'five_hour', percentUsed: five, resetsAt: later },
+      { kind: 'seven_day', percentUsed: week, resetsAt: later },
+    ]
+    expect(await windows(limits, { percent: fable, resets_at: later }, maxRows)).toEqual({ texts, wrapping: [] })
+  }
+
+  // The three windows past their reset: one Text each.
+  const past = [
+    { kind: 'five_hour', percentUsed: 96, resetsAt: before },
+    { kind: 'seven_day', percentUsed: 100, resetsAt: before },
+  ]
+  expect(await windows(past, { percent: 96, resets_at: before }, 40)).toEqual({ texts: 3, wrapping: [] })
+})
+
 test('the 5h line reads like the context, with the time to its reset', async ($, on) => {
   const { state, start } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
   state.rateLimits = [{ kind: 'five_hour', percentUsed: 73, resetsAt: '2026-10-22T12:14:00Z' }]

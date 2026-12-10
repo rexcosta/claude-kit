@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="flow-tree 5">
+<meta name="generator" content="flow-tree 6">
 <!-- EDIT: page name, two to four words -->
 <title>Purchase Flow Tree</title>
 <style>
@@ -93,7 +93,8 @@ code{font:14px/1.4 var(--mono);overflow-wrap:anywhere}
 .layout[data-lay=tree] #tree{grid-row:2}
 .layout[data-lay=tree] .key{justify-content:flex-end}
 .layout[data-lay=tree] .sample{grid-column:1/-1}
-@media(min-width:1100px){.layout[data-lay=tree] .treebox{grid-template-columns:auto minmax(0,1fr) auto}.layout[data-lay=tree] .key{justify-content:center}.layout[data-lay=tree] .sample{grid-area:3/3}}
+/* On a wide window the note is in the row of the numbers and the legend. The legend keeps the width of its one line, and a long note goes on more lines. */
+@media(min-width:1100px){.layout[data-lay=tree] .treebox{grid-template-columns:auto minmax(auto,1fr) auto}.layout[data-lay=tree] .key{justify-content:center;min-width:max-content}.layout[data-lay=tree] .sample{grid-area:3/3}}
 .pinned .treebox{z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 16px 10px;top:8px;box-shadow:0 4px 0 12px var(--bg)}
 .layout[data-lay=bottom] .treebox{top:auto;bottom:8px;box-shadow:0 -4px 0 12px var(--bg)}
 /* The shadow hides the text that moves below the tree: 8 px on the side of the edge of the window, as the gap there, and 16 px on the side of the text.

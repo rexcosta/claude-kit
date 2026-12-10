@@ -1488,5 +1488,54 @@ class ScrollbarTest(PageTest):
         self.assertLessEqual(now["sideways"], 0)
 
 
+# The row below the tree: the numbers, the legend and the note about the source, each as [left, top, right, bottom]. With a text,
+# the script first makes that text the note.
+ROW = """note => { if (note) document.querySelector('.sample').textContent = note;
+  const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const root = document.documentElement;
+  return {numbers: box('.stats'), legend: box('.key'), note: box('.sample'), tree: box('.treebox'), sideways: root.scrollWidth - root.clientWidth}; }"""
+WIDE = ((1100, 860), LAPTOP, SCREEN)  # from a width of 1100px, Tree only has the note in the row of the numbers and the legend
+LONG_NOTE = ("Spec agreed at the checkout review on 2 Dec 2026 and changed at the review on 9 Dec 2026. " * 5)[:400]
+
+
+def height(box):
+    return box[3] - box[1]
+
+
+def middle(box):
+    return (box[1] + box[3]) / 2
+
+
+class NoteTest(PageTest):
+    """The note about the source in Tree only, on a wide window."""
+
+    def test_a_short_note_is_in_one_row_with_the_numbers_and_the_legend(self):
+        for size in WIDE:
+            with self.subTest(width=size[0]):
+                row = self.open(size).evaluate(ROW, None)
+                numbers, legend, note = row["numbers"], row["legend"], row["note"]
+                self.assertLess(height(numbers), 40, "the numbers are on two lines")
+                self.assertLess(height(legend), 30, "the legend is on two lines")
+                self.assertLess(height(note), 30, "the note is on two lines")
+                self.assertLessEqual(numbers[2], legend[0], "the numbers and the legend")
+                self.assertLessEqual(legend[2], note[0], "the legend and the note")
+                self.assertLess(abs(middle(numbers) - middle(legend)), 10, "the numbers are not in the row of the legend")
+                self.assertLess(abs(middle(note) - middle(legend)), 10, "the note is not in the row of the legend")
+
+    def test_a_long_note_leaves_the_legend_on_one_line(self):
+        # A long note took all the width of the row. Then the legend had no width: each of its words was on a new line,
+        # and the tree lost that height.
+        for size in WIDE:
+            with self.subTest(width=size[0]):
+                page = self.open(size)
+                before = page.evaluate(ROW, None)
+                row = page.evaluate(ROW, LONG_NOTE)
+                self.assertEqual(height(row["legend"]), height(before["legend"]), "the height of the legend changes")
+                self.assertFalse(overlap(row["note"], row["legend"]), "the note is on the legend")
+                self.assertFalse(overlap(row["note"], row["numbers"]), "the note is on the numbers")
+                self.assertLessEqual(row["note"][2], row["tree"][2], "the note goes out of the box of the tree")
+                self.assertLessEqual(row["sideways"], 0, "the page moves to the side")
+
+
 if __name__ == "__main__":
     unittest.main()

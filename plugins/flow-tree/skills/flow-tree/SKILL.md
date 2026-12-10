@@ -89,7 +89,7 @@ The page is only as good as its specification. The method gives the same items f
 
 If the documents of the user do not give an item, write the best possible item. Then add an item to `open` about it. One item in `open` can be about many parts of the flow. Thus, the team makes a decision about it, and does not find the problem during the work.
 
-If you wrote items without a source, tell this in the note below the tree (for example "Draft spec, open questions in All screens"). Keep the note short. If the note is long, the page cannot show the line below the tree correctly. You can write an endpoint, a body, an ID, or an event without a source. Do not show it as an item that the team agreed to.
+If you wrote items without a source, tell this in the note below the tree (for example "Draft spec, open questions in All screens"). Keep the note short. A long note goes on two or more lines, and the tree has less space. You can write an endpoint, a body, an ID, or an event without a source. Do not show it as an item that the team agreed to.
 
 ## Make a New Flow Tree
 

@@ -164,9 +164,13 @@ type UsageRow = { kind?: unknown; scope?: { model?: { display_name?: unknown } }
 const isFableRow = (row: UsageRow | null) =>
   row?.kind === 'weekly_scoped' && /^fable$/i.test(String(row.scope?.model?.display_name))
 
-// The endpoint gives a reset time in seconds or as an ISO string.
+// The endpoint gives a reset time in seconds or as an ISO string. A text that is not a date gives no time.
 const toResetsAt = (value: unknown) =>
-  typeof value === 'number' ? new Date(value * 1000).toISOString() : typeof value === 'string' ? value : null
+  typeof value === 'number'
+    ? new Date(value * 1000).toISOString()
+    : typeof value === 'string' && !Number.isNaN(Date.parse(value))
+      ? value
+      : null
 
 // The Fable window of an answer: null when its list of limits has none, undefined when it has no list.
 const findFable = (body: unknown): Limit | null | undefined => {

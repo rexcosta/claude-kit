@@ -967,6 +967,15 @@ test('the Fable row reads as reset once its reset time passes, with no new reque
   expect(state.requests).toHaveLength(1)
 })
 
+test('a Fable reset time that is not a date shows the row with no countdown', async ($, on) => {
+  const { state, start, fableRow } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.auth = SIGNED_IN
+  state.usage = usageAnswer({ percent: 63, resets_at: 'soon' })
+  await start()
+
+  expect(await fableRow()).toBe('fable: 63% used')
+})
+
 test('the band asks the usage endpoint at most once in 5 minutes', async ($, on) => {
   const { state, clock, start } = setup($, on)
   state.auth = SIGNED_IN

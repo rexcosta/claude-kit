@@ -19,3 +19,6 @@ __pycache__/
 
 # The specifications and plans of the superpowers plugin
 /docs/superpowers/
+
+# The reports that `claude plugin eval` writes
+**/evals/results/

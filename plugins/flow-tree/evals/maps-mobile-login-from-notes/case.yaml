@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: maps-mobile-login-from-notes
+expected_outcome: |
+  login-flow.html is a flow tree for iOS and Android, built from the template of the skill.
+  It has a screen for each step of the notes, and the notification prompt of the operating
+  system is a system screen. The step that checks the code has an outcome for a correct code,
+  a wrong code, an expired code and too many tries. The two endpoints from the notes are used
+  as written, and the endpoints that the notes do not give are flagged as open questions, not
+  shown as agreed. check_flow.py shows 0 errors and 0 warnings. The title, the heading and the
+  note below the tree are about the login flow, not the sample texts of the template. The reply
+  tells the user which parts were written without a source.

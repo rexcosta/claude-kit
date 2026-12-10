@@ -1,0 +1,13 @@
+schema_version: "1.1"
+name: maps-web-upgrade-from-openapi
+expected_outcome: |
+  upgrade-flow.html is a flow tree for the web only. Its API requests are the endpoints of
+  openapi.yaml, with example requests and responses that use the field names of the file and
+  placeholders for the secrets. The payment step sends an Idempotency-Key and has an outcome
+  for each response of the API and for a timeout, and the 3-D Secure challenge is its own step.
+  The email link of the PRD is an entry point with an example path, the member who is not an
+  owner is covered, and the out-of-scope items of the PRD are in the scope. The three events
+  of the PRD are used, with subscription_started sent by the server. check_flow.py shows
+  0 errors and 0 warnings, and the texts of the page are about this flow.
+context:
+  scaffold_script: place-files.sh

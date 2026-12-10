@@ -3,6 +3,7 @@
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
 """
+import copy
 import datetime
 import json
 import os
@@ -12,6 +13,8 @@ from unittest import mock
 
 import fixture
 import review_file
+from review_diff import diff_parts
+from review_git import FileDiff
 
 
 class FixtureCase(unittest.TestCase):
@@ -110,6 +113,198 @@ class TestListing(FixtureCase):
         out = review_file.parts_listing(self.review, self.files, self.commits)
         self.assertIn("c2 ", out)
         self.assertNotIn("c1 ", out)
+
+
+class TestCheck(FixtureCase):
+    def setUp(self):
+        super().setUp()
+        _, self.folder = fixture.make_review(self.tmp, self.r)
+        self.review = review_file.load(self.folder)
+        self.files = review_file.section_files(self.review, self.repo)
+
+    def section(self, sid):
+        return {s["id"]: s for s in self.review["sections"]}[sid]
+
+    def check(self):
+        return review_file.check(self.review, self.files, self.repo)
+
+    def set_parts(self, step_id, parts):
+        for s in self.review["sections"]:
+            for step in s["steps"]:
+                if step["id"] == step_id:
+                    step["parts"] = parts
+
+    def assertError(self, text):
+        errors, _ = self.check()
+        self.assertIn(text, errors)
+
+    def test_the_fixture_cut_has_no_errors(self):
+        self.assertEqual(self.check(), ([], []))
+
+    def test_a_part_in_two_steps_and_a_part_in_no_step(self):
+        self.set_parts("c1.s2", ["p1"])
+        errors, _ = self.check()
+        self.assertIn("c1: p1 of app.py is in c1.s1 and c1.s2", errors)
+        self.assertIn("c1: p2 of app.py is in no step", errors)
+
+    def test_pieces_that_do_not_cover_a_part(self):
+        self.set_parts("c2.s1", ["p1:1-30"])
+        self.set_parts("c2.s2", ["p1:32-60"])
+        errors, _ = self.check()
+        self.assertIn("c2: added lines 31-31 of p1 of test_app.py are in no step", errors)
+        self.set_parts("c2.s2", ["p1:30-60"])
+        errors, _ = self.check()
+        self.assertIn("c2: line 30 of p1 of test_app.py is in c2.s1 and c2.s2", errors)
+        self.set_parts("c2.s1", ["p1:31-60"])
+        self.set_parts("c2.s2", ["p1:1-30"])
+        errors, _ = self.check()
+        self.assertTrue(any("not in the order of the steps" in e for e in errors), errors)
+
+    def test_bad_refs_and_parts_without_added_lines(self):
+        self.set_parts("c1.s1", ["p9"])
+        self.assertError('c1.s1: "p9" is not a part of app.py')
+        self.set_parts("c1.s1", ["p1:1-5"])
+        self.assertError('c1.s1: "p1:1-5" is not a part of app.py')
+        self.set_parts("c1.s1", ["x"])
+        self.assertError('c1.s1: "x" is not a part of app.py')
+        self.set_parts("c1.s1", ["p1"])
+        self.section("c3")["steps"][5]["parts"] = ["p1:1-1"]   # old.txt is removed: no added lines
+        self.assertError("c3.s6: p1 of old.txt has no added lines; take it whole")
+
+    def test_no_text_no_parts_no_steps(self):
+        self.section("c1")["steps"][0]["text"] = ""
+        self.section("c1")["steps"][1]["parts"] = []
+        self.section("c4")["steps"] = []
+        errors, _ = self.check()
+        self.assertIn("c1.s1: no text", errors)
+        self.assertIn("c1.s2: no parts", errors)
+        self.assertIn("c4: no steps", errors)
+
+    def test_a_wrong_file_and_wrong_ids(self):
+        step = self.section("c1")["steps"][0]
+        step["file"] = "win.txt"
+        self.assertError("c1.s1: the commit of c1 does not change win.txt")
+        step["file"] = "app.py"
+        step["id"] = "c2.s9"
+        self.assertError("c2.s9: the ID is not c<k>.s<n> of its section")
+        step["id"] = "c1.s3"
+        self.assertError("c1.s3: the number is not lower than next (3)")
+        step["id"] = "c1.s2"
+        self.assertError("c1.s2: two steps have this ID")
+
+    def test_answers_and_versions_of_items(self):
+        self.review["items"] = {"c9.s1": {"thread": [{"version": 1, "answer": "no", "note": "x"}]},
+                                "c1.s1": {"thread": [{"version": 4, "reply": "x"}]}}
+        errors, warnings = self.check()
+        self.assertIn("c1.s1: an entry of version 4 is after the version of the review (1)", errors)
+        self.assertIn("c9.s1: has answers but is not in the review", warnings)
+
+    def test_warnings(self):
+        self.section("c2")["steps"] = [{"id": "c2.s1", "file": "test_app.py", "parts": ["p1"], "text": "All."},
+                                       {"id": "c2.s2", "file": "page.html", "parts": ["p1"], "text": "x" * 301}]
+        errors, warnings = self.check()
+        self.assertEqual(errors, [])
+        self.assertIn("c2.s1: changes 60 lines (more than 40)", warnings)
+        self.assertIn("c2.s2: the text has 301 characters (more than 300)", warnings)
+        old = "".join("l%d\nkeep\n" % i for i in range(21))
+        new = "".join("L%d\nkeep\n" % i for i in range(21))
+        parts = tuple(diff_parts(old, new))
+        self.assertEqual(len(parts), 21)
+        self.files["c1"] = {"big.txt": FileDiff("big.txt", "M", old, new, parts, None, None)}
+        self.section("c1")["steps"] = [{"id": "c1.s%d" % i, "file": "big.txt", "parts": ["p%d" % i], "text": "t"}
+                                       for i in range(1, 22)]
+        self.section("c1")["next"] = 22
+        errors, warnings = self.check()
+        self.assertEqual(errors, [])
+        self.assertIn("c1: 21 steps (more than 20)", warnings)
+
+
+class TestIdsAndHashes(FixtureCase):
+    def setUp(self):
+        super().setUp()
+        _, self.folder = fixture.make_review(self.tmp, self.r)
+        self.review = review_file.load(self.folder)
+        self.files = review_file.section_files(self.review, self.repo)
+        self.commits = review_file.section_commits(self.review, self.repo)
+
+    def hashes(self):
+        return review_file.hashes(self.review, self.files, self.commits)
+
+    def test_item_ids_in_page_order(self):
+        ids = review_file.item_ids(self.review)
+        self.assertEqual(ids[:5], ["branch", "c1.s1", "c1.s2", "c1", "c2.s1"])
+        self.assertEqual(len(ids), 21)
+
+    def test_assign_ids_never_uses_an_id_again(self):
+        section = {"id": "c1", "commit": "x", "next": 4, "steps": [
+            {"id": "c1.s1", "file": "a", "parts": ["p1"], "text": "t"},
+            {"id": "c1.s3", "file": "a", "parts": ["p2"], "text": "t"},
+            {"file": "a", "parts": ["p3"], "text": "t"}]}
+        review = {"sections": [section]}
+        self.assertEqual(review_file.assign_ids(review), ["c1.s4"])
+        self.assertEqual(section["next"], 5)
+        self.assertEqual(section["steps"][2]["id"], "c1.s4")
+
+    def test_step_pieces(self):
+        files = self.files["c2"]
+        step = {"file": "test_app.py", "parts": ["p1", "p1:3-9"]}
+        self.assertEqual(review_file.step_pieces(step, files), [(0, 0, 60), (0, 2, 9)])
+        with self.assertRaises(ValueError):
+            review_file.step_pieces({"file": "test_app.py", "parts": ["p2"]}, files)
+
+    def test_hashes(self):
+        before = self.hashes()
+        self.assertEqual(set(before), set(review_file.item_ids(self.review)))
+        self.assertTrue(all(i in before for i in review_file.item_ids(self.review)))
+        c1 = self.review["sections"][0]
+        message = self.commits["c1"].message
+        self.assertEqual(before["c1"], review_file.content_hash({"message": message}))
+        self.assertRegex(before["c1.s1"], r"^[0-9a-f]{16}$")
+        c1["steps"][0]["text"] = "New wording."
+        self.assertEqual(self.hashes()["c1.s1"], before["c1.s1"])
+        c1["steps"][0]["parts"] = ["p1", "p2"]
+        self.assertNotEqual(self.hashes()["c1.s1"], before["c1.s1"])
+        self.review["branch"]["name"] = "other"
+        self.assertNotEqual(self.hashes()["branch"], before["branch"])
+
+    def test_the_content_of_a_step_hash(self):
+        part = self.files["c1"]["app.py"].parts[0]
+        expected = review_file.content_hash({"file": "app.py", "pieces": [[part.at, list(part.old), list(part.new)]],
+                                             "summary": None})
+        self.assertEqual(self.hashes()["c1.s1"], expected)
+        summary = self.files["c3"]["logo.png"].summary
+        expected = review_file.content_hash({"file": "logo.png", "pieces": [[0, [], []]], "summary": summary})
+        self.assertEqual(self.hashes()["c3.s4"], expected)
+        self.assertEqual(review_file.content_hash({"a": "\u00e9"}), review_file.content_hash({"a": "\u00e9"}))
+
+
+class TestUpdate(FixtureCase):
+    def setUp(self):
+        super().setUp()
+        _, self.folder = fixture.make_review(self.tmp, self.r)
+        self.review = review_file.load(self.folder)
+
+    def test_update_adds_new_commits(self):
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Add more")
+        head = fixture.run_git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: Add more"])
+        section = self.review["sections"][-1]
+        self.assertEqual((section["id"], section["commit"], section["next"], section["steps"]), ("c5", head, 1, []))
+        self.assertEqual(self.review["branch"]["head"], head)
+        self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
+
+    def test_update_stops_when_the_branch_was_rewritten(self):
+        old = self.review["branch"]["head"]
+        fixture.run_git(self.repo, "commit", "--quiet", "--amend", "--allow-empty", "-m", "x")
+        before = copy.deepcopy(self.review)
+        with self.assertRaisesRegex(review_file.ReviewError, "rewritten: %s is not in it" % old[:7]):
+            review_file.update(self.review, self.repo)
+        self.assertEqual(self.review, before)
+
+    def test_update_without_a_branch_or_pr(self):
+        self.review["branch"]["name"] = "gone"
+        with self.assertRaises(review_file.ReviewError):
+            review_file.update(self.review, self.repo)
 
 
 if __name__ == "__main__":

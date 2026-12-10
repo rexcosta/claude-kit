@@ -1,11 +1,13 @@
 """The review folder of the walkthrough skill: start a review, load and save review.json, list the parts.
 Python 3.9, standard library only."""
 import datetime
+import hashlib
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from review_diff import parse_piece
 from review_git import (Commit, FileDiff, GitError, commit_files, commits, default_base_ref, git, ignore_reviews,
                         is_ancestor, merge_base, pr_info, resolve, toplevel)
 
@@ -137,3 +139,220 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
                 out.extend(" " * 9 + "- " + _text(line) for line in part.old)
                 out.extend("    %4d + %s" % (k, _text(line)) for k, line in enumerate(part.new, 1))
     return "\n".join(out) + "\n"
+
+
+def item_ids(review: Dict[str, Any]) -> List[str]:
+    """The IDs of the items in page order: branch, then each section's steps and its commit item."""
+    ids = ["branch"]
+    for section in review["sections"]:
+        ids.extend(step["id"] for step in section["steps"] if step.get("id"))
+        ids.append(section["id"])
+    return ids
+
+
+def assign_ids(review: Dict[str, Any]) -> List[str]:
+    """Give an ID to each step that has none. An ID is never used again. Return the new IDs."""
+    new = []  # type: List[str]
+    for section in review["sections"]:
+        for step in section["steps"]:
+            if not step.get("id"):
+                step["id"] = "%s.s%d" % (section["id"], section["next"])
+                section["next"] += 1
+                new.append(step["id"])
+    return new
+
+
+def step_pieces(step: Dict[str, Any], files: Dict[str, FileDiff]) -> List[Tuple[int, int, int]]:
+    """The pieces of a step as (part from 0, lines before the piece, last line). Raise ValueError for a bad ref."""
+    found = []  # type: List[Tuple[int, int, int]]
+    diff = files.get(step["file"])
+    if diff is None:
+        raise ValueError("the commit does not change %s" % step["file"])
+    for ref in step["parts"]:
+        if not isinstance(ref, str):
+            raise ValueError("not a piece: %r" % (ref,))
+        part, a, b = parse_piece(ref)
+        if part >= len(diff.parts):
+            raise ValueError("%s has no part %d" % (step["file"], part + 1))
+        size = len(diff.parts[part].new)
+        if a is None:
+            found.append((part, 0, size))
+        else:
+            if b > size:
+                raise ValueError("%s has no line %d in part %d" % (step["file"], b, part + 1))
+            found.append((part, a - 1, b))
+    return found
+
+
+def _names(section: Dict[str, Any]) -> List[str]:
+    return [step.get("id") or "%s.step%d" % (section["id"], n) for n, step in enumerate(section["steps"], 1)]
+
+
+def _id_errors(section: Dict[str, Any], names: List[str], seen: set) -> List[str]:
+    errors = []  # type: List[str]
+    k = section["id"][1:]
+    for name, step in zip(names, section["steps"]):
+        if not step.get("id"):
+            continue
+        m = re.fullmatch(r"c(\d+)\.s(\d+)", name)
+        if not m or m.group(1) != k:
+            errors.append("%s: the ID is not c<k>.s<n> of its section" % name)
+        elif int(m.group(2)) >= section["next"]:
+            errors.append("%s: the number is not lower than next (%d)" % (name, section["next"]))
+        if name in seen:
+            errors.append("%s: two steps have this ID" % name)
+        seen.add(name)
+    return errors
+
+
+def _coverage(sid: str, path: str, i: int, pieces: List[Tuple[str, int, int, bool]], size: int) -> List[str]:
+    """Errors for the pieces of part i (from 1). A piece is (step, lines before, last line, whole)."""
+    where = "p%d of %s" % (i, path)
+    if not pieces:
+        return ["%s: %s is in no step" % (sid, where)]
+    if len(pieces) > 1 and any(p[3] for p in pieces):
+        whole = next(p for p in pieces if p[3])
+        other = next(p for p in pieces if p is not whole)
+        first, second = sorted((whole, other), key=lambda p: pieces.index(p))
+        return ["%s: %s is in %s and %s" % (sid, where, first[0], second[0])]
+    errors = []  # type: List[str]
+    owners = {}  # type: Dict[int, str]
+    for step, a, b, _ in pieces:
+        for line in range(a + 1, b + 1):
+            if line in owners:
+                errors.append("%s: line %d of %s is in %s and %s" % (sid, line, where, owners[line], step))
+            else:
+                owners[line] = step
+    line = 1
+    while line <= size:
+        if line in owners:
+            line += 1
+            continue
+        end = line
+        while end + 1 <= size and end + 1 not in owners:
+            end += 1
+        errors.append("%s: added lines %d-%d of %s are in no step" % (sid, line, end, where))
+        line = end + 1
+    starts = [p[1] for p in pieces]
+    if not errors and starts != sorted(starts):
+        errors.append("%s: the pieces of %s are not in the order of the steps" % (sid, where))
+    return errors
+
+
+def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Tuple[List[str], List[str]]:
+    """Check the cut of a review. Return (errors, warnings). `repo` is for the checks of options (Task 9)."""
+    errors = []  # type: List[str]
+    warnings = []  # type: List[str]
+    seen = set()  # type: set
+    for section in review["sections"]:
+        sid = section["id"]
+        section_files_ = files[sid]
+        names = _names(section)
+        errors.extend(_id_errors(section, names, seen))
+        if not section["steps"]:
+            if section_files_:
+                errors.append("%s: no steps" % sid)
+            continue
+        if len(section["steps"]) > 20:
+            warnings.append("%s: %d steps (more than 20)" % (sid, len(section["steps"])))
+        used = {}  # type: Dict[Tuple[str, int], List[Tuple[str, int, int, bool]]]
+        for name, step in zip(names, section["steps"]):
+            if not step.get("text"):
+                errors.append("%s: no text" % name)
+            elif len(step["text"]) > 300:
+                warnings.append("%s: the text has %d characters (more than 300)" % (name, len(step["text"])))
+            if not step.get("parts"):
+                errors.append("%s: no parts" % name)
+            path = step.get("file")
+            diff = section_files_.get(path)
+            if diff is None:
+                errors.append("%s: the commit of %s does not change %s" % (name, sid, path))
+                continue
+            changed = 0
+            for ref in step.get("parts") or []:
+                try:
+                    part, a, b = parse_piece(ref)
+                    if part >= len(diff.parts):
+                        raise ValueError(ref)
+                except (ValueError, TypeError):
+                    errors.append('%s: "%s" is not a part of %s' % (name, ref, path))
+                    continue
+                size = len(diff.parts[part].new)
+                if a is not None and size == 0:
+                    errors.append("%s: p%d of %s has no added lines; take it whole" % (name, part + 1, path))
+                    continue
+                if a is not None and b > size:
+                    errors.append('%s: "%s" is not a part of %s' % (name, ref, path))
+                    continue
+                first, last = (0, size) if a is None else (a - 1, b)
+                changed += (len(diff.parts[part].old) if first == 0 else 0) + last - first
+                used.setdefault((path, part), []).append((name, first, last, a is None))
+            if changed > 40:
+                warnings.append("%s: changes %d lines (more than 40)" % (name, changed))
+        for path, diff in section_files_.items():
+            for part in range(len(diff.parts)):
+                errors.extend(_coverage(sid, path, part + 1, used.get((path, part), []), len(diff.parts[part].new)))
+    known = set(item_ids(review))
+    for item_id, item in review.get("items", {}).items():
+        thread = item.get("thread", [])
+        for entry in thread:
+            if entry.get("version", 0) > review["version"]:
+                errors.append("%s: an entry of version %d is after the version of the review (%d)"
+                              % (item_id, entry["version"], review["version"]))
+        if item_id not in known and any("answer" in entry for entry in thread):
+            warnings.append("%s: has answers but is not in the review" % item_id)
+    return errors, warnings
+
+
+def content_hash(content: object) -> str:
+    text = json.dumps(content, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def hashes(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
+           commits: Dict[str, Commit]) -> Dict[str, str]:
+    """The hash of each item of the review, as Shared Formats B says. The cut must be free of errors.
+    `commits` comes from `section_commits`."""
+    branch = review["branch"]
+    found = {"branch": content_hash({"name": branch["name"], "base": branch["base"]})}
+    for section in review["sections"]:
+        sid = section["id"]
+        for step in section["steps"]:
+            if not step.get("id"):
+                continue
+            diff = files[sid][step["file"]]
+            pieces = []  # type: List[List[Any]]
+            for part, a, b in step_pieces(step, files[sid]):
+                p = diff.parts[part]
+                pieces.append([p.at, list(p.old) if a == 0 else [], list(p.new[a:b])])
+            found[step["id"]] = content_hash({"file": step["file"], "pieces": pieces, "summary": diff.summary})
+        found[sid] = content_hash({"message": commits[sid].message})
+    return found
+
+
+def update(review: Dict[str, Any], repo: str) -> List[str]:
+    """Add a section for each new commit of the branch. The review does not change if this raises."""
+    branch = review["branch"]
+    try:
+        head = resolve(repo, "refs/heads/" + branch["name"])
+    except GitError:
+        head = ""
+    if not head and branch.get("pr") is not None:
+        head = pr_info(repo, branch["pr"])["head"]
+    if not head:
+        raise ReviewError("There is no branch %s, and the review has no PR." % branch["name"])
+    old = branch["head"]
+    if head == old:
+        return ["No new commits."]
+    if not is_ancestor(repo, old, head):
+        raise ReviewError("The branch was rewritten: %s is not in it. Start a new review." % old[:7])
+    lines = []  # type: List[str]
+    sections = list(review["sections"])
+    for commit in commits(repo, old, head):
+        if len(commit.parents) < 2:
+            sid = "c%d" % (len(sections) + 1)
+            sections.append({"id": sid, "commit": commit.sha, "next": 1, "steps": []})
+            lines.append("Added %s: %s" % (sid, commit.subject))
+    review["sections"] = sections
+    branch["head"] = head
+    return lines or ["No new commits."]

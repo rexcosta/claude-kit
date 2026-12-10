@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import fixture
+import review_file
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "walkthrough.py")
 
@@ -31,6 +32,24 @@ class TestCommandLine(unittest.TestCase):
             failed = run(repo, "start", "main")
             self.assertEqual(failed.returncode, 1)
             self.assertTrue(failed.stderr.startswith("Error: "), failed.stderr)
+
+    def test_check_and_update_from_the_command_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder = fixture.make_review(os.path.realpath(tmp))
+            checked = run(shas["repo"], "check", folder)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertEqual(checked.stdout.rstrip("\n").split("\n")[-1], "0 errors, 0 warnings")
+            fixture.run_git(shas["repo"], "commit", "--quiet", "--allow-empty", "-m", "Add more")
+            updated = run(shas["repo"], "update", folder)
+            self.assertEqual(updated.returncode, 0, updated.stderr)
+            self.assertEqual(updated.stdout, "Added c5: Add more\n")
+            review = review_file.load(folder)
+            del review["sections"][0]["steps"][1]
+            review_file.save(folder, review)
+            broken = run(shas["repo"], "check", folder)
+            self.assertEqual(broken.returncode, 1)
+            self.assertIn("error: c1: p2 of app.py is in no step", broken.stdout)
+            self.assertIn("1 errors, ", broken.stdout.rstrip("\n").split("\n")[-1])
 
 
 if __name__ == "__main__":

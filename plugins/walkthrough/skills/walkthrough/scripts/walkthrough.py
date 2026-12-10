@@ -32,6 +32,29 @@ def cmd_parts(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check(args: argparse.Namespace) -> int:
+    folder = os.path.abspath(args.folder)
+    review = review_file.load(folder)
+    repo = review_file.repo_of(folder)
+    errors, warnings = review_file.check(review, review_file.section_files(review, repo), repo)
+    for line in errors:
+        print("error: " + line)
+    for line in warnings:
+        print("warning: " + line)
+    print("%d errors, %d warnings" % (len(errors), len(warnings)))
+    return 1 if errors else 0
+
+
+def cmd_update(args: argparse.Namespace) -> int:
+    folder = os.path.abspath(args.folder)
+    review = review_file.load(folder)
+    lines = review_file.update(review, review_file.repo_of(folder))
+    review_file.save(folder, review)
+    for line in lines:
+        print(line)
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="walkthrough.py", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", metavar="command")
@@ -48,6 +71,14 @@ def make_parser() -> argparse.ArgumentParser:
     parts.add_argument("folder", help="the review folder")
     parts.add_argument("ids", nargs="*", help="section ids (default: the sections without steps)")
     parts.set_defaults(run=cmd_parts)
+
+    check = commands.add_parser("check", help="check the steps of a review; exit 1 if there are errors")
+    check.add_argument("folder", help="the review folder")
+    check.set_defaults(run=cmd_check)
+
+    update = commands.add_parser("update", help="add a section for each new commit of the branch")
+    update.add_argument("folder", help="the review folder")
+    update.set_defaults(run=cmd_update)
     return parser
 
 

@@ -1,6 +1,6 @@
 {
   "name": "flow-tree",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Make an HTML page that shows a user flow as a tree of screens. The page gives the API requests, events, accessibility IDs, and test cases of the user flow.",
   "author": {
     "name": "rexcosta",

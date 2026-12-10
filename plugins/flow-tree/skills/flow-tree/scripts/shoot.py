@@ -51,10 +51,12 @@ def close_about(page):
 
 
 def pick_layout(page, layout):
-    """Click a layout button, and close the panel of the ⓘ button again, as the reader does."""
+    """Click a layout button, and close the panel of the ⓘ button again, as the reader does. Then move the pointer off the
+    tree: a pointer that stays on a connection opens the pop-up of the connection, and the screenshots show it."""
     open_about(page)
     page.click(f'#lay [data-lay="{layout}"]')
     close_about(page)
+    page.mouse.move(2, 2)
 
 
 def check_version(page, flow, problems):
@@ -71,6 +73,29 @@ def check_version(page, flow, problems):
         if page.get_attribute("#t-rules", "aria-selected") != "true" or page.evaluate("document.activeElement.id") != "changelog":
             problems.append("What changed did not open the changelog")
     close_about(page)
+
+
+def check_entries(page, flow, problems):
+    """Start from each entry point in the Journey tab. The tab must show the screen that the entry point opens."""
+    screens = flow.get("screens") or {}
+    for e in flow.get("entries") or []:
+        if not isinstance(e, dict) or e.get("to") not in screens:
+            continue
+        page.click("#t-journey")
+        page.click("#reset")
+        page.wait_for_timeout(100)
+        button = page.locator(f'#p-journey [data-entry="{e["id"]}"]')
+        if not button.count():
+            problems.append(f"way in '{e['id']}' has no button at the start of the journey")
+            continue
+        button.click()
+        page.wait_for_timeout(150)
+        head = page.inner_text("#p-journey .now")
+        sub = page.locator("#p-journey .sub")  # a goal screen without exits has the title "Path complete": its ID is in the line below
+        head += f" ({sub.first.inner_text()})" if sub.count() else ""
+        print(f"way in '{e['id']}': opens on", head)
+        if screens[e["to"]].get("id", "") not in head:
+            problems.append(f"way in '{e['id']}' should open {screens[e['to']].get('id')}, but the journey shows {head}")
 
 
 def check_popup(page, name, screens, out_dir, problems):
@@ -197,23 +222,7 @@ def main(page_path, out_dir):
                     sub = page.locator("#p-journey .sub")
                     detail = f" ({sub.first.inner_text()})" if sub.count() else ""
                     print(f"path '{preset['label']}': ends on", page.inner_text("#p-journey .now") + detail)
-                screens = flow.get("screens") or {}
-                for e in flow.get("entries") or []:
-                    if not isinstance(e, dict) or e.get("to") not in screens:
-                        continue
-                    page.click("#t-journey")
-                    page.click("#reset")
-                    page.wait_for_timeout(100)
-                    button = page.locator(f'#p-journey [data-entry="{e["id"]}"]')
-                    if not button.count():
-                        problems.append(f"way in '{e['id']}' has no button at the start of the journey")
-                        continue
-                    button.click()
-                    page.wait_for_timeout(150)
-                    head = page.inner_text("#p-journey .now")
-                    print(f"way in '{e['id']}': opens on", head)
-                    if screens[e["to"]].get("id", "") not in head:
-                        problems.append(f"way in '{e['id']}' should open {screens[e['to']].get('id')}, but the journey shows {head}")
+                check_entries(page, flow, problems)
                 page.screenshot(path=os.path.join(out_dir, "laptop-after-paths.png"))
                 broken, shown = [], 0
                 for k, s in flow["screens"].items():

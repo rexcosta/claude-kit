@@ -110,7 +110,7 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    ```
 
    Write one entry for each item in each version. Then do the check, and correct the errors.
-9. **Make each alternative that the user selected for a step.** If the PR of the review is merged or closed, do not do this step (refer to step 1). Do these steps for one `pick` line at a time:
+9. **Make each alternative that the user selected for a step.** If the PR of the review is merged or closed (step 1), do not do this step. Tell the user that the review records the selected alternatives, but does not change the code. In the other conditions, do these steps for one `pick` line at a time:
    1. Do `python3 -I <skill>/scripts/walkthrough.py apply FOLDER ID`. The script writes the files of the alternative into the worktree of the branch: `Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.`
    2. Commit these files in that worktree (`git worktree list` gives its folder). Use `git add` with each path of the output, because an alternative can add a new file. Write a commit message that tells the change. The user examines your message as an item of the next version.
    3. Do `python3 -I <skill>/scripts/walkthrough.py update FOLDER`. The output tells the new section, for example `Added c5: Use a constant for f1` and `c5 is option 2 of c1.s1.`
@@ -125,17 +125,17 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
     2. If the conditions of step 12 are correct, go to step 12.
     3. Build the page again as in step 5, and open it again.
     4. Tell the user that the page has a new version.
-    5. Find each step item that does not agree with the condition about `applied` in step 12. Tell the user the ID of each of these items:
+    5. For a merged or closed PR (step 1), do not do this item. In the other conditions, find each step item that does not agree with the condition about `applied` in step 12. Tell the user the ID of each of these items:
        - If the item has no `applied` with a higher `version` than its `pick`, `apply` did not write its alternative. Tell the user to select an alternative of the item again.
        - If the item has `applied` with no `commit`, the commit is not the same as the alternative, for example because a hook changed the code. Tell the user to examine the new section, and then to select `Approve` on the item.
     6. Continue at step 7 when the user gives you the next text.
 12. **Complete the review.** All the items are approved when these conditions are correct:
     - The output of the last `answers` shows `0 disapproved` and `Open: 0 items.`
     - No item in `review.json` has `no` as the last `answer` of its `thread`.
-    - Each step item with `pick` as the last `answer` has `applied` with a `commit`. The `version` of this `applied` is higher than the `version` of the `pick`. An `Approve` mark on the item makes `ok` its last `answer`. Then this condition is not applicable to the item.
+    - Each step item with `pick` as the last `answer` has `applied` with a `commit`. The `version` of this `applied` is higher than the `version` of the `pick`. An `Approve` mark on the item makes `ok` its last `answer`. Then this condition is not applicable to the item. For a merged or closed PR (step 1), this condition is not applicable.
     - `update` added no section after the last `answers`.
 
-    If the PR is merged or closed (step 1), tell the user that all the items are approved. Then stop.
+    If the PR is merged or closed (step 1), tell the user that all the items are approved. Also tell the user that the selected alternatives did not change the branch. Then stop.
 
     If the user selected no commit message and no branch name, tell the user that all the items are approved. If the user selected them, do these steps:
     1. Tell the user that `reword` makes new commits with the same code and new hashes.
@@ -155,11 +155,11 @@ These rules are for the steps of a section. Make steps that the reader can exami
 - A group of tests is the tests of one subject, for example the tests in one `class`, or the tests of one function. Small functions that help the tests of one subject can be one step.
 - The code at the top level of a module is one step, for example the text at the start, the imports, and the constant values.
 - If a long function has changes that are not related, each of these changes can be one step.
-- If parts of one file make the same type of small change, put them into one step. Examples are the same word in many lists, the same change of a name, and the same small correction.
+- If parts of one file make the same type of small change, put them into one step. Use this rule before the rule for one function or one section. The step can change a maximum of approximately 40 lines. Examples are the same word in many lists, the same change of a name, and the same small correction.
 - A step changes a maximum of approximately 40 lines.
 - Each step is on one file.
 - Put the empty lines between two functions into the step of the first function.
-- Keep the sequence of the parts. If a different sequence is easier to read, use it, for example a function before its tests. A step of one file can be between two steps of a different file.
+- Keep the sequence of the parts. If a different sequence is easier to read, use it. For example, put a function before its tests when they are in different parts or files. In one part, the pieces must stay in their sequence. A step of one file can be between two steps of a different file.
 - Divide a large new file into steps: one step for each function or for each group of tests.
 - A file that is not text, or that a program makes (for example a lock file), is one step.
 - The text of a step is 1 to 3 short sentences. It tells the change that the step makes. If the code does not show the cause of the change, the text also tells the cause.

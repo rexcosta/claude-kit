@@ -3,13 +3,517 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Walkthrough</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --head: 3.5rem;            /* the height of the header; the script sets the real height */
+  --bg: #f5f5f7;
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #d2d2d7;
+  --card: #ffffff;
+  --bar: rgba(245, 245, 247, 0.97);
+  --chip: #e8e8ed;
+  --accent: #0071e3;
+  --ok: #1a7f37;
+  --no: #c4262e;
+  --warn: #a35200;
+  --code-bg: #ffffff;
+  --code-head: #fafafc;
+  --num: #86868b;
+  --hl: #ddf4e2;             /* the added lines of the current step */
+  --hl-bar: #1f9d46;
+  --cut: #e0262f;            /* the mark of removed lines */
+  --removed: #fde8e8;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618;
+    --fg: #f5f5f7;
+    --muted: #a1a1a6;
+    --line: #3a3a3f;
+    --card: #1f1f22;
+    --bar: rgba(22, 22, 24, 0.97);
+    --chip: #2e2e33;
+    --accent: #2997ff;
+    --ok: #3fb950;
+    --no: #ff6b63;
+    --warn: #ffb340;
+    --code-bg: #111113;
+    --code-head: #19191c;
+    --num: #77777d;
+    --hl: #173a22;
+    --hl-bar: #3fb950;
+    --cut: #ff453a;
+    --removed: #3d1b1d;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding-top: calc(var(--head) + 1rem); overflow-anchor: none; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1.0625rem/1.55 var(--sans); }
+button { font: inherit; color: inherit; }
+
+/* The header */
+#top {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem;
+  min-height: 3.5rem; padding: 0.95rem 1.5rem 0.8rem;
+  background: var(--bar); border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
+}
+#title { margin: 0; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+#kind, #ver { font-size: 0.875rem; color: var(--muted); }
+
+/* The steps */
+#steps { min-width: 0; padding: 1.25rem 1rem 2.5rem; }
+section.commit { margin-top: 2.5rem; }
+section.commit h2 { margin: 0 0 1rem; font-size: 1.3125rem; line-height: 1.3; overflow-wrap: anywhere; }
+section.commit h2 .n { color: var(--muted); }
+.item {
+  margin: 0 0 0.9rem; padding: 1rem 1.25rem 1.1rem;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+}
+/* Each rule names the item's own parts (">"): below 900 px the code panel is inside the item, and must keep its own styles. */
+.item.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.06); cursor: auto; }
+.item > .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin-bottom: 0.4rem; font-size: 0.8125rem; }
+.item > .head > .pos { font-weight: 600; color: var(--muted); }
+.item.current > .head > .pos { color: var(--accent); }
+.item > .head > .file, .item > .head > .sha { min-width: 0; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.item > .head > .label {
+  margin-left: auto; padding: 0.05rem 0.6rem; border-radius: 999px;
+  background: var(--chip); color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap;
+}
+.item[data-state=approved] > .head > .label { color: var(--ok); }
+.item[data-state=disapproved] > .head > .label { color: var(--no); }
+.item[data-state=changed] > .head > .label { color: var(--warn); }
+.item > .text { margin: 0; overflow-wrap: anywhere; }
+.item > .message { white-space: pre-wrap; }
+.item > .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
+.item > .actions > button {
+  padding: 0.3rem 0.95rem; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; font-size: 0.875rem; cursor: pointer;
+}
+.item > .actions > button:hover { border-color: var(--muted); }
+.item > .actions > .approve[aria-pressed=true] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.item > .actions > .disapprove[aria-pressed=true] { background: var(--no); border-color: var(--no); color: #fff; }
+.item > .note {
+  display: block; width: 100%; min-height: 5rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; resize: vertical;
+}
+.item > .thread:empty, .item > .options:empty { display: none; }
+button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The code panel. Below 900 px it is a box in the current item, just after its text. */
+#code {
+  display: flex; flex-direction: column; min-width: 0; max-height: 72vh; margin: 1rem 0 0.25rem;
+  background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: auto;
+}
+#code .code-head {
+  display: flex; align-items: center; gap: 0.75rem; flex: none; min-height: 2.75rem; padding: 0.45rem 0.75rem 0.45rem 1rem;
+  background: var(--code-head); border-bottom: 1px solid var(--line);
+}
+#code-file { flex: 1; min-width: 0; font: 600 0.8125rem/1.4 var(--mono); overflow-wrap: anywhere; }
+#code-file .code-note { font-weight: 400; color: var(--muted); }
+#code-next {
+  flex: none; padding: 0.3rem 0.75rem; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); font-size: 0.75rem; font-weight: 500; cursor: pointer;
+}
+#code-next:hover { border-color: var(--muted); }
+#code-lines {
+  --digits: 2;
+  position: relative; flex: 1; min-height: 0; overflow: auto; padding: 0.5rem 0 1rem;
+  font: 0.8125rem/1.7 var(--mono); tab-size: 4; -moz-tab-size: 4;
+}
+#code-lines .ln, #code-lines .removed { display: grid; grid-template-columns: calc(var(--digits) * 1ch + 1.75rem) minmax(0, 1fr); min-height: 1.7em; }
+#code-lines .num { padding-right: 0.9rem; text-align: right; color: var(--num); -webkit-user-select: none; user-select: none; }
+#code-lines .src { padding-right: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+#code-lines .ln.hl { background: var(--hl); box-shadow: inset 3px 0 var(--hl-bar); }
+#code-lines .ln.hl .num { color: var(--hl-bar); }
+#code-lines .removed { background: var(--removed); }
+#code-lines .removed .num::before { content: "\2212"; color: var(--cut); }
+#code-lines .cut {
+  display: block; position: relative; width: 100%; height: 10px; margin: 0; padding: 0;
+  border: 0; background: none; cursor: pointer;
+}
+#code-lines .cut::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: var(--cut); }
+#code-lines .cut:hover::before { top: 3px; height: 4px; }
+#code-lines .cut .badge {
+  position: absolute; z-index: 1; top: -2px; left: 0.4rem; padding: 0 0.4em; border-radius: 7px;
+  background: var(--cut); color: #fff; font: 600 10px/14px var(--mono);
+}
+#code-lines .list { margin: 0; padding: 0 1rem; list-style: none; }
+#code-lines .list li { display: flex; gap: 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+#code-lines .list li:last-child { border-bottom: 0; }
+#code-lines .list .path, #code-lines .list .subject { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#code-lines .list .hash, #code-lines .list .what { color: var(--muted); }
+#code-lines .list .plus { color: var(--ok); }
+#code-lines .list .minus { color: var(--no); }
+
+/* 900 px and wider: the steps on the left, and the code panel on the right, under the header */
+@media (min-width: 900px) {
+  body { display: grid; grid-template-columns: minmax(0, min(46rem, 42%)) minmax(0, 1fr); align-items: start; }
+  #top { grid-column: 1 / -1; }
+  #steps { padding: 1.75rem 1.75rem 65vh; }   /* the space at the end lets the last item come up to the 35 % line */
+  #code {
+    position: sticky; top: var(--head); height: calc(100vh - var(--head)); max-height: none; margin: 0;
+    border: 0; border-left: 1px solid var(--line); border-radius: 0;
+  }
+}
+</style>
 </head>
 <body>
-<header id="top"></header>
+<header id="top">
+  <h1 id="title"></h1>
+  <span id="kind"></span>
+  <span id="ver"></span>
+</header>
 <main id="steps"></main>
-<aside id="code"></aside>
+<aside id="code" aria-label="Code">
+  <div class="code-head">
+    <div id="code-file"></div>
+    <button type="button" id="code-next" hidden></button>
+  </div>
+  <div id="code-lines"></div>
+</aside>
 <script type="application/json" id="review">{}</script>
-<script></script>
+<script>
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("review").textContent);
+  if (!data.branch) return;  // the template itself, with no review in it
+
+  const LINE = 0.35;  // the current item is the last item whose top is at or above this part of the window height
+  const KINDS = {branch: "Branch review"};
+  const MINUS = "−";
+  const wide = matchMedia("(min-width: 900px)");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const byId = id => document.getElementById(id);
+  const header = byId("top"), main = byId("steps"), code = byId("code");
+  const codeFile = byId("code-file"), codeNext = byId("code-next"), codeLines = byId("code-lines");
+
+  // Every text from the review goes into the page with textContent, never as HTML.
+  function make(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+  const lineText = line => line.replace(/\r?\n$/, "");  // a line without "\n", and without a "\r" just before it
+
+  /* ---- The file of a step: the same rule as rebuild() in review_page.py ---- */
+
+  const sections = new Map(data.sections.map(s => [s.id, s]));
+
+  function splitLines(text) {  // split after each "\n" only, and keep the line ends
+    const out = [];
+    let start = 0;
+    for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n", start)) {
+      out.push(text.slice(start, end + 1));
+      start = end + 1;
+    }
+    if (start < text.length) out.push(text.slice(start));
+    return out;
+  }
+
+  // The lines of `path` after the first `upto` steps of the section (all the steps when upto is undefined),
+  // and for each part that these steps take, the row (from 0) where its lines start.
+  function rebuild(sectionId, path, upto) {
+    const section = sections.get(sectionId), file = section.files[path], start = file.start;
+    let lines = !start ? [] : "text" in start ? splitLines(data.texts[start.text]) : rebuild(start.after, path).lines;
+    const taken = new Map();  // part → its added lines that the steps take
+    for (const step of section.steps.slice(0, upto)) {
+      if (step.file !== path) continue;
+      for (const [p, , b] of step.pieces) taken.set(p, Math.max(taken.get(p) || 0, b));
+    }
+    const rows = new Map();
+    let shift = 0;
+    for (const p of [...taken.keys()].sort((i, j) => file.parts[i].at - file.parts[j].at)) {
+      rows.set(p, file.parts[p].at + shift);
+      shift += taken.get(p) - file.parts[p].del;
+    }
+    for (const p of [...taken.keys()].sort((i, j) => file.parts[j].at - file.parts[i].at)) {
+      const part = file.parts[p];
+      lines = lines.slice(0, part.at).concat(part.add.slice(0, taken.get(p)), lines.slice(part.at + part.del));
+    }
+    return {lines, rows};
+  }
+
+  /* ---- The items ---- */
+
+  const items = [];          // {id, kind, item, section, el}, in page order
+  const itemById = new Map();
+
+  function article(kind, item, section, pos, text, extra) {
+    const el = make("article", "item");
+    el.dataset.id = item.id;
+    el.dataset.state = item.state;
+    const head = make("div", "head");
+    head.append(make("span", "pos", pos));
+    if (extra) head.append(extra);
+    head.append(make("span", "label", item.label));
+    const body = make(kind === "commit" ? "div" : "p", kind === "commit" ? "text message" : "text", text);
+    const actions = make("div", "actions");
+    for (const [name, word] of [["approve", "Approve"], ["disapprove", "Disapprove"]]) {
+      const button = make("button", name, word);
+      button.type = "button";
+      button.setAttribute("aria-pressed", "false");
+      actions.append(button);
+    }
+    const note = make("textarea", "note");
+    note.hidden = true;
+    note.setAttribute("aria-label", "Why you disapprove");
+    note.placeholder = "Why do you disapprove? What do you want instead?";
+    el.append(head, body, actions, note, make("div", "thread"), make("div", "options"));
+    const entry = {id: item.id, kind, item, section, el};
+    items.push(entry);
+    itemById.set(item.id, entry);
+    return el;
+  }
+
+  function render() {
+    byId("title").textContent = data.name;
+    byId("kind").textContent = KINDS[data.kind] || data.kind;
+    byId("ver").textContent = "Version " + data.version;
+    const branch = data.branch;
+    main.append(article("branch", branch, null, "Branch",
+      branch.name + ", from " + branch.base.slice(0, 7) + (branch.pr != null ? ", PR #" + branch.pr : "")));
+    for (const section of data.sections) {
+      const box = make("section", "commit");
+      box.dataset.id = section.id;
+      const title = make("h2");
+      title.append(make("span", "n", `Commit ${section.n} of ${section.of}:`), " " + section.subject);
+      box.append(title);
+      for (const step of section.steps) {
+        box.append(article("step", step, section, `Step ${step.n} of ${step.of}`, step.text, make("span", "file", step.file)));
+      }
+      const commit = section.commit;
+      box.append(article("commit", commit, section, `Commit ${commit.n} of ${commit.of}`, commit.message,
+        make("span", "sha", commit.sha.slice(0, 7))));
+      main.append(box);
+    }
+  }
+
+  /* ---- The code panel ---- */
+
+  const removedLines = new WeakMap();  // a mark → the removed lines that it stands for
+  let changes = [];                    // the first row or mark of each run of highlighted rows and marks
+  let change = 0;
+
+  function setHead(name, notes) {
+    codeFile.replaceChildren(make("span", "path", name));
+    for (const note of notes) codeFile.append(" · ", make("span", "code-note", note));  // not "note": that is the item's textarea
+  }
+
+  function fileNotes(section, path) {
+    const file = section.files[path], notes = [];
+    if (file.summary) notes.push(file.summary);
+    if (file.mode && !(file.summary || "").startsWith("mode ")) notes.push("mode " + file.mode);
+    if (!file.summary && file.status === "D") notes.push("File removed");  // git status D; an emptied file is M
+    return notes;
+  }
+
+  // A step: its file after the step, the rows of its added lines, and a mark where it removes lines.
+  function stepView(section, step) {
+    const file = section.files[step.file];
+    const {lines, rows} = rebuild(section.id, step.file, section.steps.indexOf(step) + 1);
+    const marked = new Set(), cuts = [];
+    let before = null;  // the file at the start of the section
+    for (const [p, a, b] of step.pieces) {
+      const row = rows.get(p), part = file.parts[p];
+      for (let i = row + a; i < row + b; i++) marked.add(i);
+      if (a === 0 && part.del > 0) {
+        before = before || rebuild(section.id, step.file, 0).lines;
+        cuts.push({row, removed: before.slice(part.at, part.at + part.del)});
+      }
+    }
+    return {lines, marked, cuts};
+  }
+
+  function cutButton(removed) {
+    const button = make("button", "cut");
+    button.type = "button";
+    button.dataset.lines = removed.length;
+    button.title = plural(removed.length, "removed line");
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-expanded", "false");
+    button.append(make("span", "badge", MINUS + removed.length));
+    removedLines.set(button, removed);
+    return button;
+  }
+
+  function showLines({lines, marked, cuts}) {
+    const out = document.createDocumentFragment();
+    const cutsAt = row => { for (const cut of cuts) if (cut.row === row) out.append(cutButton(cut.removed)); };
+    lines.forEach((line, i) => {
+      cutsAt(i);
+      const row = make("div", marked.has(i) ? "ln hl" : "ln");
+      row.dataset.n = i + 1;
+      row.append(make("span", "num", String(i + 1)), make("span", "src", lineText(line)));
+      out.append(row);
+    });
+    cutsAt(lines.length);
+    codeLines.style.setProperty("--digits", String(Math.max(2, String(lines.length).length)));
+    codeLines.replaceChildren(out);
+  }
+
+  function showList(rows) {  // the files of a commit, or the commits of the branch
+    const list = make("ul", "list");
+    for (const cells of rows) {
+      const li = make("li");
+      cells.forEach((cell, k) => li.append(...(k ? [" ", cell] : [cell])));
+      list.append(li);
+    }
+    codeLines.replaceChildren(list);
+  }
+
+  function toggleCut(button) {
+    const open = !button.classList.contains("open");
+    button.classList.toggle("open", open);
+    button.setAttribute("aria-expanded", String(open));
+    if (!open) {
+      while (button.nextElementSibling && button.nextElementSibling.classList.contains("removed")) button.nextElementSibling.remove();
+      return;
+    }
+    const out = document.createDocumentFragment();
+    for (const line of removedLines.get(button)) {
+      const row = make("div", "removed");
+      row.append(make("span", "num"), make("span", "src", lineText(line)));
+      out.append(row);
+    }
+    button.after(out);
+  }
+
+  function findChanges() {
+    changes = [];
+    let inside = false;
+    for (const e of codeLines.children) {
+      if (e.classList.contains("removed")) continue;
+      const marked = e.classList.contains("hl") || e.classList.contains("cut");
+      if (marked && !inside) changes.push(e);
+      inside = marked;
+    }
+    codeNext.hidden = changes.length < 2;
+  }
+
+  // Scroll the panel so that the first row or mark of change i sits one third of the way down.
+  function goToChange(i, smooth) {
+    change = i;
+    if (changes.length > 1) codeNext.textContent = `Change ${i + 1} of ${changes.length}`;
+    const target = changes[i];
+    codeLines.scrollTo({top: target ? Math.max(0, target.offsetTop - codeLines.clientHeight / 3) : 0,
+                        behavior: smooth && !calm.matches ? "smooth" : "instant"});
+  }
+
+  // The panel of an item: its name, its notes, and a function that writes its lines. To build it writes nothing,
+  // so a view that fails leaves the panel as it is: the panel never shows the old lines under a new name.
+  function panelOf({kind, item, section}) {
+    if (kind === "step") {
+      const view = stepView(section, item);
+      return {name: item.file, notes: fileNotes(section, item.file), write: () => showLines(view)};
+    }
+    if (kind === "commit") {
+      const rows = item.stat.map(([path, added, removed, summary]) => [make("span", "path", path),
+        ...(summary ? [make("span", "what", summary)] : [make("span", "plus", "+" + added), make("span", "minus", MINUS + removed)])]);
+      return {name: item.sha.slice(0, 7), notes: [plural(item.stat.length, "file")], write: () => showList(rows)};
+    }
+    const rows = item.commits.map(([, sha, subject]) => [make("span", "hash", sha.slice(0, 7)), make("span", "subject", subject)]);
+    return {name: item.name, notes: [plural(item.commits.length, "commit")], write: () => showList(rows)};
+  }
+
+  function showPanel({name, notes, write}) {
+    setHead(name, notes);
+    write();
+    findChanges();
+    goToChange(0, false);
+  }
+
+  code.addEventListener("click", event => {
+    const cut = event.target.closest("button.cut");
+    if (cut) toggleCut(cut);
+    else if (event.target.closest("#code-next")) goToChange((change + 1) % changes.length, true);
+  });
+
+  /* ---- The current item ---- */
+
+  let current = null;  // an entry of items
+  let ownY = null;     // the scroll position that the page set, or that a click claimed: a scroll event at it does not change the current item
+
+  function scrollPage(y) {
+    window.scrollTo({top: Math.max(0, y), behavior: "instant"});
+    ownY = window.scrollY;
+  }
+
+  function placePanel() {  // wide: the right column; narrow: just after the .text of the current item
+    if (wide.matches) {
+      if (code.previousElementSibling !== main) main.after(code);
+    } else if (current) {
+      current.el.querySelector(":scope > .text").after(code);
+    }
+  }
+
+  // Make an item current, on a click ("click"), a scroll ("scroll"), the load ("load"), or a key ("key").
+  // After the load and a key, the page also scrolls the item to the 35 % line.
+  function setCurrent(id, how) {
+    const entry = itemById.get(id);
+    if (!entry) return;
+    if (entry !== current) {
+      const panel = panelOf(entry);  // first: if the view of the item fails, nothing changes
+      const before = entry.el.getBoundingClientRect().top;
+      if (current) {
+        current.el.classList.remove("current");
+        current.el.removeAttribute("aria-current");
+      }
+      current = entry;
+      entry.el.classList.add("current");
+      entry.el.setAttribute("aria-current", "step");
+      placePanel();
+      showPanel(panel);
+      const moved = entry.el.getBoundingClientRect().top - before;
+      if (how === "click" && !wide.matches && moved) scrollPage(window.scrollY + moved);  // the item stays under the pointer
+    }
+    if (how === "load" || how === "key") scrollPage(window.scrollY + entry.el.getBoundingClientRect().top - innerHeight * LINE);
+  }
+
+  main.addEventListener("click", event => {
+    const el = event.target.closest("article.item");
+    if (!el) return;
+    // The click claims this scroll position: a scroll event at it, such as the end of a scroll that brought
+    // the item into view just before the click, does not take the current item away from the clicked item.
+    ownY = window.scrollY;
+    setCurrent(el.dataset.id, "click");
+  });
+
+  // Only the reader's scrolls apply the 35 % rule, and only in a wide window.
+  addEventListener("scroll", () => {
+    if (ownY !== null && Math.abs(window.scrollY - ownY) < 1) return;
+    ownY = null;
+    if (!wide.matches) return;
+    const line = innerHeight * LINE;
+    let found = items[0];
+    for (const entry of items) {
+      if (entry.el.getBoundingClientRect().top > line) break;
+      found = entry;
+    }
+    setCurrent(found.id, "scroll");
+  }, {passive: true});
+
+  wide.addEventListener("change", () => {
+    placePanel();
+    goToChange(change, false);
+  });
+  new ResizeObserver(() => document.documentElement.style.setProperty("--head", header.offsetHeight + "px")).observe(header);
+
+  history.scrollRestoration = "manual";
+  render();
+  placePanel();
+  setCurrent((items.find(entry => entry.item.state !== "approved") || items[0]).id, "load");
+})();
+</script>
 </body>
 </html>

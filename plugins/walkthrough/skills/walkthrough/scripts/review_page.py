@@ -137,7 +137,7 @@ def page_data(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], rep
             out["files"][path] = {
                 "start": start,
                 "parts": [{"at": p.at, "del": len(p.old), "add": list(p.new)} for p in diff.parts],
-                "summary": diff.summary, "mode": diff.mode}
+                "summary": diff.summary, "mode": diff.mode, "status": diff.status}
             stat.append([path, sum(len(p.new) for p in diff.parts), sum(len(p.old) for p in diff.parts), diff.summary])
             if not diff.summary:
                 touched[path] = sid

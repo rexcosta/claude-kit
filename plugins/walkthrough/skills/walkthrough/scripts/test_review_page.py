@@ -47,6 +47,10 @@ class BuildTest(PageCase):
         self.assertEqual(d["sections"][0]["commit"]["message"],
                          "Change app.py in two places\n\nf1 returns 100, and a new function extra() returns 0.")
         self.assertEqual(d["sections"][0]["commit"]["stat"], [["app.py", 4, 1, None]])
+        files = {s["id"]: s["files"] for s in d["sections"]}
+        self.assertEqual(files["c3"]["old.txt"]["status"], "D")
+        self.assertEqual(files["c1"]["app.py"]["status"], "M")
+        self.assertEqual(files["c2"]["test_app.py"]["status"], "A")
         self.assertIn("<title>Walkthrough: fixture v1</title>", self.html)
 
     def test_the_rebuild_of_each_file_equals_git(self):

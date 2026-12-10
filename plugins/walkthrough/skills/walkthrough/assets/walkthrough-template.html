@@ -54,7 +54,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-padding-top: calc(var(--head) + 1rem); overflow-anchor: none; -webkit-text-size-adjust: 100%; }
+html { overflow-anchor: none; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 1.0625rem/1.55 var(--sans); }
 button { font: inherit; color: inherit; }
 
@@ -68,6 +68,17 @@ button { font: inherit; color: inherit; }
 }
 #title { margin: 0; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
 #kind, #ver { font-size: 0.875rem; color: var(--muted); }
+#counts { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin: 0 0 0 auto; font-size: 0.875rem; color: var(--muted); }
+#counts b { font-weight: 600; font-variant-numeric: tabular-nums; }
+#counts [data-count=approved] { color: var(--ok); }
+#counts [data-count=disapproved] { color: var(--no); }
+#counts [data-count=open] { color: var(--fg); }
+#send {   /* white on #0071e3 has a contrast of 4.6:1, in light and in dark */
+  padding: 0.3rem 1.15rem; border: 0; border-radius: 999px;
+  background: #0071e3; color: #fff; font-size: 0.875rem; font-weight: 600; cursor: pointer;
+}
+#send:disabled { background: var(--chip); color: var(--muted); cursor: default; }
+#store-warning { flex-basis: 100%; margin: 0; font-size: 0.8125rem; font-weight: 500; color: var(--warn); }
 
 /* The steps */
 #steps { min-width: 0; padding: 1.25rem 1rem 2.5rem; }
@@ -78,6 +89,9 @@ section.commit h2 .n { color: var(--muted); }
   margin: 0 0 0.9rem; padding: 1rem 1.25rem 1.1rem;
   background: var(--card); border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
 }
+/* An item, and each part of it, scrolls into view below the sticky header. Not with scroll-padding on html:
+   with it, the focus on a button of the header (Send) scrolls the page to show the button. */
+.item, .item > :not(#code), .item > :not(#code) * { scroll-margin-top: calc(var(--head) + 1rem); }
 /* Each rule names the item's own parts (">"): below 900 px the code panel is inside the item, and must keep its own styles. */
 .item.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.06); cursor: auto; }
 .item > .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin-bottom: 0.4rem; font-size: 0.8125rem; }
@@ -106,7 +120,27 @@ section.commit h2 .n { color: var(--muted); }
   border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; resize: vertical;
 }
 .item > .thread:empty, .item > .options:empty { display: none; }
-button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The answers that Send copies */
+#sent {
+  width: min(36rem, calc(100vw - 2rem)); padding: 1.25rem 1.25rem 1rem;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--fg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+#sent::backdrop { background: rgba(0, 0, 0, 0.35); }
+#sent h2 { margin: 0; font-size: 1.0625rem; }
+#sent-status { min-height: 1.55em; margin: 0.2rem 0 0.8rem; font-size: 0.9375rem; color: var(--muted); }
+#answers {
+  display: block; width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--fg); font: 0.8125rem/1.6 var(--mono); resize: vertical;
+}
+#sent form { display: flex; justify-content: flex-end; margin: 0.9rem 0 0; }
+#sent-close {
+  padding: 0.3rem 1.1rem; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; font-size: 0.875rem; cursor: pointer;
+}
+#sent-close:hover { border-color: var(--muted); }
 
 /* The code panel. Below 900 px it is a box in the current item, just after its text. */
 #code {
@@ -171,6 +205,9 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
   <h1 id="title"></h1>
   <span id="kind"></span>
   <span id="ver"></span>
+  <p id="counts"><span><b data-count="approved">0</b> approved</span> <span><b data-count="disapproved">0</b> disapproved</span> <span><b data-count="open">0</b> open</span></p>
+  <button type="button" id="send" disabled>Send</button>
+  <p id="store-warning" role="alert" hidden>This browser does not keep your marks. Send them before you close the page.</p>
 </header>
 <main id="steps"></main>
 <aside id="code" aria-label="Code">
@@ -180,6 +217,12 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
   </div>
   <div id="code-lines"></div>
 </aside>
+<dialog id="sent" aria-labelledby="sent-title">
+  <h2 id="sent-title">Your answers</h2>
+  <p id="sent-status" role="status"></p>
+  <textarea id="answers" rows="7" readonly spellcheck="false" aria-label="The answers"></textarea>
+  <form method="dialog"><button id="sent-close">Close</button></form>
+</dialog>
 <script type="application/json" id="review">{}</script>
 <script>
 "use strict";
@@ -190,11 +233,14 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
   const LINE = 0.35;  // the current item is the last item whose top is at or above this part of the window height
   const KINDS = {branch: "Branch review"};
   const MINUS = "−";
+  const STORE = `walkthrough:${data.name}:v${data.version}`;  // the localStorage key of the marks of this version
+  const COPIED = "Copied. Paste it into Claude Code.", NOT_COPIED = "Copy this text and paste it into Claude Code.";
   const wide = matchMedia("(min-width: 900px)");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const byId = id => document.getElementById(id);
   const header = byId("top"), main = byId("steps"), code = byId("code");
   const codeFile = byId("code-file"), codeNext = byId("code-next"), codeLines = byId("code-lines");
+  const sendButton = byId("send"), sent = byId("sent"), answers = byId("answers"), sentStatus = byId("sent-status");
 
   // Every text from the review goes into the page with textContent, never as HTML.
   function make(tag, className, text) {
@@ -246,7 +292,7 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
 
   /* ---- The items ---- */
 
-  const items = [];          // {id, kind, item, section, el}, in page order
+  const items = [];          // {id, kind, item, section, el, buttons: {approve, disapprove}, note}, in page order
   const itemById = new Map();
 
   function article(kind, item, section, pos, text, extra) {
@@ -258,19 +304,20 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
     if (extra) head.append(extra);
     head.append(make("span", "label", item.label));
     const body = make(kind === "commit" ? "div" : "p", kind === "commit" ? "text message" : "text", text);
-    const actions = make("div", "actions");
+    const actions = make("div", "actions"), buttons = {};
     for (const [name, word] of [["approve", "Approve"], ["disapprove", "Disapprove"]]) {
       const button = make("button", name, word);
       button.type = "button";
       button.setAttribute("aria-pressed", "false");
       actions.append(button);
+      buttons[name] = button;
     }
     const note = make("textarea", "note");
     note.hidden = true;
     note.setAttribute("aria-label", "Why you disapprove");
-    note.placeholder = "Why do you disapprove? What do you want instead?";
+    note.placeholder = "Why do you disapprove? You can ask for suggestions.";
     el.append(head, body, actions, note, make("div", "thread"), make("div", "options"));
-    const entry = {id: item.id, kind, item, section, el};
+    const entry = {id: item.id, kind, item, section, el, buttons, note};
     items.push(entry);
     itemById.set(item.id, entry);
     return el;
@@ -487,6 +534,9 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
     // the item into view just before the click, does not take the current item away from the clicked item.
     ownY = window.scrollY;
     setCurrent(el.dataset.id, "click");
+    // After setCurrent: below 900 px the panel goes into the item, above the note that Disapprove focuses.
+    const button = event.target.closest("button.approve, button.disapprove");
+    if (button) toggle(itemById.get(el.dataset.id), button.classList.contains("approve") ? "ok" : "no");
   });
 
   // Only the reader's scrolls apply the 35 % rule, and only in a wide window.
@@ -509,8 +559,175 @@ button:focus-visible, .item > .note:focus-visible { outline: 2px solid var(--acc
   });
   new ResizeObserver(() => document.documentElement.style.setProperty("--head", header.offsetHeight + "px")).observe(header);
 
+  /* ---- The marks of this version: Approve, Disapprove, and the notes ---- */
+
+  let marks = {};    // id → {mark: "ok" | "no" | "pick", note, option (of a pick), hash (of the item)}
+  let keeps = true;  // whether the browser keeps the marks: false after an access to localStorage throws
+
+  // The mark that counts and goes into the answers. A Disapprove counts only when its note has text.
+  function counted(id) {
+    const mark = marks[id];
+    return !mark || (mark.mark === "no" && !mark.note.trim()) ? null : mark.mark;
+  }
+
+  function cannotKeep() {
+    keeps = false;
+    byId("store-warning").hidden = false;
+  }
+
+  function saveMarks() {
+    if (!keeps) return;
+    try {
+      localStorage.setItem(STORE, JSON.stringify(marks));
+    } catch {
+      cannotKeep();
+    }
+  }
+
+  // The marks that the browser keeps. A mark for other code (another hash) is dropped, and so is a pick of an
+  // option that the item does not have.
+  function loadMarks() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(STORE);
+    } catch {
+      cannotKeep();
+    }
+    try {
+      saved = JSON.parse(saved);
+    } catch {
+      saved = null;  // not JSON: no marks
+    }
+    for (const entry of items) {
+      const mark = saved && saved[entry.id];
+      if (!mark || !["ok", "no", "pick"].includes(mark.mark) || mark.hash !== entry.item.hash) continue;
+      if (mark.mark === "pick" && !(entry.item.options || []).some(option => option.n === mark.option)) continue;
+      marks[entry.id] = {...mark, note: typeof mark.note === "string" ? mark.note : ""};
+      entry.note.value = marks[entry.id].note;
+    }
+    for (const entry of items) showMark(entry);
+    showCounts();
+  }
+
+  function showMark(entry) {  // data-mark, the pressed button, and the note of an item
+    const mark = marks[entry.id], kind = counted(entry.id);
+    if (kind) entry.el.dataset.mark = kind;
+    else delete entry.el.dataset.mark;
+    entry.buttons.approve.setAttribute("aria-pressed", String(!!mark && mark.mark === "ok"));
+    entry.buttons.disapprove.setAttribute("aria-pressed", String(!!mark && mark.mark === "no"));
+    entry.note.hidden = !mark || mark.mark !== "no";
+  }
+
+  // A mark wins (ok and pick are approvals). Without a mark, the state from the review file counts.
+  function showCounts() {
+    const counts = {approved: 0, disapproved: 0, open: 0};
+    for (const {id, item} of items) {
+      const kind = counted(id), state = kind === "no" ? "disapproved" : kind ? "approved" : item.state;
+      counts[state === "approved" || state === "disapproved" ? state : "open"] += 1;  // open and changed are open
+    }
+    for (const [name, n] of Object.entries(counts)) header.querySelector(`[data-count="${name}"]`).textContent = n;
+    sendButton.disabled = !items.some(({id}) => counted(id));
+  }
+
+  // Set the mark of an item, or remove it (null). The mark keeps the text of the note box and the hash of the item.
+  function setMark(entry, mark) {
+    if (mark) marks[entry.id] = {...mark, note: entry.note.value, hash: entry.item.hash};
+    else delete marks[entry.id];
+    saveMarks();
+    showMark(entry);
+    showCounts();
+  }
+
+  // Approve ("ok") or Disapprove ("no"): one mark replaces the other. Disapprove shows the note and focuses it.
+  function choose(entry, kind) {
+    setMark(entry, {mark: kind});
+    if (kind === "no") {
+      entry.note.focus();
+      ownY = window.scrollY;  // the focus can scroll the note into view: that scroll keeps the current item (R5)
+    }
+  }
+
+  // A click on Approve or Disapprove. Each button is a toggle: a second click on the pressed button removes the mark.
+  function toggle(entry, kind) {
+    if (marks[entry.id] && marks[entry.id].mark === kind) setMark(entry, null);
+    else choose(entry, kind);
+  }
+
+  main.addEventListener("input", event => {  // typing in a note keeps it at once
+    const el = event.target.closest("article.item"), entry = el && itemById.get(el.dataset.id);
+    if (entry && event.target === entry.note && marks[entry.id]) setMark(entry, marks[entry.id]);
+  });
+
+  // j and k go to the next and the previous item; a approves the current item, and d disapproves it. A key is not
+  // a toggle: d on a Disapprove focuses its note again. The keys do nothing with Cmd, Ctrl, or Alt, in a text box,
+  // and while the answers are open.
+  addEventListener("keydown", event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || sent.open || !current) return;
+    if (event.target instanceof Element && event.target.matches("textarea, input")) return;
+    const i = items.indexOf(current);
+    if (event.key === "j" || event.key === "k") {
+      setCurrent(items[Math.max(0, Math.min(items.length - 1, i + (event.key === "j" ? 1 : -1)))].id, "key");
+    } else if (event.key === "a" || event.key === "d") {
+      choose(current, event.key === "a" ? "ok" : "no");
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+
+  /* ---- Send: the answers text (Shared Formats C), copied for Claude Code ---- */
+
+  // A note on one line: CR LF and CR become LF, then "\" becomes "\\" and LF becomes "\n". Spaces at the ends go.
+  const oneLine = note => note.trim().replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+
+  // The first line, then the ok line, the no lines, and the pick lines, each group in page order. Open items are left out.
+  function answersText() {
+    const ok = [], no = [], pick = [];
+    for (const {id} of items) {
+      const kind = counted(id), mark = marks[id];
+      if (kind === "ok") ok.push(id);
+      else if (kind === "no") no.push(`no ${id} ${oneLine(mark.note)}`);
+      else if (kind === "pick") pick.push(`pick ${id} ${mark.option}`);
+    }
+    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}`;
+    return [first, ...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick].join("\n") + "\n";
+  }
+
+  function selectAnswers() {
+    answers.focus();
+    answers.select();
+  }
+
+  // Copy the text with navigator.clipboard, or else with the copy command on the selected answers. Return whether it worked.
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      selectAnswers();
+      try {
+        return document.execCommand("copy");
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function send() {
+    const text = answersText();
+    answers.value = text;
+    sentStatus.textContent = "";
+    sent.showModal();
+    selectAnswers();  // the copy command copies the selection
+    const copied = await copy(text);
+    sentStatus.textContent = copied ? COPIED : NOT_COPIED;
+    if (sent.open) selectAnswers();
+  }
+  sendButton.addEventListener("click", send);
+
   history.scrollRestoration = "manual";
   render();
+  loadMarks();
   placePanel();
   setCurrent((items.find(entry => entry.item.state !== "approved") || items[0]).id, "load");
 })();

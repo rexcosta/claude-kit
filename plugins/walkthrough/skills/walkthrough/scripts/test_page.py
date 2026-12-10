@@ -1,6 +1,8 @@
 """Tests of the walkthrough page: the template, the page in a browser, and check_page.py.
 
 The tests in a browser use Playwright with Chromium. If the computer does not have them, Python skips these tests.
+WebKitPageTest runs two of the tests in WebKit, the engine of Safari. Python skips it when WebKit is not installed
+(python3 -m playwright install webkit).
 
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
@@ -41,6 +43,28 @@ TEXTS = "rows => rows.map(r => r.textContent)"
 IN_VIEW = """row => { const r = row.getBoundingClientRect();
   return ['code', 'code-lines'].every(id => { const box = document.getElementById(id).getBoundingClientRect();
     return r.top >= box.top && r.bottom <= box.bottom; }); }"""
+ITEM = 'article[data-id="%s"]'
+APPROVE = ITEM + " button.approve"
+DISAPPROVE = ITEM + " button.disapprove"
+# The mark of an item as the page shows it: data-mark, the two buttons, and the text of the note (null when it is hidden)
+MARK = """id => { const item = document.querySelector(`article[data-id="${id}"]`), note = item.querySelector(':scope > .note');
+  return {mark: item.dataset.mark || null, approve: item.querySelector('.approve').getAttribute('aria-pressed'),
+          disapprove: item.querySelector('.disapprove').getAttribute('aria-pressed'), note: note.hidden ? null : note.value}; }"""
+# The ID of the item whose note has the focus
+NOTE_FOCUS = "() => document.activeElement.matches('article.item > textarea.note') ? document.activeElement.parentElement.dataset.id : null"
+# Whether all the text of the answers is selected, with the focus in it
+ALL_SELECTED = """() => { const a = document.getElementById('answers');
+  return document.activeElement === a && a.selectionStart === 0 && a.selectionEnd === a.value.length; }"""
+TOP = "id => document.querySelector(`article[data-id=\"${id}\"]`).getBoundingClientRect().top"
+# A browser that does not let the page use localStorage
+NO_STORAGE = "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"
+# A browser that reads localStorage, but cannot write to it
+FULL_STORAGE = "Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };"
+# navigator.clipboard.writeText fails, and `copies` records the attempts of the page to copy
+NO_WRITE_TEXT = """window.copies = [];
+navigator.clipboard.writeText = () => { copies.push('writeText'); return Promise.reject(new DOMException('denied', 'NotAllowedError')); };"""
+# The copy command fails too
+NO_COPY = NO_WRITE_TEXT + "\ndocument.execCommand = command => { copies.push(command); return false; };"
 
 
 def read(path):
@@ -69,6 +93,11 @@ def settle(page):
     page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
 
+def stored(version, marks):
+    """A script that stores marks for a version of the fixture page, under the localStorage key of the page."""
+    return "localStorage.setItem(%s, %s);\n" % (json.dumps("walkthrough:fixture:v%d" % version), json.dumps(json.dumps(marks)))
+
+
 class TemplateTest(unittest.TestCase):
     def test_the_template_loads_nothing(self):
         self.assertEqual(LOAD.findall(read(review_page.TEMPLATE)), [])
@@ -87,26 +116,27 @@ class CheckPageCommandTest(unittest.TestCase):
 @unittest.skipUnless(sync_playwright, "Playwright is not installed")
 class PageTest(unittest.TestCase):
     """The browser and the fixture page, for the tests below."""
+    ENGINE = "chromium"  # the browser: chromium or webkit
     LAUNCH = {}  # the options of the browser
 
     @classmethod
     def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        try:
+            cls.browser = getattr(cls.playwright, cls.ENGINE).launch(**cls.LAUNCH)
+        except Exception as e:
+            raise unittest.SkipTest("%s does not start: %s" % (cls.ENGINE, str(e).split("\n")[0]))
+        cls.addClassCleanup(cls.browser.close)
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.shas, cls.folder, cls.page_path = fixture.make_page(os.path.realpath(tmp.name))
         cls.data = page_data(cls.page_path)
-        cls.playwright = sync_playwright().start()
-        cls.addClassCleanup(cls.playwright.stop)
-        try:
-            cls.browser = cls.playwright.chromium.launch(**cls.LAUNCH)
-        except Exception as e:
-            raise unittest.SkipTest(f"Chromium does not start: {e}")
-        cls.addClassCleanup(cls.browser.close)
 
-    def open(self, path=None, size=WIDE, on=None, errors=None, **profile):
+    def open(self, path=None, size=WIDE, on=None, errors=None, before=None, **profile):
         """Open the fixture page, or the page at `path`, in a new browser profile. `on` maps page events to handlers
-        that listen from the start. A script error fails the test, unless the test gives a list `errors` that
-        collects the script errors for its own checks."""
+        that listen from the start, and `before` is a script that runs before the scripts of the page. A script error
+        fails the test, unless the test gives a list `errors` that collects the script errors for its own checks."""
         context = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, **{"reduced_motion": "reduce", **profile})
         self.addCleanup(context.close)
         page = context.new_page()
@@ -117,6 +147,8 @@ class PageTest(unittest.TestCase):
         page.on("pageerror", lambda e: errors.append(str(e)))
         for event, handler in (on or {}).items():
             page.on(event, handler)
+        if before:
+            page.add_init_script(before)
         page.goto("file://" + os.path.abspath(path or self.page_path))
         return page
 
@@ -137,6 +169,23 @@ class PageTest(unittest.TestCase):
 
     def current(self, page):
         return page.get_attribute("article.item.current", "data-id")
+
+    def mark(self, page, item_id):
+        return page.evaluate(MARK, item_id)
+
+    def counts(self, page):
+        """The numbers in the header: approved, disapproved, and open."""
+        return tuple(int(page.text_content(f'#counts [data-count="{name}"]')) for name in ("approved", "disapproved", "open"))
+
+    def send(self, page):
+        """Click Send, wait until the page has tried to copy the answers, and return their text."""
+        page.click("#send")
+        page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
+        return page.input_value("#answers")
+
+    def item_hash(self, item_id):
+        items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
+        return next(i["hash"] for i in items if i["id"] == item_id)
 
 
 class PanelTest(PageTest):
@@ -364,6 +413,229 @@ class PanelTest(PageTest):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('c1.s1: line 1 is "changed", not "def f1():"\n', result.stdout)
         self.assertNotIn("steps match", result.stdout)
+
+
+class MarkTest(PageTest):
+    """The marks, the notes, the counts, the keys, and Send."""
+
+    def test_approve_and_disapprove(self):
+        page = self.open()
+        self.assertEqual(self.counts(page), (0, 0, 21))
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (1, 0, 20))
+        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "true", "note": ""})
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s2")
+        self.assertEqual(self.counts(page), (1, 0, 20), "a Disapprove counts only when its note has text")
+        page.keyboard.type("Too big.")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
+        self.assertEqual(self.counts(page), (1, 1, 19))
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (0, 1, 20))
+
+    def test_one_mark_replaces_the_other(self):
+        page = self.open()
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type("Too big.")
+        page.click(APPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (1, 0, 20))
+        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v1\nok c1.s2\n", "the note of the old mark is not sent")
+        page.keyboard.press("Escape")
+        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."},
+                         "the note stays in its box")
+        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (0, 0, 21))
+
+    def test_a_disapprove_counts_only_with_a_note(self):
+        # Until its note has text, a Disapprove is not a mark: it does not count, and Send leaves it out.
+        page = self.open()
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type(" ")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "true", "note": " \n"})
+        self.assertEqual(self.counts(page), (0, 0, 21))
+        self.assertTrue(page.is_disabled("#send"))
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v1\nok c1.s1\n")
+
+    def test_marks_and_notes_stay_after_a_reload(self):
+        page = self.open()
+        page.click(APPROVE % "c1.s1")
+        page.click(DISAPPROVE % "c2.s1")  # with no note
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type("Too big.")  # the page keeps the note at once: the reload comes with the focus still in the note
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
+        self.assertEqual(self.mark(page, "c2.s1"), {"mark": None, "approve": "false", "disapprove": "true", "note": ""})
+        self.assertEqual(self.counts(page), (1, 1, 19))
+
+    def test_marks_of_another_version_are_not_used(self):
+        page = self.open(before=stored(2, {"c1.s1": {"mark": "ok", "hash": self.item_hash("c1.s1")}})
+                         + stored(1, {"c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")}}))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "the marks of version 1")
+        self.assertEqual(self.counts(page), (1, 0, 20))
+
+    def test_a_mark_for_changed_code_is_dropped(self):
+        page = self.open(before=stored(1, {
+            "c1.s1": {"mark": "ok", "hash": "0"},
+            "c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")},
+            # A pick needs its option on the page, and the fixture has no options.
+            "c2.s1": {"mark": "pick", "option": 1, "hash": self.item_hash("c2.s1")}}))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertIsNone(self.mark(page, "c2.s1")["mark"])
+        self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "a mark for the code of the page")
+        self.assertEqual(self.counts(page), (1, 0, 20))
+
+    def test_keys(self):
+        page = self.open()
+        self.assertEqual(self.current(page), "branch")
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s2")
+        self.assertAlmostEqual(page.evaluate(TOP, "c1.s2"), WIDE[1] * 0.35, delta=2)
+        for key in ("Meta+a", "Control+a"):
+            page.keyboard.press(key)
+            self.assertIsNone(self.mark(page, "c1.s2")["mark"], key)
+        for _ in range(2):
+            page.keyboard.press("a")
+            self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "a key is not a toggle")
+        page.keyboard.press("k")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s1")
+        page.keyboard.press("d")
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s1")
+        page.keyboard.press("j")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s1", "j in a note is a letter of the note")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "j"})
+        page.keyboard.press("Tab")  # out of the note
+        page.keyboard.press("d")
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s1", "d on a Disapprove focuses its note again")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "j"})
+        self.send(page)
+        page.keyboard.press("Tab")  # from the answers to Close
+        page.keyboard.press("a")
+        page.keyboard.press("j")
+        self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key while the answers are open")
+
+    def test_the_focus_of_a_note_keeps_its_item_current(self):
+        # The note of an item at the bottom of the window is below the window. The focus scrolls it into view,
+        # and the scroll event of that scroll must not make another item current (Ruling R5). Chromium puts the
+        # note in the middle of the window: in a window this high, the top of the item is then below the 35 % line.
+        size = (1280, 1600)
+        page = self.open(size=size)
+        page.evaluate("document.querySelector('article[data-id=\"c3.s6\"]').scrollIntoView({block: 'end'})")
+        settle(page)
+        page.click(DISAPPROVE % "c3.s6")
+        settle(page)
+        self.assertEqual(self.current(page), "c3.s6")
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c3.s6")
+        self.assertLessEqual(page.evaluate("document.querySelector('article.current > .note').getBoundingClientRect().bottom"), size[1])
+        self.assertGreater(page.evaluate(TOP, "c3.s6"), size[1] * 0.35, "the test needs the item below the 35 % line")
+
+    def test_send_shows_and_copies_the_answers(self):
+        page = self.open(permissions=["clipboard-read", "clipboard-write"])
+        for item_id in ("c1", "c1.s1", "branch"):  # the answers give them in page order
+            page.click(APPROVE % item_id)
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type("Too big.")
+        page.keyboard.press("Enter")
+        page.keyboard.type("Split it.")
+        text = self.send(page)
+        want = "walkthrough-answers fixture branch v1\nok branch c1.s1 c1\nno c1.s2 Too big.\\nSplit it.\n"
+        self.assertTrue(page.evaluate("document.querySelector('dialog#sent').matches('[open]:modal')"))
+        self.assertEqual(text, want)
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), want)
+        self.assertEqual(page.text_content("#sent-status"), "Copied. Paste it into Claude Code.")
+        self.assertTrue(page.evaluate(ALL_SELECTED))
+        page.click("#sent-close")
+        self.assertFalse(page.evaluate("document.getElementById('sent').open"))
+        page.click("#send")
+        page.keyboard.press("Escape")
+        self.assertFalse(page.evaluate("document.getElementById('sent').open"))
+
+    def test_send_when_the_page_cannot_copy(self):
+        # Without navigator.clipboard, the copy command copies the selected answers.
+        page = self.open(before=NO_WRITE_TEXT, permissions=["clipboard-read", "clipboard-write"])
+        page.evaluate("Clipboard.prototype.writeText.call(navigator.clipboard, 'not the answers')")
+        page.click(APPROVE % "c1.s1")
+        text = self.send(page)
+        self.assertEqual(page.text_content("#sent-status"), "Copied. Paste it into Claude Code.")
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), text)
+        # When the copy command also fails, the user copies the selected text.
+        page = self.open(before=NO_COPY)
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.send(page), "walkthrough-answers fixture branch v1\nok c1.s1\n")
+        self.assertEqual(page.text_content("#sent-status"), "Copy this text and paste it into Claude Code.")
+        self.assertTrue(page.evaluate(ALL_SELECTED))
+        self.assertEqual(page.evaluate("copies"), ["writeText", "copy"])
+
+    def test_a_note_stays_on_one_line(self):
+        # A typed note with lines, a backslash, and the text of an answer; and a kept note with CR LF and CR.
+        page = self.open(before=stored(1, {"c3.s8": {"mark": "no", "note": "a\r\nb\rc", "hash": self.item_hash("c3.s8")}}))
+        page.click(DISAPPROVE % "c2.s3")
+        page.keyboard.type('  Why "\\"?')
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.keyboard.type("ok c1.s1  ")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.send(page), 'walkthrough-answers fixture branch v1\nno c2.s3 Why "\\\\"?\\n\\nok c1.s1\nno c3.s8 a\\nb\\nc\n')
+
+    def test_send_is_disabled_without_marks(self):
+        page = self.open()
+        self.assertEqual(page.text_content("#send"), "Send")
+        self.assertTrue(page.is_disabled("#send"))
+        page.click(APPROVE % "c3.s4")
+        self.assertTrue(page.is_enabled("#send"))
+
+    def test_the_focus_and_the_sticky_header(self):
+        # The focus on Send (with Tab, for example) must not scroll the page: a scroll can change the current item.
+        page = self.open()
+        page.click(APPROVE % "c3.s6")
+        page.evaluate("window.scrollTo(0, 900)")
+        settle(page)
+        current = self.current(page)
+        page.focus("#send")
+        settle(page)
+        self.assertEqual((page.evaluate("scrollY"), self.current(page)), (900, current))
+        # The focus on a button under the header brings the button out below the header.
+        page.evaluate("window.scrollBy(0, document.querySelector('%s').getBoundingClientRect().top - 20)" % (APPROVE % "c2.s1"))
+        settle(page)
+        page.focus(APPROVE % "c2.s1")
+        self.assertGreaterEqual(page.evaluate("document.activeElement.getBoundingClientRect().top"),
+                                page.evaluate("document.getElementById('top').getBoundingClientRect().bottom"))
+
+    def test_without_storage(self):
+        page = self.open()
+        self.assertFalse(page.is_visible("#store-warning"))
+        page = self.open(before=NO_STORAGE)
+        self.assertTrue(page.is_visible("#store-warning"))
+        self.assertEqual(page.text_content("#store-warning"),
+                         "This browser does not keep your marks. Send them before you close the page.")
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
+        self.assertEqual(self.counts(page), (1, 0, 20))
+        # A browser that reads but cannot write: the warning comes with the first mark.
+        page = self.open(before=FULL_STORAGE)
+        self.assertFalse(page.is_visible("#store-warning"))
+        page.click(APPROVE % "c1.s1")
+        self.assertTrue(page.is_visible("#store-warning"))
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
+
+
+class WebKitPageTest(PageTest):
+    """Two of the tests above in WebKit, the engine of Safari."""
+    ENGINE = "webkit"
+    test_each_step_shows_its_file = PanelTest.test_each_step_shows_its_file
+    test_marks_and_notes_stay_after_a_reload = MarkTest.test_marks_and_notes_stay_after_a_reload
 
 
 if __name__ == "__main__":

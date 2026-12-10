@@ -50,6 +50,8 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     // What GET /api/oauth/usage answers, and each request the band sent to it.
     usage: { status: 200, text: '{}' } as Answer,
     requests: [] as Request[],
+    // How long the endpoint takes to answer, in milliseconds of the clock.
+    usageDelay: 0,
   }
   mock.store(on)
 
@@ -93,9 +95,13 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     return { text: state.commandText }
   })
   on('session.authorize', () => ({ value: state.auth }))
-  on('http.fetch', (_, e) => {
+  on('http.fetch', async (_, e) => {
     state.requests.push({ url: e.url, auth: e.init?.auth, beta: e.init?.headers?.['anthropic-beta'] })
     const { status, text } = state.usage
+
+    if (state.usageDelay > 0) {
+      await clock.sleep(state.usageDelay)
+    }
 
     return { value: { status, ok: status >= 200 && status < 300, headers: { 'content-type': 'application/json' }, text } }
   })
@@ -106,7 +112,11 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now?: nu
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null }
   })
 
-  const start = () => $.session.start({ cwd: state.cwd, surface: 'terminal', isInteractive: true })
+  // The band sends its usage request after the hook returns: settle lets the request and its answer run.
+  const start = async () => {
+    await $.session.start({ cwd: state.cwd, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+  }
 
   // One model request: the first of a main loop turn unless told, with no effort for a model that takes none.
   const step = async (effort?: 'low' | 'xhigh' | 'max' | number, { agentId, index = 0 }: { agentId?: string; index?: number } = {}) => {
@@ -919,7 +929,11 @@ test('the band asks the usage endpoint at most once in 5 minutes', async ($, on)
   const { state, clock, start } = setup($, on)
   state.auth = SIGNED_IN
   state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
-  const complete = () => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  // The request runs after the hook returns: settle lets it run before the count.
+  const complete = async () => {
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await clock.settle()
+  }
 
   await start()
   await complete()
@@ -930,6 +944,41 @@ test('the band asks the usage endpoint at most once in 5 minutes', async ($, on)
   await clock.advance(1_000)
   await complete()
   expect(state.requests).toHaveLength(2)
+})
+
+test('the start of the session and the end of a turn do not wait for the usage request', async ($, on) => {
+  const { state, clock, fableRow } = setup($, on, Date.parse('2026-10-22T10:00:00Z'))
+  state.auth = SIGNED_IN
+  state.usage = usageAnswer({ percent: 63, resets_at: FABLE_RESETS_AT })
+  // The endpoint answers after 2 s.
+  state.usageDelay = 2000
+  let isStarted = false
+  let isComplete = false
+
+  void $.session.start({ cwd: state.cwd, surface: 'terminal', isInteractive: true }).then(() => {
+    isStarted = true
+  })
+  await clock.settle()
+  expect(isStarted).toBe(true)
+  expect(state.requests).toHaveLength(1)
+  expect(await fableRow()).toBeUndefined()
+
+  await clock.advance(2000)
+  expect(await fableRow()).toBe('fable: 63% used  |  resets in 3d 3h')
+
+  // 5 minutes later, the end of a turn asks again and does not wait for the answer.
+  state.usage = usageAnswer({ percent: 64, resets_at: FABLE_RESETS_AT })
+  await clock.advance(300_000)
+  void $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' }).then(() => {
+    isComplete = true
+  })
+  await clock.settle()
+  expect(isComplete).toBe(true)
+  expect(state.requests).toHaveLength(2)
+  expect(await fableRow()).toBe('fable: 63% used  |  resets in 3d 3h')
+
+  await clock.advance(2000)
+  expect(await fableRow()).toBe('fable: 64% used  |  resets in 3d 3h')
 })
 
 test('a band short of rows keeps the Fable row on a row of its own', async ($, on) => {

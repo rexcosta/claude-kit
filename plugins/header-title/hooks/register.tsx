@@ -209,6 +209,11 @@ const askFable = async ($: EngineInterface, gate: FableGate) => {
 // A read that fails keeps what the band has, and never fails the hook that asked for it.
 const refreshFable = ($: EngineInterface, gate: FableGate) => askFable($, gate).catch(() => undefined)
 
+// Reads the Fable window after the hook returns: the start of the session and the end of a turn do
+// not wait for the network.
+const refreshFableLater = ($: EngineInterface, gate: FableGate) =>
+  void $.clock.after(0, () => void refreshFable($, gate))
+
 // Cuts a folder name past 15 characters in the middle: sdafnsadsadfsadfsadfsadfsf → sdafns...sadfsf
 const clip = (name: string) => (name.length > 15 ? `${name.slice(0, 6)}...${name.slice(-6)}` : name)
 
@@ -277,7 +282,8 @@ export const register: Register = on => {
   const fableGate: FableGate = { askedAt: undefined }
 
   on('session.start', async ($, e, next) => {
-    await Promise.all([refresh($), refreshFable($, fableGate)])
+    await refresh($)
+    refreshFableLater($, fableGate)
     // Keeps the reset countdown moving between turns.
     ticker?.cancel()
     ticker = $.clock.every(60_000, () => void refreshInfo($).catch(() => {}))
@@ -307,10 +313,8 @@ export const register: Register = on => {
 
     // The name and the ultracode rows change only at a command or a prompt of the main loop: the end
     // of an agent's turn reads the usage again and does no transcript search.
-    await Promise.all([
-      agentId === undefined ? refresh($) : refreshInfo($).catch(() => undefined),
-      refreshFable($, fableGate),
-    ])
+    await (agentId === undefined ? refresh($) : refreshInfo($).catch(() => undefined))
+    refreshFableLater($, fableGate)
 
     return done
   })

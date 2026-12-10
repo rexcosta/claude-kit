@@ -258,6 +258,19 @@ const EFFORT_SET = /^Set effort level to (low|medium|high|xhigh|max)\b/
 // The picker answers the level first: 'Set effort level to max …: … · Ultracode on'.
 const ULTRACODE_SET = /(?:^|· )Ultracode (on|off)\b/
 
+// A notice of a background shell is a <task-notification> that names its <task-id>. The notice of its
+// end (completed, failed, killed or stopped) has a <status>. The notice that its output stopped at a
+// question has none: the shell still runs.
+const NOTICE = /<task-notification>([\s\S]*?)<\/task-notification>/g
+
+// The task ids of the shells that the notices of a prompt say ended.
+const endedTasks = (text: string) =>
+  [...text.matchAll(NOTICE)].flatMap(([, notice = '']) => {
+    const taskId = /<task-id>([^<]+)<\/task-id>/.exec(notice)?.[1]
+
+    return taskId !== undefined && notice.includes('<status>') ? [taskId] : []
+  })
+
 export const register: Register = on => {
   let ticker: { cancel: () => void } | undefined
   let calls = 0
@@ -383,9 +396,9 @@ export const register: Register = on => {
     return ran
   })
 
-  // A background shell's notice (completed, failed or killed) names its <task-id>.
+  // A background shell goes at the notice of its end, not at another notice that names it.
   on('prompt.submit', async ($, e, next) => {
-    const ended = [...e.text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map(([, taskId]) => taskId)
+    const ended = endedTasks(e.text)
 
     if (ended.length > 0) {
       await update($, shells, all => all.filter(one => one.taskId === null || !ended.includes(one.taskId)))

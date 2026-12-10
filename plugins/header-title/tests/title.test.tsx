@@ -919,6 +919,43 @@ test('shell lines: yellow while a Bash call runs, magenta in the background unti
   expect(await shellLines()).toEqual(['magenta: ⚙ Wait t3  · background'])
 })
 
+// The notices of a background shell as Claude Code 2.1.345 writes them. The notice of its end has a
+// <status>. The notice that its output stopped at a question has none, and the shell still runs.
+const endNotice = (taskId: string, label: string) =>
+  `<task-notification>\n<task-id>${taskId}</task-id>\n<tool-use-id>toolu_${taskId}</tool-use-id>\n`
+  + `<output-file>/tmp/tasks/${taskId}.output</output-file>\n<status>completed</status>\n`
+  + `<summary>Background command "${label}" completed (exit code 0)</summary>\n</task-notification>`
+
+const waitingNotice = (taskId: string, label: string) =>
+  `<task-notification>\n<task-id>${taskId}</task-id>\n<tool-use-id>toolu_${taskId}</tool-use-id>\n`
+  + `<output-file>/tmp/tasks/${taskId}.output</output-file>\n`
+  + `<summary>Background command "${label}" appears to be waiting for interactive input</summary>\n`
+  + '</task-notification>\nLast output:\nOk to proceed? (y/n)\n\n'
+  + 'The command is likely blocked on an interactive prompt. Stop this task and re-run with piped input '
+  + '(e.g., `echo y | command`) or a non-interactive flag if one exists.'
+
+test('a background shell stays until the notice of its end: a notice that it waits for input has no status', async ($, on) => {
+  const { start, shellLines } = setup($, on)
+  const backgroundIds = ['b1', 'b2']
+
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: backgroundIds.shift() } }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await start()
+
+  for (const description of ['Make the app', 'Dev server']) {
+    await $.tool.call({ tool: 'Bash', command: 'npm run', description, run_in_background: true })
+  }
+
+  const notify = (text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'task-notification' } })
+
+  // One prompt can hold the notices of two shells: only the shell whose notice has a <status> ended.
+  await notify(`${waitingNotice('b1', 'Make the app')}\n${endNotice('b2', 'Dev server')}`)
+  expect(await shellLines()).toEqual(['magenta: ⚙ Make the app  · background'])
+
+  await notify(endNotice('b1', 'Make the app'))
+  expect(await shellLines()).toEqual([])
+})
+
 test('a Bash call running now shows ahead of the background shells', async ($, on) => {
   const { start, shellLines } = setup($, on)
   const backgroundIds = ['b1', 'b2', 'b3']

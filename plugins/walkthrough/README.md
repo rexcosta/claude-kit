@@ -135,7 +135,15 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: The last line of the output must start with `OK`. The tests of the page use `Playwright` with `Chromium`. If `Playwright` is not installed, Python does not do these tests, and the last line shows `skipped`. The tests with `WebKit` also show as `skipped` if `WebKit` is not installed.
 
-4. If you changed the template or the scripts of the page, do a check of a page in a browser. Use the skill to make a review of a branch. Then use this command:
+4. If you changed the scripts, do a check of the prompts of the test cases:
+
+   ```bash
+   python3 -I plugins/walkthrough/evals/fixture/make_case.py --check
+   ```
+
+   NOTE: The `evals` folder has four test cases. The prompt of a test case has the build token of a page. If a change of the scripts gives a different token to a page, the output shows the correct prompt. Put that prompt into the `prompt.md` file of the test case.
+
+5. If you changed the template or the scripts of the page, do a check of a page in a browser. Use the skill to make a review of a branch. Then use this command:
 
    ```bash
    python3 plugins/walkthrough/skills/walkthrough/scripts/check_page.py PAGE
@@ -143,7 +151,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: `PAGE` is the `review.html` file of the review. This command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors. No network requests.`
 
-5. If you changed `SKILL.md`, `README.md`, or a file in the `references` folder, do the STE check of the file:
+6. If you changed `SKILL.md`, `README.md`, or a file in the `references` folder, do the STE check of the file:
 
    ```bash
    python3 -I plugins/writing-ste/skills/writing-ste/scripts/ste_check.py FILE
@@ -151,35 +159,43 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: The texts of the plugin are in STE. The last line of the output must show `0 errors`. The checker uses the dictionary file of the `writing-ste` plugin.
 
-6. Do a check of the plugin and of the marketplace:
+7. If you changed `SKILL.md`, a file in the `references` folder, or the scripts, you can do the test cases of the plugin:
+
+   ```bash
+   claude plugin eval plugins/walkthrough --allow-tools Bash Write Edit --scaffold --no-publish
+   ```
+
+   NOTE: This step is optional. For each test case, the command starts Claude two times: with the plugin and without it. Thus, the command starts Claude eight times, and this uses a part of the limits of your account. With `--scaffold`, each test case makes a small git repository for Claude. Then Claude examines each result with the checks of the test case. With `--no-publish`, the report stays on your computer, in the `plugins/walkthrough/evals/results` folder.
+
+8. Do a check of the plugin and of the marketplace:
 
    ```bash
    claude plugin validate plugins/walkthrough
    claude plugin validate .
    ```
 
-7. Increase the `version` in `plugins/walkthrough/.claude-plugin/plugin.json`.
+9. Increase the `version` in `plugins/walkthrough/.claude-plugin/plugin.json`.
 
    NOTE: The version tells `claude plugin update` that the plugin has changes.
 
-8. Send the changes to GitHub in a new branch:
+10. Send the changes to GitHub in a new branch:
 
-   ```bash
-   git switch -c BRANCH-NAME
-   git add plugins/walkthrough
-   git commit -m "walkthrough: DESCRIPTION OF THE CHANGE"
-   git push -u origin BRANCH-NAME
-   ```
+    ```bash
+    git switch -c BRANCH-NAME
+    git add plugins/walkthrough
+    git commit -m "walkthrough: DESCRIPTION OF THE CHANGE"
+    git push -u origin BRANCH-NAME
+    ```
 
-   NOTE: The `main` branch accepts changes only from a PR.
+    NOTE: The `main` branch accepts changes only from a PR.
 
-9. Make a PR for the branch:
+11. Make a PR for the branch:
 
-   ```bash
-   gh pr create --fill
-   ```
+    ```bash
+    gh pr create --fill
+    ```
 
-10. If the `main` branch has new commits, put your branch on top of `main`:
+12. If the `main` branch has new commits, put your branch on top of `main`:
 
     ```bash
     git fetch origin
@@ -189,7 +205,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
     NOTE: You can also select `Update branch` and then `Update with rebase` on the page of the PR.
 
-11. After the approval of the PR, merge the PR with a merge commit:
+13. After the approval of the PR, merge the PR with a merge commit:
 
     ```bash
     gh pr merge --merge
@@ -197,7 +213,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
     NOTE: The rules of the repository accept only a merge commit. Then each PR shows as one merge commit in the `main` branch.
 
-12. Give a tag to the new version:
+14. Give a tag to the new version:
 
     ```bash
     git switch main

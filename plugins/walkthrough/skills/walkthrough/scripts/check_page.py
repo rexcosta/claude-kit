@@ -2,9 +2,10 @@
 """Check a walkthrough page in Chromium: each step shows the file that the Python rebuild gives.
 
 The check opens the page, clicks each step, and compares the lines of the code panel with the lines of
-review_page.rebuild for the data of the page, and the number of highlighted lines with the added lines of
-the step. Then it clicks each step of each option of Claude, and compares the panel in the same way with
-review_page.rebuild_option. It also counts the script errors, and the network requests other than the page itself.
+review_page.rebuild for the data of the page, the highlighted lines with the added lines of the pieces of
+the step, and the file name of the panel with the file of the step. Then it clicks each step of each option
+of Claude, and compares the panel in the same way with review_page.rebuild_option and all the added lines
+of the step. It also counts the script errors, and the network requests other than the page itself.
 
 Needs Playwright with Chromium (pip install playwright && python3 -m playwright install chromium).
 Run it without -I, because Playwright is a user package. Exit status: 0 when everything matches,
@@ -26,9 +27,10 @@ from typing import Any, Dict, List, Optional, Tuple  # noqa: E402
 from review_page import items_of, rebuild, rebuild_option  # noqa: E402
 
 DATA = re.compile(r'<script type="application/json" id="review">(.*?)</script>', re.S)
-# The texts of the lines in the code panel, and the number of highlighted lines
+# The texts of the lines in the code panel, the texts of its highlighted lines, and its file name
 PANEL = """() => ({src: [...document.querySelectorAll('#code-lines .ln .src')].map(e => e.textContent),
-                   hl: document.querySelectorAll('#code-lines .ln.hl').length})"""
+                   hl: [...document.querySelectorAll('#code-lines .ln.hl .src')].map(e => e.textContent),
+                   file: (document.querySelector('#code-file .path') || {textContent: null}).textContent})"""
 OSTEP = 'article[data-id="%s"] .option[data-n="%d"] .ostep[data-k="%d"]'
 NO_PLAYWRIGHT = "check_page.py needs Playwright with Chromium: pip install playwright && python3 -m playwright install chromium"
 
@@ -43,24 +45,39 @@ def src(line: str) -> str:
     return re.sub(r"\r?\n\Z", "", line)
 
 
-def expected(data: Dict[str, Any], section: Dict[str, Any], step: Dict[str, Any]) -> Tuple[List[str], int]:
-    """The lines that the panel must show for a step, without their line ends, and the number of added lines of the step."""
+def expected(data: Dict[str, Any], section: Dict[str, Any], step: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """The lines that the panel must show for a step, and the lines that it must highlight (the added lines of the
+    pieces, in the order of the file), without their line ends."""
     lines = [src(line) for line in rebuild(data, section["id"], step["file"], step["n"])]
-    return lines, sum(b - a for _, a, b in step["pieces"])
+    parts = section["files"][step["file"]]["parts"]
+    pieces = sorted(step["pieces"], key=lambda piece: (parts[piece[0]]["at"], piece[1]))
+    return lines, [src(line) for p, a, b in pieces for line in parts[p]["add"][a:b]]
 
 
-def differences(item_id: str, want: List[str], shown: List[str], want_hl: int, shown_hl: int) -> List[str]:
-    """The differences between what the panel must show and what it shows: the first different line only."""
-    found = []  # type: List[str]
-    if len(shown) != len(want):
-        found.append("%s: the panel shows %d lines, not %d" % (item_id, len(shown), len(want)))
+def _quote(text: Optional[str]) -> str:
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _first_difference(item_id: str, what: str, shown: List[str], want: List[str]) -> List[str]:
     for n, (a, b) in enumerate(zip(shown, want), 1):
         if a != b:
-            found.append("%s: line %d is %s, not %s" % (item_id, n, json.dumps(a, ensure_ascii=False),
-                                                        json.dumps(b, ensure_ascii=False)))
-            break
-    if shown_hl != want_hl:
-        found.append("%s: %d highlighted lines, not %d" % (item_id, shown_hl, want_hl))
+            return ["%s: %s %d is %s, not %s" % (item_id, what, n, _quote(a), _quote(b))]
+    return []
+
+
+def differences(item_id: str, file: str, want: List[str], want_hl: List[str], shown: Dict[str, Any]) -> List[str]:
+    """The differences between what the panel must show and what it shows: the file name, the lines (their number
+    and the first different line), and the highlighted lines (their number, or else the first different one)."""
+    found = []  # type: List[str]
+    if shown["file"] != file:
+        found.append("%s: the panel shows the file %s, not %s" % (item_id, _quote(shown["file"]), _quote(file)))
+    if len(shown["src"]) != len(want):
+        found.append("%s: the panel shows %d lines, not %d" % (item_id, len(shown["src"]), len(want)))
+    found += _first_difference(item_id, "line", shown["src"], want)
+    if len(shown["hl"]) != len(want_hl):
+        found.append("%s: %d highlighted lines, not %d" % (item_id, len(shown["hl"]), len(want_hl)))
+    else:
+        found += _first_difference(item_id, "highlighted line", shown["hl"], want_hl)
     return found
 
 
@@ -75,9 +92,8 @@ def check_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List
             except error as e:
                 found.append("%s: cannot click the item: %s" % (step["id"], str(e).split("\n")[0]))
                 continue
-            shown = page.evaluate(PANEL)
-            want, added = expected(data, section, step)
-            found += differences(step["id"], want, shown["src"], added, shown["hl"])
+            want, want_hl = expected(data, section, step)
+            found += differences(step["id"], step["file"], want, want_hl, page.evaluate(PANEL))
     return count, found
 
 
@@ -95,9 +111,9 @@ def check_option_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[in
                 except error as e:
                     found.append("%s: cannot click the option step: %s" % (name, str(e).split("\n")[0]))
                     continue
-                shown = page.evaluate(PANEL)
                 want = [src(line) for line in rebuild_option(data, item["id"], option["n"], k)]
-                found += differences(name, want, shown["src"], sum(len(p["add"]) for p in step["parts"]), shown["hl"])
+                want_hl = [src(line) for part in sorted(step["parts"], key=lambda p: p["at"]) for line in part["add"]]
+                found += differences(name, step["file"], want, want_hl, page.evaluate(PANEL))
     return count, found
 
 

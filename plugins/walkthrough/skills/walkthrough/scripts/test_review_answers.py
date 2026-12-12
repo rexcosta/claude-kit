@@ -149,13 +149,35 @@ class RecordTest(unittest.TestCase):
         text = self.head(2) + "ok c1.s2\npick c1.s1 2\npick branch 1\n"
         lines = record(self.review, parse(text), text)
         self.assertEqual(self.review["items"]["c1.s1"]["thread"][-1], {
-            "version": 2, "answer": "pick", "option": 2, "hash": review_file.content_hash(options[1]), "picked": options[1]})
+            "version": 2, "answer": "pick", "option": 2, "hash": review_file.content_hash(options[1]),
+            "item_hash": self.review["pages"]["2"]["hashes"]["c1.s1"], "picked": options[1]})
         self.assertEqual(self.review["items"]["branch"]["thread"][-1]["picked"], {"text": "f1-and-extra"})
         self.assertEqual(lines, ["Read the answers of version 2: 1 approved, 0 disapproved, 2 picked. The page is now version 3.",
                                  "pick c1.s1: option 2", "pick branch: option 1", "Open: 17 items."])
         # The options of version 2 are not options of version 3.
         self.review["pages"]["3"] = self.review["pages"]["2"]
         self.assert_refused(self.head(3) + "pick c1 1\n", "c1 has no options in version 3")
+
+    def test_a_pick_of_a_step_whose_code_changed_is_changed(self):
+        # m2: a pick approves the code of the step when the user picked. A new cut that gives the step other code
+        # removes this approval, as for an ok answer.
+        fixture.with_options(self.folder)
+        self.review = review_file.load(self.folder)
+        text = self.head(2) + "pick c1.s1 2\n"
+        record(self.review, parse(text), text)
+        repo = review_file.repo_of(self.folder)
+        files = review_file.section_files(self.review, repo)
+        commits = review_file.section_commits(self.review, repo)
+
+        def state():
+            return review_page.states(self.review, review_file.hashes(self.review, files, commits))["c1.s1"]
+        self.assertEqual(state(), ("approved", "Approved: option 2"))
+        c1 = self.review["sections"][0]
+        c1["steps"][0]["text"] = "Other words."
+        self.assertEqual(state(), ("approved", "Approved: option 2"))
+        c1["steps"][0]["parts"] = ["p1", "p2"]
+        del c1["steps"][1]
+        self.assertEqual(state(), ("changed", "Changed since you approved: look again"))
 
     def test_record_writes_the_threads_and_the_next_version(self):
         text = self.head(1) + "ok branch c1.s1\nno c1.s2 Too big.\\nSplit it.\n"

@@ -132,9 +132,10 @@ def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
         if entry.answer == "no":
             mark["note"] = entry.note
             notes.append("no %s: %s" % (entry.id, entry.note))
-        if entry.answer == "pick":  # the hash and a copy of the option as Claude wrote it
+        if entry.answer == "pick":  # the hash and a copy of the option as Claude wrote it, and the hash of the item (m2)
             option = review_page.current_options(review, entry.id)[entry.option - 1]
-            mark.update(option=entry.option, hash=content_hash(option), picked=copy.deepcopy(option))
+            mark.update(option=entry.option, hash=content_hash(option), item_hash=hashes[entry.id],
+                        picked=copy.deepcopy(option))
             picks.append("pick %s: option %d" % (entry.id, entry.option))
         else:
             mark["hash"] = hashes[entry.id]

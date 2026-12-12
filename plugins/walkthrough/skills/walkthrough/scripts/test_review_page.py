@@ -115,17 +115,25 @@ class BuildTest(PageCase):
             "b": {"thread": [{"version": 1, "answer": "auto", "item": "b", "option": 1, "hash": "1"}]},
             "c1.s1": {"thread": [{"version": 1, "answer": "pick", "option": 2, "hash": "1"}],
                       "applied": {"version": 2, "option": 2, "head": "h", "commit": "aaa"}},
-            "c1": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1"}],
+            "c1": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1", "item_hash": "0"}],
                    "applied": {"version": 2, "commit": "aaa"}},
             "q": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1"}]},
+            "c1.s2": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1", "item_hash": "1"}]},
+            "c1.s3": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1", "item_hash": "0"}]},
+            "branch": {"thread": [{"version": 1, "answer": "pick", "option": 1, "hash": "1", "item_hash": "0"}]},
         }}
-        got = review_page.states(review, {"a": "1", "b": "1", "c1.s1": "1", "c1": "1", "q": "1", "r": "1"})
+        got = review_page.states(review, {i: "1" for i in ("a", "b", "c1.s1", "c1", "q", "r", "c1.s2", "c1.s3", "branch")})
         self.assertEqual(got["a"], ("changed", "Changed since you approved: look again"))
         self.assertEqual(got["b"], ("approved", "Approved: you picked this code"))
-        self.assertEqual(got["c1.s1"], ("approved", "Approved: option 2 (in c1)"))
-        self.assertEqual(got["c1"], ("approved", "Approved: option 1"))  # a commit item is not "in" its own commit
+        self.assertEqual(got["c1.s1"], ("approved", "Approved: option 2 (in c1)"))  # a pick from before m2: no item_hash
         self.assertEqual(got["q"], ("approved", "Approved: option 1"))
         self.assertEqual(got["r"], ("open", "Open"))
+        # m2: the pick of a step approves the code of the step when the user picked. The pick of a commit message or
+        # a branch name stays: reword changes the message or the name, and thus the hash of the item.
+        self.assertEqual(got["c1.s2"], ("approved", "Approved: option 1"))
+        self.assertEqual(got["c1.s3"], ("changed", "Changed since you approved: look again"))
+        self.assertEqual(got["c1"], ("approved", "Approved: option 1"))  # a commit item is not "in" its own commit
+        self.assertEqual(got["branch"], ("approved", "Approved: option 1"))
 
     def test_the_thread_shows_who_said_what(self):
         review = review_file.load(self.folder)

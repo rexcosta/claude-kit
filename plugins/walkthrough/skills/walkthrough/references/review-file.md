@@ -45,7 +45,7 @@ The example shows a review at version 3:
             {"file": "app.py", "text": "Add ONE.", "edits": [{"old": "def f1():\n", "new": "ONE = 100\n\n\ndef f1():\n"}]},
             {"file": "app.py", "text": "Use ONE.", "edits": [{"old": "    return 100\n", "new": "    return ONE\n"}]}]}
         ]},
-        {"version": 2, "answer": "pick", "option": 2, "hash": "<16 hex>", "picked": {"text": "Add a constant.", "steps": ["…"]}}
+        {"version": 2, "answer": "pick", "option": 2, "hash": "<16 hex>", "item_hash": "<16 hex>", "picked": {"text": "Add a constant.", "steps": ["…"]}}
       ],
       "applied": {"version": 3, "option": 2, "head": "<sha of c1>", "picked": {"text": "Add a constant.", "steps": ["…"]}, "commit": "<sha of c2>"}
     }
@@ -130,7 +130,7 @@ The thread of an item is a list of entries. The scripts add the marks to the thr
 |---|---|
 | `ok` | `{"version": 1, "answer": "ok", "hash": "<the hash of the item>"}` |
 | `no` | `{"version": 1, "answer": "no", "note": "Why 100?", "hash": "<the hash of the item>"}` |
-| `pick` | `{"version": 2, "answer": "pick", "option": 2, "hash": "<the hash of the alternative>", "picked": {<a copy of the alternative>}}` |
+| `pick` | `{"version": 2, "answer": "pick", "option": 2, "hash": "<the hash of the alternative>", "item_hash": "<the hash of the item>", "picked": {<a copy of the alternative>}}` |
 | `auto` | `{"version": 3, "answer": "auto", "item": "c1.s1", "option": 2, "hash": "<the hash of the step>"}` |
 
 `answers` writes the `ok`, `no`, and `pick` marks. `build` writes an `auto` mark on each step of a section with `from`, if the step has no mark.
@@ -153,6 +153,7 @@ The label of an item comes from the last mark in its thread:
 | `ok` with the hash of the item | `approved` | `Approved` |
 | `auto` with the hash of the item | `approved` | `Approved: you picked this code` |
 | `ok` or `auto` with a different hash | `changed` | `Changed since you approved: look again` |
+| `pick` of a step with a different `item_hash` | `changed` | `Changed since you approved: look again` |
 | `pick` | `approved` | `Approved: option N`, and ` (in cK)` for a step when `cK` is the commit of the alternative |
 | `no` | `disapproved` | `Disapproved` |
 

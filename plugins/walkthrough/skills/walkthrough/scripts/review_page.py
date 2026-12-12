@@ -35,6 +35,10 @@ def states(review: Dict[str, Any], item_hashes: Dict[str, str]) -> Dict[str, Tup
                 found[item_id] = ("approved", "Approved: you picked this code")
             else:
                 found[item_id] = ("approved", "Approved")
+        elif kind == "pick" and "." in item_id and last.get("item_hash", current) != current:
+            # The code of a step changed after the pick (m2). A commit message or a branch name changes when reword
+            # makes its pick real, so the pick of a commit item or of the branch item stays approved.
+            found[item_id] = ("changed", "Changed since you approved: look again")
         elif kind == "pick":
             label = "Approved: option %s" % last.get("option")
             section = by_commit.get(item.get("applied", {}).get("commit"))

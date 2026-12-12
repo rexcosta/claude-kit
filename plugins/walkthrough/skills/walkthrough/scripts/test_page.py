@@ -827,6 +827,37 @@ class OptionTest(PageTest):
         self.assertEqual(page.text_content("#code-file"), "notes.md · option 1, step 3 of 5 · new file")
         self.assertEqual(self.highlighted(page), ["# Notes"])
 
+    def check_copy(self, name, script):
+        """Run check_page.py on a copy of the page that runs `script` after the scripts of the page."""
+        path = os.path.join(os.path.dirname(self.page_path), name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(read(self.page_path).replace("</body>", "<script>%s</script>\n</body>" % script, 1))
+        return subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+
+    def test_check_page_reports_a_highlight_on_other_lines(self):
+        # m1: a copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
+        # The number of highlighted rows does not change: only their texts show the error.
+        moved = ("new MutationObserver(() => { const rows = [...document.querySelectorAll('#code-lines .ln')],"
+                 " marked = rows.map(r => r.classList.contains('hl')),"
+                 " by = !marked[marked.length - 1] ? 1 : !marked[0] ? -1 : 0;"
+                 " rows.forEach((r, i) => r.classList.toggle('hl', !!marked[i - by])); })"
+                 ".observe(document.getElementById('code-lines'), {childList: true});")
+        result = self.check_copy("moved.html", moved)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('c1.s1: highlighted line 1 is "", not "    return 100"\n', result.stdout)
+        self.assertIn('c1.s1 option 1 step 1: highlighted line 1 is "", not "    return 1000"\n', result.stdout)
+        self.assertNotIn("highlighted lines, not", result.stdout)
+
+    def test_check_page_reports_another_file_name(self):
+        # m1: a copy of the page whose panel shows the name app.js for the file app.py.
+        renamed = ("new MutationObserver(() => { const path = document.querySelector('#code-file .path');"
+                   " if (path && path.textContent === 'app.py') path.textContent = 'app.js'; })"
+                   ".observe(document.getElementById('code-file'), {childList: true, subtree: true});")
+        result = self.check_copy("renamed.html", renamed)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "".join('%s: the panel shows the file "app.js", not "app.py"\n' % name for name in (
+            "c1.s1", "c1.s2", "c4.s1", "c1.s1 option 1 step 1", "c1.s1 option 2 step 1", "c1.s1 option 2 step 2")))
+
     def test_check_page_reports_a_difference_in_an_option_step(self):
         # A copy of the page that highlights one more line in the panel of each option step.
         wrong = ("<script>new MutationObserver(() => { const row = document.querySelector('#code-lines .ln:not(.hl)');"

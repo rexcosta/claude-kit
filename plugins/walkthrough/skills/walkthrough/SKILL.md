@@ -1,6 +1,8 @@
 ---
 name: walkthrough
-description: Use when the user tells you to show the changes of a branch, of a PR, or of the commits of a branch as a walkthrough. A walkthrough is an HTML page that shows each commit as small steps adjacent to the code, with `Approve` and `Disapprove` buttons for the user. Use it when the user tells you to review a branch or a PR "step by step" or "commit by commit", to "walk through" its changes or "walk me through" them, or to make a "review page" or a "tutorial" from its changes. Use it also when the user does not write "walkthrough". Use it also when the user pastes text that starts with "walkthrough-answers " (the marks from a walkthrough page). Do not use it when the user tells you to find the problems in a change, because in a walkthrough the user examines the changes.
+description: Show the commits of a branch or a PR as steps on an HTML page, with `Approve` and `Disapprove` buttons. Then give alternatives for each change that the user does not accept. Only the user can start this skill.
+argument-hint: "[BRANCH | PR NUMBER | text of the marks]"
+disable-model-invocation: true
 ---
 
 # Walkthrough
@@ -10,6 +12,18 @@ A walkthrough shows the commits of a branch or a PR as steps on one HTML page. T
 The user examines the changes. You divide each commit into steps, you write the texts, and you write a `reply` to each note of the user. The scripts read git, make the page, and record the marks. A step refers to the changed lines of its commit, and the scripts get the code from git. Thus, the steps of a section contain no code.
 
 The scripts keep the data of the review in `review.json`. You write small files, and the commands put them into `review.json`. The output of the commands gives you the data that you must have. Thus, it is not necessary to read `review.json`. Do not change it.
+
+## How the User Starts This Skill
+
+Only the user can start this skill, with the command `/walkthrough:walkthrough`. Claude Code does not let you start it. If the user types text after the command, Claude Code puts this text at the end of this skill, after `ARGUMENTS:`.
+
+- **A branch or a PR** (for example `my-branch` or `PR 12`): do the procedure from step 1.
+- **A text that starts with `walkthrough-answers `:** the user continues a review, usually in a new session. Do the procedure from step 6.
+- **No text:** use the branch of the session (`git branch --show-current`), and do the procedure from step 1. In these two conditions, do not start. Tell the user the condition, and wait for the decision of the user:
+  - The session is on the default branch, or on no branch.
+  - `docs/superpowers/reviews` has a review folder for this branch. Then it is possible that the user continues that review. The user can give you the marks of its page (`review.html` in that folder), or tell you to start a new review.
+
+The last section of this skill is "The Commands". A summary of the session can remove a part of this skill. If you cannot see that section, read `SKILL.md` in the `Base directory` of this skill again.
 
 ## The Page
 
@@ -117,7 +131,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
 5. **Open the page:** `open FOLDER/review.html` on macOS, or `xdg-open FOLDER/review.html` on Linux. If the session cannot open a page, give only the path. Tell the user the path of the page, and the number of commits, steps, and items (the last line of `build`). Tell the user each commit that has more than 20 steps. Then tell the user these steps:
    1. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note.
    2. Select `Send`.
-   3. Put the text into the session.
+   3. Put the text into this session. In a new session, type `/walkthrough:walkthrough` before the text.
 
    If you found a possible problem in the code, tell it to the user in this message. Do not put it into the text of a step.
 6. **Record the marks.** When the user gives you a text that starts with `walkthrough-answers `, do these steps:

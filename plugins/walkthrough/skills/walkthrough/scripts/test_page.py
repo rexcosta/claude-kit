@@ -58,6 +58,10 @@ NOTE_FOCUS = "() => document.activeElement.matches('article.item > textarea.note
 # Whether all the text of the answers is selected, with the focus in it
 ALL_SELECTED = """() => { const a = document.getElementById('answers');
   return document.activeElement === a && a.selectionStart === 0 && a.selectionEnd === a.value.length; }"""
+# The texts of the Send dialog. In a new session, the user types the command of the skill before the answers.
+NEW_SESSION = " In a new session, type /walkthrough:walkthrough before the text."
+COPIED = "Copied. Paste it into Claude Code." + NEW_SESSION
+NOT_COPIED = "Copy this text and paste it into Claude Code." + NEW_SESSION
 TOP = "id => document.querySelector(`article[data-id=\"${id}\"]`).getBoundingClientRect().top"
 # A browser that does not let the page use localStorage
 NO_STORAGE = "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"
@@ -571,7 +575,7 @@ class MarkTest(PageTest):
         self.assertTrue(page.evaluate("document.querySelector('dialog#sent').matches('[open]:modal')"))
         self.assertEqual(text, want)
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), want)
-        self.assertEqual(page.text_content("#sent-status"), "Copied. Paste it into Claude Code.")
+        self.assertEqual(page.text_content("#sent-status"), COPIED)
         self.assertTrue(page.evaluate(ALL_SELECTED))
         page.click("#sent-close")
         self.assertFalse(page.evaluate("document.getElementById('sent').open"))
@@ -585,13 +589,13 @@ class MarkTest(PageTest):
         page.evaluate("Clipboard.prototype.writeText.call(navigator.clipboard, 'not the answers')")
         page.click(APPROVE % "c1.s1")
         text = self.send(page)
-        self.assertEqual(page.text_content("#sent-status"), "Copied. Paste it into Claude Code.")
+        self.assertEqual(page.text_content("#sent-status"), COPIED)
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), text)
         # When the copy command also fails, the user copies the selected text.
         page = self.open(before=NO_COPY)
         page.click(APPROVE % "c1.s1")
         self.assertEqual(self.send(page), self.answers("ok c1.s1"))
-        self.assertEqual(page.text_content("#sent-status"), "Copy this text and paste it into Claude Code.")
+        self.assertEqual(page.text_content("#sent-status"), NOT_COPIED)
         self.assertTrue(page.evaluate(ALL_SELECTED))
         self.assertEqual(page.evaluate("copies"), ["writeText", "copy"])
 

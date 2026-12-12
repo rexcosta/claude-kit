@@ -279,7 +279,10 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
   const KINDS = {branch: "Branch review"};
   const MINUS = "−";
   const STORE = `walkthrough:${data.name}:v${data.version}`;  // the localStorage key of the marks of this version
-  const COPIED = "Copied. Paste it into Claude Code.", NOT_COPIED = "Copy this text and paste it into Claude Code.";
+  // Only the user can start the skill. Thus, a new session knows the text only after the command of the skill.
+  const NEW_SESSION = " In a new session, type /walkthrough:walkthrough before the text.";
+  const COPIED = "Copied. Paste it into Claude Code." + NEW_SESSION;
+  const NOT_COPIED = "Copy this text and paste it into Claude Code." + NEW_SESSION;
   const wide = matchMedia("(min-width: 900px)");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const byId = id => document.getElementById(id);

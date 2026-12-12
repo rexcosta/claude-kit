@@ -14,11 +14,11 @@ FOLDER becomes the repository. The `place-files.sh` of each test case gives `.`,
 `claude plugin eval --scaffold` runs it in the folder where Claude works.
 
 --facts FILE writes facts about the case for a grader script: the hashes of the commits, the items of the notes,
-and the text of the marks that is the prompt of the case.
+the texts of the marks, and the prompt of the case.
 
---check makes each state in a temporary folder, and makes sure that the prompt.md of its test case is the text of
-the marks of its page. Do it after a change of the scripts: if the hashes of the items change, each page gets a
-different build token, and the prompts must get the new tokens.
+--check makes each state in a temporary folder, and makes sure that the prompt.md of its test case is the command of
+the skill with the text of the marks of its page. Do it after a change of the scripts: if the hashes of the items
+change, each page gets a different build token, and the prompts must get the new tokens.
 
 The review is made with the scripts of the plugin (../../skills/walkthrough/scripts). Every commit has a fixed
 author and date, so the hashes, the build tokens, and the prompts are the same each time.
@@ -121,8 +121,10 @@ STEPS_C4 = [
     ("client.py", ["p1", "p2"], "Add the RateLimited error and the block parameter of get(). With block=False, get() raises and does not sleep."),
     ("tests/test_client.py", ["p1"], "Test that get(block=False) raises RateLimited and does not sleep."),
 ]
-FIRST_PROMPT = ("can you walk me through the add-rate-limit branch step by step? i want to go over every change "
-                "and approve it before i open the PR")
+# Only the user can start the skill (disable-model-invocation in SKILL.md). Thus, each prompt starts with its command,
+# and the branch or the text of the marks follows on the same line, as the README tells the user.
+COMMAND = "/walkthrough:walkthrough"
+FIRST_PROMPT = COMMAND + " " + project.BRANCH
 
 
 def git(repo, *args):
@@ -208,7 +210,7 @@ def make(state, repo):
                    + ["no %s %s" % note for note in NOTES])
     facts.update(folder=folder, answers_1=text_1, notes=dict(NOTES), take=TAKE, get=GET, page_1=review["pages"]["1"])
     if state == "replies":
-        return finish(repo, facts, text_1)
+        return finish(repo, facts, COMMAND + " " + text_1)
 
     record(folder, review, text_1)
     for item_id, entry in ENTRIES.items():
@@ -217,7 +219,7 @@ def make(state, repo):
     text_2 = marks(review, ["ok " + TAKE, "pick %s 2" % GET, "pick c2 1"])
     facts.update(answers_2=text_2, picked=ENTRIES[GET]["options"][1], picked_message=ENTRIES["c2"]["options"][0]["text"])
     if state == "picks":
-        return finish(repo, facts, text_2)
+        return finish(repo, facts, COMMAND + " " + text_2)
 
     record(folder, review, text_2)
     paths = review_apply.apply_pick(review, repo, GET)
@@ -229,7 +231,7 @@ def make(state, repo):
     review = build(folder, review)
     text_3 = marks(review, ["ok c4"])
     facts.update(answers_3=text_3, head=shas["c4"])
-    return finish(repo, facts, text_3)
+    return finish(repo, facts, COMMAND + " " + text_3)
 
 
 def finish(repo, facts, prompt):

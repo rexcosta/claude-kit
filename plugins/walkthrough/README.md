@@ -69,14 +69,14 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 ## Use the Skill
 
 1. Start a Claude Code session in the folder of your repository.
-2. Write one of these lines in the session:
+2. Type the command of the skill in the session, with a branch or a PR after it:
 
    ```text
-   Review the branch my-branch step by step
-   Review PR 12 step by step
+   /walkthrough:walkthrough my-branch
+   /walkthrough:walkthrough PR 12
    ```
 
-   NOTE: Claude opens the page in your browser, and gives you the path of the page.
+   NOTE: Only you can start the skill, and only with this command. If you give no branch and no PR, Claude uses the branch of the session. Claude opens the page in your browser, and gives you the path of the page.
 
 3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note.
 
@@ -87,6 +87,9 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
    NOTE: If the page cannot make the copy, it shows the text. Then make a copy of the text.
 
 5. Put the text into the session.
+
+   NOTE: In a new session, type `/walkthrough:walkthrough` before the text. Without the command, Claude does not know the text.
+
 6. Claude writes its texts and alternatives, and opens the next version of the page. Do steps 3 to 5 again until all the items are approved.
 
    NOTE: The next version of the page opens at the first item that is not approved. An approval stays while the code of the item does not change.
@@ -162,10 +165,12 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 7. If you changed `SKILL.md`, a file in the `references` folder, or the scripts, you can do the test cases of the plugin:
 
    ```bash
-   claude plugin eval plugins/walkthrough --allow-tools Bash Write Edit --scaffold --no-publish
+   claude plugin eval plugins/walkthrough --allow-tools Bash Write Edit --scaffold --ablation none --no-publish
    ```
 
-   NOTE: This step is optional. For each test case, the command starts Claude two times: with the plugin and without it. Thus, the command starts Claude eight times, and this uses a part of the limits of your account. With `--scaffold`, each test case makes a small git repository for Claude. Then Claude examines each result with the checks of the test case. With `--no-publish`, the report stays on your computer, in the `plugins/walkthrough/evals/results` folder.
+   NOTE: This step is optional. The command starts Claude one time for each test case. Thus, it starts Claude four times, and this uses a part of the limits of your account. With `--scaffold`, each test case makes a small git repository for Claude. Then Claude examines each result with the checks of the test case.
+
+   NOTE: Each prompt starts with the command of the skill. Without the plugin, Claude Code does not have this command. Thus, with `--ablation none`, `claude plugin eval` does not start Claude without the plugin. With `--no-publish`, the report stays on your computer, in the `plugins/walkthrough/evals/results` folder.
 
 8. Do a check of the plugin and of the marketplace:
 

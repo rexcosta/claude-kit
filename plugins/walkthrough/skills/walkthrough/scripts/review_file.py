@@ -432,43 +432,65 @@ def _picked_by(review: Dict[str, Any], repo: str, parent: str, commit: str) -> O
     return None
 
 
-def _new_head(branch: Dict[str, Any], repo: str) -> Tuple[str, List[str]]:
-    """The head that `update` goes to, and lines about the local branch (Ruling R17): the local branch when it is at
-    the review's head or after it; else the PR head when it is; else an error that tells why."""
+def _new_head(branch: Dict[str, Any], repo: str, pr_head: Optional[str]) -> Tuple[str, List[str]]:
+    """The head that `update` goes to, and lines about the local branch (Ruling R17): the local branch when it has
+    commits after the review's head; else, for a PR review (`pr_head` is the head of the PR), the PR head when it is
+    at the review's head or after it, and else the "rewritten" error (N5); else the local branch when it is at the
+    review's head; else an error that tells why."""
     name, old = branch["name"], branch["head"]
+    rewritten = "The branch was rewritten: %s is not in it. Start a new review." % old[:7]
     try:
         local = resolve(repo, "refs/heads/" + name)
     except GitError:
         local = ""
-    if local and is_ancestor(repo, old, local):  # a commit is its own ancestor
+    if local and local != old and is_ancestor(repo, old, local):
         return local, []
-    if branch.get("pr") is not None:
-        head = pr_info(repo, branch["pr"])["head"]
-        if is_ancestor(repo, old, head):
-            behind = bool(local) and local != head and is_ancestor(repo, local, head)
-            note = ("The local branch %s is behind the PR. Bring it to %s before apply "
-                    "(for example with git pull --ff-only).")
-            return head, ([note % (name, head[:7])] if behind else [])
+    if pr_head is not None:  # also when the local branch is at the review's head: the PR can have more (item 53)
+        if not is_ancestor(repo, old, pr_head):  # a commit is its own ancestor
+            raise ReviewError(rewritten)
+        behind = bool(local) and local != pr_head and is_ancestor(repo, local, pr_head)
+        note = ("The local branch %s is behind the PR. Bring it to %s before apply or reword "
+                "(for example with git pull --ff-only).")
+        return pr_head, ([note % (name, pr_head[:7])] if behind else [])
+    if local == old:
+        return old, []
     if local and is_ancestor(repo, local, old):
         raise ReviewError("The local branch %s is behind this review (it is at %s; the review is at %s). "
                           "Bring it to %s first, for example with git pull --ff-only, then run update again."
                           % (name, local[:7], old[:7], old[:7]))
-    if not local and branch.get("pr") is None:
+    if not local:
         raise ReviewError("There is no branch %s, and the review has no PR." % name)
-    raise ReviewError("The branch was rewritten: %s is not in it. Start a new review." % old[:7])
+    raise ReviewError(rewritten)
+
+
+def _base_side(repo: str, head: str, pr: Optional[Dict[str, str]]) -> List[str]:
+    """The commit whose history gets no section in `update` (I2), as a list: the base of the PR for a PR review, else
+    the default branch, as for `start`. Thus, a merge of the base branch into the branch adds no section. The list is
+    empty when there is no default branch, or when the base branch has the head (the branch is in it): then each
+    new commit gets a section."""
+    if pr is not None:
+        side = pr["base_oid"]
+    else:
+        try:
+            side = resolve(repo, default_base_ref(repo))
+        except GitError:
+            return []
+    return [] if is_ancestor(repo, head, side) else [side]
 
 
 def update(review: Dict[str, Any], repo: str) -> List[str]:
-    """Add a section for each new commit of the branch. The review does not change if this raises."""
+    """Add a section for each new commit of the branch that is not a merge and not a commit of the base branch.
+    The review does not change if this raises."""
     branch = review["branch"]
-    head, notes = _new_head(branch, repo)
+    pr = pr_info(repo, branch["pr"]) if branch.get("pr") is not None else None
+    head, notes = _new_head(branch, repo, pr["head"] if pr else None)
     old = branch["head"]
     if head == old:
         return ["No new commits."] + notes
     lines = []  # type: List[str]
     links = []  # type: List[Tuple[Dict[str, Any], str]]
     sections = list(review["sections"])
-    for commit in commits(repo, old, head):
+    for commit in commits(repo, old, head, _base_side(repo, head, pr)):
         if len(commit.parents) < 2:
             sid = "c%d" % (len(sections) + 1)
             section = {"id": sid, "commit": commit.sha, "next": 1, "steps": []}  # type: Dict[str, Any]

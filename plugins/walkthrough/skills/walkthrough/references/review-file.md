@@ -86,7 +86,7 @@ The example shows a review at version 3:
 
 ## Sections and Steps
 
-A section is one commit of `base..head` that is not a merge commit. The sections are in the sequence of `git log --reverse --topo-order`, from the first commit to the last commit.
+A section is one commit of `base..head` that is not a merge commit. The sections are in the sequence of `git log --reverse --topo-order`, from the first commit to the last commit. `update` adds no section for a commit of the default branch, for example a commit that a merge adds to the branch. For a PR, it adds no section for a commit of the branch that gets the changes of the PR.
 
 | Field | Information |
 |---|---|

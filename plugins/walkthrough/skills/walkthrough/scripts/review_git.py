@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from review_diff import EditError, Part, apply_edits, diff_parts
 
@@ -94,9 +94,10 @@ def default_base_ref(repo: str) -> str:
     raise GitError("no base branch found (tried origin/HEAD, origin/main, origin/master, main, master)")
 
 
-def commits(repo: str, base: str, head: str) -> List[Commit]:
-    """The commits of base..head, oldest first, merges included."""
-    out = git(repo, "-c", "i18n.logOutputEncoding=UTF-8", "log", "--no-show-signature", "--reverse", "--topo-order", "--format=%H%x00%P%x00%B%x01", base + ".." + head)
+def commits(repo: str, base: str, head: str, exclude: Sequence[str] = ()) -> List[Commit]:
+    """The commits of base..head that are not in the history of a commit of `exclude`, oldest first, merges included."""
+    out = git(repo, "-c", "i18n.logOutputEncoding=UTF-8", "log", "--no-show-signature", "--reverse", "--topo-order", "--format=%H%x00%P%x00%B%x01", base + ".." + head,
+              *("^" + sha for sha in exclude))
     found = []  # type: List[Commit]
     for record in out.split("\x01"):
         record = record.lstrip("\n")
@@ -242,6 +243,8 @@ def is_clean(worktree: str) -> bool:
 
 
 def pr_info(repo: str, number: int) -> Dict[str, str]:
+    """The head branch and the head commit of a PR, the commit of its base branch (base_oid, the baseRefOid of gh),
+    and the merge base of the two commits (base)."""
     try:
         run = subprocess.run(["gh", "pr", "view", str(number), "--json", "headRefName,headRefOid,baseRefOid"],
                              cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -257,7 +260,7 @@ def pr_info(repo: str, number: int) -> Dict[str, str]:
         for sha in (head, base):
             if not _has_commit(repo, sha):
                 raise GitError("commit %s of PR %d is not in the repository, and a fetch did not get it" % (sha, number))
-    return {"branch": data["headRefName"], "head": head, "base": merge_base(repo, base, head)}
+    return {"branch": data["headRefName"], "head": head, "base_oid": base, "base": merge_base(repo, base, head)}
 
 
 def _has_commit(repo: str, sha: str) -> bool:

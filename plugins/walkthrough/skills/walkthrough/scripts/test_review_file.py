@@ -399,19 +399,89 @@ class TestUpdate(FixtureCase):
                          % (self.r["merge"][:7], old[:7], old[:7]))
         self.assertEqual(self.review, before)
 
+    def pr(self, head, base=None):
+        """Make the review a review of PR 7, and a fake gh that gives `head` and `base` (default: main) for the PR."""
+        self.review["branch"]["pr"] = 7
+        gh = fixture.fake_gh(self.tmp, {"headRefName": "feature", "headRefOid": head, "baseRefOid": base or self.r["main"]})
+        return mock.patch.dict(os.environ, {"PATH": gh + os.pathsep + os.environ["PATH"]})
+
+    def behind(self, head):
+        return ("The local branch feature is behind the PR. Bring it to %s before apply or reword "
+                "(for example with git pull --ff-only)." % head[:7])
+
     def test_update_follows_the_pr_when_the_local_branch_is_behind(self):
         fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "On the PR")
         pr_head = fixture.run_git(self.repo, "rev-parse", "HEAD")
         fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["merge"])
-        self.review["branch"]["pr"] = 7
-        gh = fixture.fake_gh(self.tmp, {"headRefName": "feature", "headRefOid": pr_head, "baseRefOid": self.r["main"]})
-        behind = ("The local branch feature is behind the PR. Bring it to %s before apply "
-                  "(for example with git pull --ff-only)." % pr_head[:7])
-        with mock.patch.dict(os.environ, {"PATH": gh + os.pathsep + os.environ["PATH"]}):
-            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: On the PR", behind])
+        with self.pr(pr_head):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: On the PR", self.behind(pr_head)])
             self.assertEqual(self.review["branch"]["head"], pr_head)
             self.assertEqual(self.review["sections"][-1]["commit"], pr_head)
-            self.assertEqual(review_file.update(self.review, self.repo), ["No new commits.", behind])
+            self.assertEqual(review_file.update(self.review, self.repo), ["No new commits.", self.behind(pr_head)])
+
+    def test_update_reads_the_pr_when_the_local_branch_is_at_the_review(self):
+        # Item 53: a commit on the PR that is not in the local branch yet, which is at the head of the review.
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Pushed from elsewhere")
+        pr_head = fixture.run_git(self.repo, "rev-parse", "HEAD")
+        fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["c4"])
+        with self.pr(pr_head):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: Pushed from elsewhere", self.behind(pr_head)])
+            self.assertEqual(self.review["branch"]["head"], pr_head)
+        with self.pr(pr_head):  # the local branch at the head of the PR
+            fixture.run_git(self.repo, "reset", "--quiet", "--hard", pr_head)
+            self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
+
+    def test_update_of_a_pr_that_lost_the_head_of_the_review(self):
+        # N5: the PR head was rewritten. The local branch is behind the review, or at its head: the PR tells.
+        old = self.review["branch"]["head"]
+        fixture.run_git(self.repo, "commit", "--quiet", "--amend", "--allow-empty", "-m", "Amended on the PR")
+        amended = fixture.run_git(self.repo, "rev-parse", "HEAD")
+        before = copy.deepcopy(self.review)
+        for local in (self.r["c3"], old):
+            fixture.run_git(self.repo, "reset", "--quiet", "--hard", local)
+            with self.subTest(local=local), self.pr(amended):
+                with self.assertRaisesRegex(review_file.ReviewError, "rewritten: %s is not in it" % old[:7]):
+                    review_file.update(self.review, self.repo)
+                self.assertEqual(self.review, dict(before, branch=dict(before["branch"], pr=7)))
+
+    def merge_new_commits(self, base):
+        """Make 3 commits on the branch `base`, from main, and merge `base` into feature. Return the merge."""
+        fixture.run_git(self.repo, "checkout", "--quiet", "-B", base, "main")
+        for i in range(3):
+            with open(os.path.join(self.repo, "%s%d.txt" % (base, i)), "w", encoding="utf-8") as f:
+                f.write("%s %d\n" % (base, i))
+            fixture.run_git(self.repo, "add", "-A")
+            fixture.run_git(self.repo, "commit", "--quiet", "-m", "Commit %d of %s" % (i, base))
+        fixture.run_git(self.repo, "checkout", "--quiet", "feature")
+        fixture.run_git(self.repo, "merge", "--quiet", "--no-ff", base, "-m", "Merge %s into feature" % base)
+        return fixture.run_git(self.repo, "rev-parse", "HEAD")
+
+    def test_update_adds_no_section_for_the_commits_that_a_merge_of_main_brings(self):
+        # I2: the commits of the base branch (here main, the default branch) are not commits of the branch.
+        merge = self.merge_new_commits("main")
+        self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
+        self.assertEqual(self.review["branch"]["head"], merge)
+        self.assertEqual(len(self.review["sections"]), 4)
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "After the merge")
+        self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: After the merge"])
+
+    def test_update_of_a_pr_adds_no_section_for_the_commits_of_its_base(self):
+        # I2: the base of the PR is the branch release, not the default branch main.
+        self.merge_new_commits("release")
+        release = fixture.run_git(self.repo, "rev-parse", "release")
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "After the merge")
+        head = fixture.run_git(self.repo, "rev-parse", "HEAD")
+        with self.pr(head, base=release):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: After the merge"])
+        self.assertEqual(self.review["branch"]["head"], head)
+
+    def test_update_of_a_branch_in_its_base_branch(self):
+        # A branch that is in the default branch (here: a review of main itself) gets a section for each new commit.
+        folder = review_file.start(self.repo, branch="main", base=self.r["base"], name="main")
+        review = review_file.load(folder)
+        fixture.run_git(self.repo, "checkout", "--quiet", "main")
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "More on main")
+        self.assertEqual(review_file.update(review, self.repo), ["Added c2: More on main"])
 
     def test_update_stops_when_the_local_branch_diverged(self):
         old = self.review["branch"]["head"]

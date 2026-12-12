@@ -166,7 +166,7 @@ class TestPr(FixtureCase):
     def test_pr_info_with_a_fake_gh(self):
         with self._gh():
             info = review_git.pr_info(self.repo, 5)
-        self.assertEqual(info, {"branch": "feature", "head": self.r["c4"],
+        self.assertEqual(info, {"branch": "feature", "head": self.r["c4"], "base_oid": self.r["main"],
                                 "base": review_git.merge_base(self.repo, self.r["main"], self.r["c4"])})
 
     def test_pr_info_fetches_a_head_that_is_not_here(self):

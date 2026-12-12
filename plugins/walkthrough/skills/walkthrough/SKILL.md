@@ -61,8 +61,9 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review.
 2. **Get the parts:** `python3 -I <skill>/scripts/walkthrough.py parts FOLDER`
    - The output gives each section that has no steps, with its commit and its subject. Each file has its status (`A`, `M`, `D`, or `T`) and its number of parts. If all the sections have steps, the output is `All the sections have steps.`
-   - Each part (`p1 at line 2: -1 +1`) is a group of changed lines. The removed lines start with `-`. The added lines have a number from 1, and then `+`.
-   - `at line 2` is the line in the file before the commit (`git show COMMIT^:PATH`), not in the file at the last commit of the branch.
+   - Each part (`p1 at line 2: -1 +1 (line 2 after)`) is a group of changed lines. The removed lines start with `-`. The added lines have a number from 1, and then `+`.
+   - `at line 2` is the line in the file before the commit (`git show COMMIT^:PATH`). `(line 2 after)` or `(lines 5-9 after)` gives the numbers of the added lines in the file after the commit (`git show COMMIT:PATH`). These numbers are not the lines in the file at the last commit of the branch.
+   - To find the function or the section of a part, examine these lines in `git show COMMIT:PATH`.
    - A file that is not text has one part with no lines, and a summary (for example `binary, 16 bytes → 20 bytes`). These files are also summary files: lock files, new or removed empty files, links, `submodule` changes, and changes of only the mode.
    - For a large branch, get the parts of one section at a time: `parts FOLDER c3`.
 3. **Write the steps** of each section into `sections[].steps` of `review.json`. Obey "Rules for Steps" and `references/review-file.md`. An example of a step:
@@ -74,7 +75,7 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
 4. **Do the check:** `python3 -I <skill>/scripts/walkthrough.py check FOLDER`
    - Correct each `error` line, for example `error: c2: added lines 31-60 of p1 of test_app.py are in no step`.
    - Examine each `warning` line:
-     - A step that changes more than 40 lines: if you can divide the step at a function or at a group of tests, divide it. If you cannot, keep the step.
+     - A step that changes more than 40 lines: if you can divide the step at a function or at a group of tests, divide it. For a new function of more than 40 lines, refer to "Rules for Steps". If you cannot divide the step, keep it.
      - A section with more than 20 steps: first, put the small steps of one file that make the same type of change into one step. If the section has more than 20 steps after this, and each step obeys the rules, keep the steps. Then tell the user that the commit is large.
    - Do the check again until the last line shows `0 errors`.
 5. **Build the page:** `python3 -I <skill>/scripts/walkthrough.py build FOLDER`
@@ -155,7 +156,11 @@ These rules are for the steps of a section. Make steps that the reader can exami
 - A group of tests is the tests of one subject, for example the tests in one `class`, or the tests of one function. Small functions that help the tests of one subject can be one step.
 - The code at the top level of a module is one step, for example the text at the start, the imports, and the constant values.
 - If a long function has changes that are not related, each of these changes can be one step.
-- If parts of one file make the same type of small change, put them into one step. Use this rule before the rule for one function or one section. The step can change a maximum of approximately 40 lines. Examples are the same word in many lists, the same change of a name, and the same small correction.
+- If a new function has more than approximately 40 lines, you can divide it into steps. Divide it at an empty line or at a comment, where a different group of lines starts. Use pieces of its part, for example `"p3:1-18"` and `"p3:19-40"`. In the text of the first of these steps, give the name of the function.
+- If parts of one file make the same type of small change, put them into one step. Examples are the same word in many lists, the same change of a name, and the same small correction. Use this rule before the rules for these steps:
+  - One function, or one group of tests.
+  - The code at the top level of a module.
+  - A group of CSS rules, one HTML element, or one section of a document.
 - A step changes a maximum of approximately 40 lines.
 - Each step is on one file.
 - Put the empty lines between two functions into the step of the first function.

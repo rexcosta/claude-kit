@@ -138,11 +138,15 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
             n = len(f.parts)
             out.append("  %s (%s, %d part%s" % (path, f.status, n, "" if n == 1 else "s")
                        + (", %s" % f.summary if f.summary else "") + (", mode %s" % f.mode if f.mode else "") + ")")
+            shift = 0  # the lines that the parts before this part add, less the lines that they remove
             for i, part in enumerate(f.parts, 1):
                 if f.summary:
                     out.append("    p%d (no lines)" % i)
                     continue
-                out.append("    p%d at line %d: -%d +%d" % (i, part.at + 1, len(part.old), len(part.new)))
+                first, last = part.at + shift + 1, part.at + shift + len(part.new)  # in the file after the commit (S2)
+                shift += len(part.new) - len(part.old)
+                after = "" if not part.new else " (line %d after)" % first if first == last else " (lines %d-%d after)" % (first, last)
+                out.append("    p%d at line %d: -%d +%d%s" % (i, part.at + 1, len(part.old), len(part.new), after))
                 out.extend(" " * 9 + "- " + _text(line) for line in part.old)
                 out.extend("    %4d + %s" % (k, _text(line)) for k, line in enumerate(part.new, 1))
     return "\n".join(out) + "\n"

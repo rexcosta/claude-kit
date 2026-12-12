@@ -7,13 +7,14 @@ import copy
 import datetime
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
 
 import fixture
 import review_file
-from review_diff import diff_parts
+from review_diff import diff_parts, lines
 from review_git import FileDiff
 
 
@@ -108,13 +109,42 @@ class TestListing(FixtureCase):
     def test_the_parts_listing(self):
         out = self._listing(["c2"]).split("\n")
         for line in ("c2 " + self.r["c2"][:7] + " Add a big test file and a script tag",
-                     "  test_app.py (A, 1 part)", "    p1 at line 1: -0 +60",
+                     "  test_app.py (A, 1 part)", "    p1 at line 1: -0 +60 (lines 1-60 after)",
                      "      60 + def test_60(): assert f(1) == 60",
+                     "    p1 at line 5: -0 +1 (line 5 after)",
                      "       1 + <script>alert(\"x\")</script></script><!--"):
             self.assertIn(line, out)
         out = self._listing(["c3"]).split("\n")
-        for line in ("  logo.png (M, 1 part, binary, 16 bytes → 20 bytes)", "    p1 (no lines)", "         - x"):
+        for line in ("  logo.png (M, 1 part, binary, 16 bytes → 20 bytes)", "    p1 (no lines)",
+                     "    p1 at line 1: -3 +0", "         - x"):
             self.assertIn(line, out)
+
+    def test_the_lines_of_the_parts_after_the_commit(self):
+        # S2: each part gives the lines of its added lines in the file after the commit. Parts before it move them.
+        old = "".join("%d\n" % i for i in range(1, 11))
+        new = old.replace("2\n", "two\n", 1).replace("4\n", "4\n4a\n4b\n", 1).replace("8\n", "", 1).replace("10\n", "ten\n")
+        self.files["c1"] = {"ten.txt": FileDiff("ten.txt", "M", old, new, tuple(diff_parts(old, new)), None, None)}
+        self.assertEqual([line for line in self._listing(["c1"]).split("\n") if line.startswith("    p")], [
+            "    p1 at line 2: -1 +1 (line 2 after)",
+            "    p2 at line 5: -0 +2 (lines 5-6 after)",
+            "    p3 at line 8: -1 +0",
+            "    p4 at line 10: -1 +1 (line 11 after)"])
+
+    def test_the_lines_after_are_the_added_lines(self):
+        # S2: in each file of the fixture, the lines after are the added lines of the part (git show COMMIT:PATH).
+        checked = 0
+        for sid in ("c1", "c2", "c3", "c4"):
+            path = None
+            for line in self._listing([sid]).split("\n"):
+                if line.startswith("  ") and not line.startswith("   "):
+                    path = line[2:].rsplit(" (", 1)[0]
+                found = re.fullmatch(r"    p(\d+) at line \d+: -\d+ \+(\d+)(?: \(lines? (\d+)(?:-(\d+))? after\))?", line)
+                if found and int(found.group(2)):
+                    f = self.files[sid][path]
+                    first, last = int(found.group(3)), int(found.group(4) or found.group(3))
+                    self.assertEqual(tuple(lines(f.new)[first - 1:last]), f.parts[int(found.group(1)) - 1].new, line)
+                    checked += 1
+        self.assertEqual(checked, 10)
 
     def test_no_ids_lists_only_sections_without_steps(self):
         self.review["sections"][1]["steps"] = []

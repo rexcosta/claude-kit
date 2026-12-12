@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from typing import List, Mapping, Optional, Sequence, Tuple
 
 DIFF_OPTIONS = ("--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--inter-hunk-context=0", "--diff-algorithm=histogram", "--indent-heuristic")
+# Git settings in the environment that change the diff of two texts: config from `git -c` and GIT_CONFIG_COUNT, and
+# GIT_DIFF_OPTS, which replaces -U0. diff_parts removes them (I1).
+_USER_SETTINGS = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIFF_OPTS")
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _PIECE = re.compile(r"p([1-9]\d*)(?::([1-9]\d*)-([1-9]\d*))?")
@@ -44,9 +47,14 @@ def diff_parts(old: str, new: str) -> List[Part]:
         for name, text in (("a", old), ("b", new)):
             with open(os.path.join(tmp, name), "wb") as f:
                 f.write(text.encode("utf-8"))
+        # No config and no attributes of the user: core.autocrlf or "eol=lf", for example, change the line ends
+        # before the diff (I1). Git also does not look for a repository, and its config, above the temporary folder.
+        env = {key: value for key, value in os.environ.items() if key not in _USER_SETTINGS}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1",
+                   GIT_CEILING_DIRECTORIES=os.path.dirname(os.path.realpath(tmp)))
         run = subprocess.run(
-            ["git", "--no-pager", "diff", "--no-index", *DIFF_OPTIONS, "a", "b"],
-            cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            ["git", "--no-pager", "-c", "core.attributesFile=" + os.devnull, "diff", "--no-index", *DIFF_OPTIONS, "a", "b"],
+            cwd=tmp, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
     if run.returncode not in (0, 1):
         raise RuntimeError("git diff failed: " + run.stderr.decode("utf-8", "replace").strip())

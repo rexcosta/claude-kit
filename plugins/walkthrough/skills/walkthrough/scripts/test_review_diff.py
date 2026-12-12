@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import fixture  # noqa: E402
 from review_diff import EditError, Part, apply_edits, apply_parts, diff_parts, lines, parse_piece  # noqa: E402
 
 TEN_OLD = "".join("%d\n" % i for i in range(1, 11))
@@ -73,12 +74,46 @@ class ReviewDiffTest(unittest.TestCase):
         self.assertEqual(str(cm.exception), "edit 2: the old text is empty")
 
     def test_the_git_config_of_the_user_changes_nothing(self):
+        # No config, attributes, or git setting of the user changes the parts (I1). With core.autocrlf, for example,
+        # git makes CRLF into LF before the diff: a change of line ends is lost, and the parts do not rebuild the text.
+        pairs = [(TEN_OLD, TEN_NEW, TEN_PARTS),
+                 ("a\r\nb\r\n", "a\nb\n", [Part(0, ("a\r\n", "b\r\n"), ("a\n", "b\n"))]),
+                 ("x\n", "x\r\n", [Part(0, ("x\n",), ("x\r\n",))]),
+                 ("a\r\nb\r\nc\r\n", "a\nb\r\nc\r\n", [Part(0, ("a\r\n",), ("a\n",))])]
         with tempfile.TemporaryDirectory() as tmp:
-            config = os.path.join(tmp, "gitconfig")
-            with open(config, "w") as f:
-                f.write("[diff]\n\talgorithm = myers\n\tinterHunkContext = 10\n\tnoprefix = true\n\texternal = false\n[color]\n\tdiff = always\n")
-            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config}):
-                self.assertEqual(diff_parts(TEN_OLD, TEN_NEW), TEN_PARTS)
+            tmp = os.path.realpath(tmp)
+
+            def write(name, text):
+                path = os.path.join(tmp, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write(text)
+                return path
+
+            diff = "[diff]\n\talgorithm = myers\n\tinterHunkContext = 10\n\tnoprefix = true\n\texternal = false\n[color]\n\tdiff = always\n"
+            empty = write("empty", "")
+            write("xdg/git/attributes", "* text eol=lf\n")
+            repo = os.path.join(tmp, "repo")  # a repository around the temporary folder of the diff
+            os.makedirs(os.path.join(repo, "tmp"))
+            fixture.run_git(repo, "init", "--quiet")
+            fixture.run_git(repo, "config", "core.autocrlf", "true")
+            settings = [
+                ("diff and color", {"GIT_CONFIG_GLOBAL": write("diff", diff)}, None),
+                ("core.autocrlf=input", {"GIT_CONFIG_GLOBAL": write("input", diff + "[core]\n\tautocrlf = input\n")}, None),
+                ("core.autocrlf=true", {"GIT_CONFIG_GLOBAL": write("true", "[core]\n\tautocrlf = true\n")}, None),
+                ("core.attributesFile", {"GIT_CONFIG_GLOBAL": write("attributes", "[core]\n\tattributesFile = %s\n"
+                                                                    % write("lf", "* text eol=lf\n"))}, None),
+                ("the default attributes file", {"GIT_CONFIG_GLOBAL": empty, "XDG_CONFIG_HOME": os.path.join(tmp, "xdg")}, None),
+                ("GIT_CONFIG_COUNT", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "true"}, None),
+                ("GIT_CONFIG_PARAMETERS", {"GIT_CONFIG_PARAMETERS": "'core.autocrlf'='true'"}, None),
+                ("GIT_DIFF_OPTS", {"GIT_DIFF_OPTS": "--unified=3"}, None),
+                ("a repository around the temporary folder", {"GIT_CONFIG_GLOBAL": empty}, os.path.join(repo, "tmp")),
+            ]
+            for name, env, temp in settings:
+                with self.subTest(name), mock.patch.dict(os.environ, env), \
+                        mock.patch.object(tempfile, "tempdir", temp or tempfile.gettempdir()):
+                    for old, new, parts in pairs:
+                        self.assertEqual(diff_parts(old, new), parts, repr((old, new)))
 
 
 if __name__ == "__main__":

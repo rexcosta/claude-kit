@@ -1,0 +1,229 @@
+# Walkthrough Skill for Claude Code
+
+The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this skill, Claude shows the commits of a branch or a PR as steps on an HTML page. You examine each step adjacent to its code, and you select `Approve` or `Disapprove`. Claude reads your marks, and gives alternatives for each change that you do not accept.
+
+## The Parts of a Walkthrough
+
+- Each commit of the branch is a section of the page. Merge commits do not show.
+- Claude divides each commit into small steps: one function, one group of tests, or one section of a document. Each step has a short text.
+- The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. Select the mark to see the removed lines.
+- The page also shows the name of the branch and the message of each commit as items.
+- Each item has an `Approve` button and a `Disapprove` button. For each `Disapprove`, write a note. Tell Claude the error, or the information that you want.
+- The browser keeps your marks until you select `Send`, also if you refresh the page.
+- `Send` makes a copy of a short text with your marks. You put this text into the Claude Code session.
+- Claude then builds the next version of the page. Below each item with a `Disapprove` mark, Claude writes a text for you, 2 or 3 alternatives, or a text with alternatives. For an alternative of a step, the code panel shows its code.
+- If Claude knows the test command of your project, Claude does the tests on each alternative of a step before it shows the alternative. Claude does the tests again before it commits a selected alternative. If a test gives an error, Claude does not make the commit, and tells you.
+- If you select an alternative of a step (`Pick option N`), Claude commits it on the branch. The next version of the page shows this commit, and its steps are approved.
+- If you select a new commit message or a new branch name, Claude changes the commits and the branch at the end. Claude gets your approval first.
+- Claude does not use `git push`. You send the branch to the server.
+
+The page is one HTML file. It operates from a file on your computer, with no server and no network.
+
+Claude keeps the review in the `docs/superpowers/reviews` folder of your repository. If git does not ignore this folder, Claude adds it to the `.git/info/exclude` file. Thus, no file of your project changes.
+
+## Before You Start
+
+The computer must have these items:
+
+- Python 3.9 or a higher version. The scripts use only the standard library of Python.
+- `git`.
+- `gh`, the GitHub command for the terminal, to review a PR. Log in with `gh auth login`.
+
+This item is optional:
+
+- `Playwright` with `Chromium`. The script `check_page.py` uses `Playwright` to do a check of the page in a browser. To install `Playwright` and `Chromium`, use these commands:
+
+  ```bash
+  python3 -m pip install playwright
+  python3 -m playwright install chromium
+  ```
+
+## Install the Plugin
+
+1. Start a Claude Code session in the terminal:
+
+   ```bash
+   claude
+   ```
+
+2. Type this command in the session:
+
+   ```text
+   /plugin install walkthrough --marketplace rexcosta/claude-kit
+   ```
+
+3. When Claude Code shows `Add marketplace?`, type `y`.
+
+   NOTE: Claude Code adds the `claude-kit` marketplace one time. Then you can install the other plugins of the marketplace with a shorter command.
+
+4. Select `user` with the `Enter` key.
+
+   NOTE: With `user`, Claude Code loads the skill in all your sessions.
+
+To install the plugin without a session, use this command:
+
+```bash
+claude plugin install walkthrough --marketplace rexcosta/claude-kit
+```
+
+## Use the Skill
+
+1. Start a Claude Code session in the folder of your repository.
+2. Type the command of the skill in the session, with a branch or a PR after it:
+
+   ```text
+   /walkthrough:walkthrough my-branch
+   /walkthrough:walkthrough PR 12
+   ```
+
+   NOTE: Only you can start the skill, and only with this command. If you give no branch and no PR, Claude uses the branch of the session. Claude opens the page in your browser, and gives you the path of the page.
+
+3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note.
+
+   NOTE: The `j` and `k` keys go to the next item and to the previous item. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
+
+4. Select `Send`. The page makes a copy of the text of your marks.
+
+   NOTE: If the page cannot make the copy, it shows the text. Then make a copy of the text.
+
+5. Put the text into the session.
+
+   NOTE: In a new session, type `/walkthrough:walkthrough` before the text. Without the command, Claude does not know the text.
+
+6. Claude writes its texts and alternatives, and opens the next version of the page. Do steps 3 to 5 again until all the items are approved.
+
+   NOTE: The next version of the page opens at the first item that is not approved. An approval stays while the code of the item does not change.
+
+## Get a New Version of the Plugin
+
+1. Get the new version of the marketplace:
+
+   ```bash
+   claude plugin marketplace update claude-kit
+   ```
+
+2. Get the new version of the plugin:
+
+   ```bash
+   claude plugin update walkthrough@claude-kit
+   ```
+
+3. Type `/reload-plugins` in each session that is open.
+
+## Remove the Plugin
+
+1. Remove the plugin:
+
+   ```bash
+   claude plugin uninstall walkthrough@claude-kit
+   ```
+
+2. Start a new session.
+
+## Change the Plugin
+
+1. Download the repository:
+
+   ```bash
+   git clone https://github.com/rexcosta/claude-kit.git
+   cd claude-kit
+   ```
+
+2. Make the changes in the `plugins/walkthrough` folder.
+3. Do the tests of the scripts and of the page:
+
+   ```bash
+   python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
+   ```
+
+   NOTE: The last line of the output must start with `OK`. The tests of the page use `Playwright` with `Chromium`. If `Playwright` is not installed, Python does not do these tests, and the last line shows `skipped`. The tests with `WebKit` also show as `skipped` if `WebKit` is not installed.
+
+4. If you changed the scripts, do a check of the prompts of the test cases:
+
+   ```bash
+   python3 -I plugins/walkthrough/evals/fixture/make_case.py --check
+   ```
+
+   NOTE: The `evals` folder has four test cases. The prompt of a test case has the build token of a page. If a change of the scripts gives a different token to a page, the output shows the correct prompt. Put that prompt into the `prompt.md` file of the test case.
+
+5. If you changed the template or the scripts of the page, do a check of a page in a browser. Use the skill to make a review of a branch. Then use this command:
+
+   ```bash
+   python3 plugins/walkthrough/skills/walkthrough/scripts/check_page.py PAGE
+   ```
+
+   NOTE: `PAGE` is the `review.html` file of the review. This command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors. No network requests.`
+
+6. If you changed `SKILL.md`, `README.md`, or a file in the `references` folder, do the STE check of the file:
+
+   ```bash
+   python3 -I plugins/writing-ste/skills/writing-ste/scripts/ste_check.py FILE
+   ```
+
+   NOTE: The texts of the plugin are in STE. The last line of the output must show `0 errors`. The checker uses the dictionary file of the `writing-ste` plugin.
+
+7. If you changed `SKILL.md`, a file in the `references` folder, or the scripts, you can do the test cases of the plugin:
+
+   ```bash
+   claude plugin eval plugins/walkthrough --allow-tools Bash Write Edit --scaffold --ablation none --no-publish
+   ```
+
+   NOTE: This step is optional. The command starts Claude one time for each test case. Thus, it starts Claude four times, and this uses a part of the limits of your account. With `--scaffold`, each test case makes a small git repository for Claude. Then Claude examines each result with the checks of the test case.
+
+   NOTE: Each prompt starts with the command of the skill. Without the plugin, Claude Code does not have this command. Thus, with `--ablation none`, `claude plugin eval` does not start Claude without the plugin. With `--no-publish`, the report stays on your computer, in the `plugins/walkthrough/evals/results` folder.
+
+8. Do a check of the plugin and of the marketplace:
+
+   ```bash
+   claude plugin validate plugins/walkthrough
+   claude plugin validate .
+   ```
+
+9. Increase the `version` in `plugins/walkthrough/.claude-plugin/plugin.json`.
+
+   NOTE: The version tells `claude plugin update` that the plugin has changes.
+
+10. Send the changes to GitHub in a new branch:
+
+    ```bash
+    git switch -c BRANCH-NAME
+    git add plugins/walkthrough
+    git commit -m "walkthrough: DESCRIPTION OF THE CHANGE"
+    git push -u origin BRANCH-NAME
+    ```
+
+    NOTE: The `main` branch accepts changes only from a PR.
+
+11. Make a PR for the branch:
+
+    ```bash
+    gh pr create --fill
+    ```
+
+12. If the `main` branch has new commits, put your branch on top of `main`:
+
+    ```bash
+    git fetch origin
+    git rebase origin/main
+    git push --force-with-lease
+    ```
+
+    NOTE: You can also select `Update branch` and then `Update with rebase` on the page of the PR.
+
+13. After the approval of the PR, merge the PR with a merge commit:
+
+    ```bash
+    gh pr merge --merge
+    ```
+
+    NOTE: The rules of the repository accept only a merge commit. Then each PR shows as one merge commit in the `main` branch.
+
+14. Give a tag to the new version:
+
+    ```bash
+    git switch main
+    git pull
+    claude plugin tag plugins/walkthrough --push
+    ```
+
+    NOTE: The tag shows which commit has each version of the plugin.

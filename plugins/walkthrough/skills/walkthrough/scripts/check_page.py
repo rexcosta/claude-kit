@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Check a walkthrough page in Chromium: each step shows the file that the Python rebuild gives.
+
+The check opens the page, clicks each step, and compares the lines of the code panel with the lines of
+review_page.rebuild for the data of the page, the highlighted lines with the added lines of the pieces of
+the step, and the file name of the panel with the file of the step. Then it clicks each step of each option
+of Claude, and compares the panel in the same way with review_page.rebuild_option and all the added lines
+of the step. It also counts the script errors, and the network requests other than the page itself.
+
+Needs Playwright with Chromium (pip install playwright && python3 -m playwright install chromium).
+Run it without -I, because Playwright is a user package. Exit status: 0 when everything matches,
+1 when there is a difference (the check prints each one), 2 without Playwright.
+
+Usage: python3 check_page.py PAGE
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+import pathlib  # noqa: E402
+import re  # noqa: E402
+from typing import Any, Dict, List, Optional, Tuple  # noqa: E402
+
+from review_page import items_of, rebuild, rebuild_option  # noqa: E402
+
+DATA = re.compile(r'<script type="application/json" id="review">(.*?)</script>', re.S)
+# The texts of the lines in the code panel, the texts of its highlighted lines, and its file name
+PANEL = """() => ({src: [...document.querySelectorAll('#code-lines .ln .src')].map(e => e.textContent),
+                   hl: [...document.querySelectorAll('#code-lines .ln.hl .src')].map(e => e.textContent),
+                   file: (document.querySelector('#code-file .path') || {textContent: null}).textContent})"""
+OSTEP = 'article[data-id="%s"] .option[data-n="%d"] .ostep[data-k="%d"]'
+NO_PLAYWRIGHT = "check_page.py needs Playwright with Chromium: pip install playwright && python3 -m playwright install chromium"
+
+
+def read_data(path: str) -> Dict[str, Any]:
+    with open(path, encoding="utf-8") as f:
+        return json.loads(DATA.search(f.read()).group(1))
+
+
+def src(line: str) -> str:
+    """A line as the panel shows it: without "\\n", and without a "\\r" just before it."""
+    return re.sub(r"\r?\n\Z", "", line)
+
+
+def expected(data: Dict[str, Any], section: Dict[str, Any], step: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """The lines that the panel must show for a step, and the lines that it must highlight (the added lines of the
+    pieces, in the order of the file), without their line ends."""
+    lines = [src(line) for line in rebuild(data, section["id"], step["file"], step["n"])]
+    parts = section["files"][step["file"]]["parts"]
+    pieces = sorted(step["pieces"], key=lambda piece: (parts[piece[0]]["at"], piece[1]))
+    return lines, [src(line) for p, a, b in pieces for line in parts[p]["add"][a:b]]
+
+
+def _quote(text: Optional[str]) -> str:
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _first_difference(item_id: str, what: str, shown: List[str], want: List[str]) -> List[str]:
+    for n, (a, b) in enumerate(zip(shown, want), 1):
+        if a != b:
+            return ["%s: %s %d is %s, not %s" % (item_id, what, n, _quote(a), _quote(b))]
+    return []
+
+
+def differences(item_id: str, file: str, want: List[str], want_hl: List[str], shown: Dict[str, Any]) -> List[str]:
+    """The differences between what the panel must show and what it shows: the file name, the lines (their number
+    and the first different line), and the highlighted lines (their number, or else the first different one)."""
+    found = []  # type: List[str]
+    if shown["file"] != file:
+        found.append("%s: the panel shows the file %s, not %s" % (item_id, _quote(shown["file"]), _quote(file)))
+    if len(shown["src"]) != len(want):
+        found.append("%s: the panel shows %d lines, not %d" % (item_id, len(shown["src"]), len(want)))
+    found += _first_difference(item_id, "line", shown["src"], want)
+    if len(shown["hl"]) != len(want_hl):
+        found.append("%s: %d highlighted lines, not %d" % (item_id, len(shown["hl"]), len(want_hl)))
+    else:
+        found += _first_difference(item_id, "highlighted line", shown["hl"], want_hl)
+    return found
+
+
+def check_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List[str]]:
+    """Click each step and compare its panel. Return the number of steps and the differences."""
+    count, found = 0, []  # type: Tuple[int, List[str]]
+    for section in data["sections"]:
+        for step in section["steps"]:
+            count += 1
+            try:
+                page.click('article[data-id="%s"]' % step["id"], position={"x": 6, "y": 6})
+            except error as e:
+                found.append("%s: cannot click the item: %s" % (step["id"], str(e).split("\n")[0]))
+                continue
+            want, want_hl = expected(data, section, step)
+            found += differences(step["id"], step["file"], want, want_hl, page.evaluate(PANEL))
+    return count, found
+
+
+def check_option_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List[str]]:
+    """Click each step of each option and compare its panel: all the added lines of the step are highlighted.
+    Return the number of option steps and the differences."""
+    count, found = 0, []  # type: Tuple[int, List[str]]
+    for item in items_of(data):
+        for option in item["options"] or []:
+            for k, step in enumerate(option.get("steps") or [], 1):
+                count += 1
+                name = "%s option %d step %d" % (item["id"], option["n"], k)
+                try:
+                    page.click(OSTEP % (item["id"], option["n"], k))
+                except error as e:
+                    found.append("%s: cannot click the option step: %s" % (name, str(e).split("\n")[0]))
+                    continue
+                want = [src(line) for line in rebuild_option(data, item["id"], option["n"], k)]
+                want_hl = [src(line) for part in sorted(step["parts"], key=lambda p: p["at"]) for line in part["add"]]
+                found += differences(name, step["file"], want, want_hl, page.evaluate(PANEL))
+    return count, found
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("page", help="the page (review.html)")
+    args = parser.parse_args(argv)
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        print(NO_PLAYWRIGHT, file=sys.stderr)
+        return 2
+    data = read_data(args.page)
+    url = pathlib.Path(os.path.abspath(args.page)).as_uri()
+    errors, requests = [], []  # type: Tuple[List[str], List[str]]
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch()
+        except Error as e:
+            print("Chromium does not start: %s\n%s" % (str(e).split("\n")[0], NO_PLAYWRIGHT), file=sys.stderr)
+            return 2
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            page.set_default_timeout(5000)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: requests.append(r.url))
+            # The page loads nothing from the network. Block the network, so that the check works offline.
+            page.route("**/*", lambda r: r.abort() if r.request.url.startswith(("http:", "https:")) else r.continue_())
+            page.goto(url)
+            count, found = check_steps(page, data, Error)
+            option_count, option_found = check_option_steps(page, data, Error)
+            found += option_found
+            own = page.url
+        finally:
+            browser.close()
+    for message in dict.fromkeys(errors):  # each message once, in order
+        times = errors.count(message)
+        found.append("script error: %s" % message + (" (%d times)" % times if times > 1 else ""))
+    found += ["network request: %s" % u for u in requests if u != own]
+    if found:
+        print("\n".join(found))
+        return 1
+    options = "%d option steps match. " % option_count if option_count else ""
+    print("%d steps match. %sNo script errors. No network requests. %.1f KB." % (count, options, os.path.getsize(args.page) / 1000))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

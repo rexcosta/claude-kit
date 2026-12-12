@@ -190,6 +190,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Google Pay | TN | 19 | | |
 | Gradle | TN | 19 | | A build system for Android and Java |
 | half | TN | 9 | | |
+| hash | TN | 19 | | A short value that a program calculates from data, for example the hash of a git commit |
 | header | TN | 19 | | An HTTP header or an email header |
 | health data | TN | 21 | | Personal data about the medical condition of a person |
 | highlight | TV | 2b | | To show an item in a different color |
@@ -499,6 +500,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | view controller | TN | 19 | | A `UIKit` object that shows one screen |
 | viewport | TN | 19 | | The area of a browser that shows a web page |
 | VoiceOver | TN | 19 | | The screen reader of iOS and macOS |
+| walkthrough | TN | 19 | | An inspection of the commits of a branch or a PR, one step after the other |
 | warning | TN | 15 | | A WARNING in a text |
 | web | TN | 19 | | |
 | webhook | TN | 19 | | An API request that a system sends to a different system when an event occurs |

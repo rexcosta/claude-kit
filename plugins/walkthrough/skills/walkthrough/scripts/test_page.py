@@ -1,0 +1,888 @@
+"""Tests of the walkthrough page: the template, the page in a browser, and check_page.py.
+
+The tests in a browser use Playwright with Chromium. If the computer does not have them, Python skips these tests.
+WebKitPageTest runs two of the tests in WebKit, the engine of Safari. Python skips it when WebKit is not installed
+(python3 -m playwright install webkit).
+
+Run them from the repository folder:
+    python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
+"""
+import copy
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+import fixture
+import review_file
+import review_page
+from review_diff import lines
+from review_git import blob_at
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHECK_PAGE = os.path.join(HERE, "check_page.py")
+WIDE, NARROW = (1280, 800), (800, 900)
+# A tag that loads a file from a server (a link <a> does not load a file), a CSS @import,
+# or a CSS url() to a server. The same as in flow-tree's test_template.py.
+LOAD = re.compile(r"<(?!a\b)[a-z]+\b[^>\n]*\b(?:href|src)\s*=\s*[\"']?(?:https?:)?//[^\s\"'>]*"
+                  r"|@import\b[^;\n]*"
+                  r"|url\(\s*[\"']?(?:https?:)?//[^)\n]*", re.I)
+# The texts of the lines in the code panel, and the number of highlighted lines
+PANEL = """() => ({src: [...document.querySelectorAll('#code-lines .ln .src')].map(e => e.textContent),
+                   hl: document.querySelectorAll('#code-lines .ln.hl').length})"""
+TEXTS = "rows => rows.map(r => r.textContent)"
+# Whether a row is inside the visible box of the code panel
+IN_VIEW = """row => { const r = row.getBoundingClientRect();
+  return ['code', 'code-lines'].every(id => { const box = document.getElementById(id).getBoundingClientRect();
+    return r.top >= box.top && r.bottom <= box.bottom; }); }"""
+ITEM = 'article[data-id="%s"]'
+APPROVE = ITEM + " button.approve"
+DISAPPROVE = ITEM + " button.disapprove"
+OPTION = ITEM + ' .option[data-n="%d"]'
+OSTEP = OPTION + ' .ostep[data-k="%d"]'
+PICK = OPTION + " button.pick"
+# The mark of an item as the page shows it: data-mark, the two buttons, and the text of the note (null when it is hidden)
+MARK = """id => { const item = document.querySelector(`article[data-id="${id}"]`), note = item.querySelector(':scope > .note');
+  return {mark: item.dataset.mark || null, approve: item.querySelector('.approve').getAttribute('aria-pressed'),
+          disapprove: item.querySelector('.disapprove').getAttribute('aria-pressed'), note: note.hidden ? null : note.value}; }"""
+# The ID of the item whose note has the focus
+NOTE_FOCUS = "() => document.activeElement.matches('article.item > textarea.note') ? document.activeElement.parentElement.dataset.id : null"
+# Whether all the text of the answers is selected, with the focus in it
+ALL_SELECTED = """() => { const a = document.getElementById('answers');
+  return document.activeElement === a && a.selectionStart === 0 && a.selectionEnd === a.value.length; }"""
+# The texts of the Send dialog. In a new session, the user types the command of the skill before the answers.
+NEW_SESSION = " In a new session, type /walkthrough:walkthrough before the text."
+COPIED = "Copied. Paste it into Claude Code." + NEW_SESSION
+NOT_COPIED = "Copy this text and paste it into Claude Code." + NEW_SESSION
+TOP = "id => document.querySelector(`article[data-id=\"${id}\"]`).getBoundingClientRect().top"
+# A browser that does not let the page use localStorage
+NO_STORAGE = "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"
+# A browser that reads localStorage, but cannot write to it
+FULL_STORAGE = "Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };"
+# navigator.clipboard.writeText fails, and `copies` records the attempts of the page to copy
+NO_WRITE_TEXT = """window.copies = [];
+navigator.clipboard.writeText = () => { copies.push('writeText'); return Promise.reject(new DOMException('denied', 'NotAllowedError')); };"""
+# The copy command fails too
+NO_COPY = NO_WRITE_TEXT + "\ndocument.execCommand = command => { copies.push(command); return false; };"
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def page_data(path):
+    return json.loads(re.search(r'<script type="application/json" id="review">(.*?)</script>', read(path), re.S).group(1))
+
+
+def shown(line):
+    """A line as the panel shows it: without "\\n", and without a "\\r" just before it."""
+    return re.sub(r"\r?\n\Z", "", line)
+
+
+def luminance(color):
+    """The relative luminance (WCAG 2) of a CSS color "rgb(r, g, b)"."""
+    channels = [int(v) / 255 for v in re.findall(r"\d+", color)[:3]]
+    r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def settle(page):
+    """Wait two animation frames, so that the page has handled its scroll events."""
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
+def stored(version, marks):
+    """A script that stores marks for a version of the fixture page, under the localStorage key of the page."""
+    return "localStorage.setItem(%s, %s);\n" % (json.dumps("walkthrough:fixture:v%d" % version), json.dumps(json.dumps(marks)))
+
+
+class TemplateTest(unittest.TestCase):
+    def test_the_template_loads_nothing(self):
+        self.assertEqual(LOAD.findall(read(review_page.TEMPLATE)), [])
+
+
+class CheckPageCommandTest(unittest.TestCase):
+    def test_check_page_needs_playwright(self):
+        # None in sys.modules makes the import of Playwright fail, as on a computer without it.
+        code = ("import runpy, sys; sys.modules['playwright'] = None; sys.argv = ['check_page.py', 'review.html'];"
+                " runpy.run_path(%r, run_name='__main__')" % CHECK_PAGE)
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Playwright", result.stderr)
+
+
+@unittest.skipUnless(sync_playwright, "Playwright is not installed")
+class PageTest(unittest.TestCase):
+    """The browser and the fixture page, for the tests below."""
+    ENGINE = "chromium"  # the browser: chromium or webkit
+    LAUNCH = {}  # the options of the browser
+
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        try:
+            cls.browser = getattr(cls.playwright, cls.ENGINE).launch(**cls.LAUNCH)
+        except Exception as e:
+            raise unittest.SkipTest("%s does not start: %s" % (cls.ENGINE, str(e).split("\n")[0]))
+        cls.addClassCleanup(cls.browser.close)
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.shas, cls.folder, cls.page_path = fixture.make_page(os.path.realpath(tmp.name))
+        cls.data = page_data(cls.page_path)
+
+    def open(self, path=None, size=WIDE, on=None, errors=None, before=None, **profile):
+        """Open the fixture page, or the page at `path`, in a new browser profile. `on` maps page events to handlers
+        that listen from the start, and `before` is a script that runs before the scripts of the page. A script error
+        fails the test, unless the test gives a list `errors` that collects the script errors for its own checks."""
+        context = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, **{"reduced_motion": "reduce", **profile})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.set_default_timeout(4000)
+        if errors is None:
+            errors = []
+            self.addCleanup(lambda: self.assertEqual(errors, [], "script errors"))
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        for event, handler in (on or {}).items():
+            page.on(event, handler)
+        if before:
+            page.add_init_script(before)
+        page.goto("file://" + os.path.abspath(path or self.page_path))
+        return page
+
+    def show(self, page, item_id):
+        """Click an item near its top left corner, so that it becomes the current item."""
+        page.click(f'article[data-id="{item_id}"]', position={"x": 6, "y": 6})
+
+    def variant(self, name, change):
+        """Build the page of a copy of the fixture review, in a new review folder of the same repository.
+        `change` changes the copy before the build."""
+        review = review_file.load(self.folder)
+        review["name"] = name
+        change(review)
+        folder = os.path.join(os.path.dirname(self.folder), name)
+        os.makedirs(folder)
+        review_file.save(folder, review)
+        return review_page.build(folder)[0]
+
+    def current(self, page):
+        return page.get_attribute("article.item.current", "data-id")
+
+    def mark(self, page, item_id):
+        return page.evaluate(MARK, item_id)
+
+    def counts(self, page):
+        """The numbers in the header: approved, disapproved, and open."""
+        return tuple(int(page.text_content(f'#counts [data-count="{name}"]')) for name in ("approved", "disapproved", "open"))
+
+    def send(self, page):
+        """Click Send, wait until the page has tried to copy the answers, and return their text."""
+        page.click("#send")
+        page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
+        return page.input_value("#answers")
+
+    def answers(self, *lines):
+        """The answers text of the page: the first line, which ends with the build of the page, then `lines`."""
+        return "walkthrough-answers fixture branch v%d %s\n" % (self.data["version"], self.data["build"]) + "".join(
+            line + "\n" for line in lines)
+
+    def item_hash(self, item_id):
+        items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
+        return next(i["hash"] for i in items if i["id"] == item_id)
+
+
+class PanelTest(PageTest):
+    def test_the_page_makes_no_requests(self):
+        urls = []
+        page = self.open(on={"request": lambda r: urls.append(r.url)})
+        for item_id in ("c1.s1", "c2.s3", "c3", "c3.s4", "branch", "c1.s1"):
+            self.show(page, item_id)
+        page.click("#code-lines button.cut")
+        self.assertEqual(urls, [page.url])
+
+    def test_each_step_shows_its_file(self):
+        page = self.open()
+        for section in self.data["sections"]:
+            for step in section["steps"]:
+                with self.subTest(step["id"]):
+                    self.show(page, step["id"])
+                    panel = page.evaluate(PANEL)
+                    want = review_page.rebuild(self.data, section["id"], step["file"], step["n"])
+                    self.assertEqual(panel["src"], [shown(line) for line in want])
+                    self.assertEqual(panel["hl"], sum(b - a for _, a, b in step["pieces"]))
+
+    def test_removed_lines_show_as_a_mark(self):
+        page = self.open()
+        self.show(page, "c1.s1")
+        cut = page.locator("#code-lines button.cut")
+        self.assertEqual(cut.count(), 1)
+        self.assertEqual(cut.get_attribute("data-lines"), "1")
+        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.ln.hl')"), "the mark is not just before the highlighted line")
+        cut.click()
+        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["    return 1"])
+        self.assertIn("open", cut.get_attribute("class").split())
+        cut.click()
+        self.assertEqual(page.locator("#code-lines .removed").count(), 0, "a second click hides the removed lines")
+        self.show(page, "c3.s6")
+        self.assertIn("File removed", page.text_content("#code-file"))
+        self.assertEqual(page.locator('#code-lines button.cut[data-lines="3"]').count(), 1)
+        self.assertEqual(page.locator("#code-lines .ln").count(), 0)
+        page.click("#code-lines button.cut")
+        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["x", "y", "z"])
+
+    def test_a_file_that_a_commit_empties_is_not_removed(self):
+        # A commit that writes "" to win.txt keeps the file (git status M): its step shows the mark, not "File removed".
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shas, folder = fixture.make_review(os.path.realpath(tmp.name))
+        with open(os.path.join(shas["repo"], "win.txt"), "wb"):
+            pass
+        fixture.run_git(shas["repo"], "commit", "--quiet", "-am", "Empty win.txt")
+        review = review_file.load(folder)
+        self.assertEqual(review_file.update(review, shas["repo"]), ["Added c5: Empty win.txt"])
+        review["sections"][4].update(steps=[{"id": "c5.s1", "file": "win.txt", "parts": ["p1"], "text": "Step c5.s1."}], next=2)
+        review_file.save(folder, review)
+        page = self.open(review_page.build(folder)[0])
+        self.show(page, "c5.s1")
+        self.assertEqual(page.text_content("#code-file"), "win.txt")
+        self.assertEqual(page.locator("#code-lines .ln").count(), 0)
+        self.assertEqual(page.locator('#code-lines button.cut[data-lines="3"]').count(), 1)
+
+    def test_summary_steps_show_no_content(self):
+        page = self.open()
+        for step_id, summary in (("c3.s4", "binary, 16 bytes → 20 bytes"), ("c3.s9", "mode 100644 → 100755"),
+                                 ("c3.s3", "new empty file")):
+            with self.subTest(step_id):
+                self.show(page, step_id)
+                head = page.text_content("#code-file")
+                self.assertIn(summary, head)
+                self.assertEqual(head.count("100644 → 100755"), 1 if step_id == "c3.s9" else 0)
+                self.assertEqual(page.locator("#code-lines .ln").count(), 0)
+
+    def test_code_with_html_shows_as_text(self):
+        dialogs = []
+        page = self.open(on={"dialog": lambda d: (dialogs.append(d.message), d.dismiss())})
+        scripts = page.evaluate("document.scripts.length")
+        self.show(page, "c2.s3")
+        self.assertEqual(page.evaluate(PANEL)["src"].count('<script>alert("x")</script></script><!--'), 1)
+        self.assertEqual(page.evaluate("document.scripts.length"), scripts)
+        self.assertEqual(dialogs, [])
+
+    def test_the_step_after_a_merge(self):
+        page = self.open()
+        self.show(page, "c4.s1")
+        at_c4 = blob_at(self.shas["repo"], self.shas["c4"], "app.py").decode("utf-8")
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in lines(at_c4)])
+
+    def test_positions_and_titles(self):
+        page = self.open()
+        self.assertEqual(page.text_content('article[data-id="c2.s2"] .pos'), "Step 2 of 3")
+        self.assertEqual(page.text_content('section.commit[data-id="c2"] h2'), "Commit 2 of 4: Add a big test file and a script tag")
+        self.assertEqual(page.text_content('article[data-id="c2"] .pos'), "Commit 2 of 4")
+        self.assertEqual([page.text_content(s) for s in ("#title", "#kind", "#ver")], ["fixture", "Branch review", "Version 1"])
+        self.assertEqual(page.eval_on_selector_all("article.item", "items => items.map(i => i.dataset.id)"),
+                         review_file.item_ids(review_file.load(self.folder)))
+
+    def test_commit_and_branch_items(self):
+        page = self.open()
+        self.show(page, "c3")
+        files = page.eval_on_selector_all("#code-lines li", TEXTS)
+        self.assertEqual(len(files), 10)
+        self.assertIn("old.txt +0 −3", files)
+        self.assertIn(self.shas["c3"][:7], page.text_content('article[data-id="c3"]'))
+        self.show(page, "branch")
+        self.assertEqual(page.locator("#code-lines li").count(), 4)
+        self.assertEqual(page.text_content('article[data-id="branch"] .text'), "feature, from " + self.data["branch"]["base"][:7])
+
+    def test_the_panel_stays_in_view(self):
+        page = self.open(size=WIDE)
+        page.evaluate("window.scrollBy(0, 1500)")
+        settle(page)
+        top = page.evaluate("document.getElementById('code').getBoundingClientRect().top")
+        self.assertTrue(0 <= top <= 80, top)
+        last = page.evaluate("[...document.querySelectorAll('article.item')].filter(a => a.getBoundingClientRect().top <= 280).pop().dataset.id")
+        self.assertEqual(self.current(page), last)
+
+    def test_a_click_keeps_its_item_after_the_scroll_before_it(self):
+        # Playwright and the browser scroll an item into view before a click. The scroll event of that scroll
+        # can come after the click: then it must not take the current item away from the clicked item.
+        page = self.open(size=WIDE)
+        page.evaluate("""() => { const item = document.querySelector('article[data-id="c3.s6"]');
+                                 item.scrollIntoView({block: 'end'}); item.click(); }""")
+        settle(page)
+        self.assertEqual(self.current(page), "c3.s6")
+        self.assertIn("old.txt", page.text_content("#code-file"))
+        page.evaluate("window.scrollBy(0, -300)")
+        settle(page)
+        self.assertNotEqual(self.current(page), "c3.s6", "a scroll after the click does not apply the 35 % rule")
+
+    def test_the_page_opens_at_the_first_item_that_is_not_approved(self):
+        items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
+
+        def approve_all_but_the_last(review):
+            review["items"] = {i["id"]: {"thread": [{"version": 1, "answer": "ok", "hash": i["hash"]}]} for i in items[:-1]}
+        page = self.open(self.variant("approved", approve_all_but_the_last))
+        settle(page)
+        self.assertEqual(self.current(page), "c4")
+        self.assertAlmostEqual(page.evaluate("document.querySelector('article.current').getBoundingClientRect().top"), 280, delta=2)
+
+    def test_a_narrow_window(self):
+        page = self.open(size=NARROW)
+        self.show(page, "c1.s2")
+        text_bottom = page.evaluate("document.querySelector('article[data-id=\"c1.s2\"] .text').getBoundingClientRect().bottom")
+        self.assertGreaterEqual(page.evaluate("document.getElementById('code').getBoundingClientRect().top"), text_bottom)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 800)
+        page.evaluate("window.scrollBy(0, 600)")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s2", "a scroll in a narrow window changes the current item")
+        # In the item, the panel must not get the styles of the item's parts, nor share the class of its note.
+        self.show(page, "c3.s4")
+        self.assertLess(page.evaluate("document.querySelector('#code .code-head').getBoundingClientRect().height"), 60)
+        self.assertEqual(page.eval_on_selector_all('article[data-id="c3.s4"] .note', "notes => notes.map(n => n.tagName)"), ["TEXTAREA"])
+        self.show(page, "branch")
+        sizes = page.eval_on_selector_all("#code-lines li:first-child > span", "spans => spans.map(s => getComputedStyle(s).fontSize)")
+        self.assertEqual(len(sizes), 2)
+        self.assertEqual(sizes[0], sizes[1], "the hash and the subject of a commit in the list")
+
+    def test_an_item_that_cannot_be_shown_changes_nothing(self):
+        # Bad data: page.html in c2 gets the start of an option step, so the view of c2.s3 throws. The panel must
+        # not show the old lines under the new name: the page builds the view first, and then changes the item.
+        data = copy.deepcopy(self.data)
+        data["sections"][1]["files"]["page.html"]["start"] = {"prev": True}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        errors = []
+        page = self.open(review_page.write_page(folder.name, data), errors=errors)
+        self.show(page, "c1.s1")
+        before = page.evaluate(PANEL)
+        self.show(page, "c2.s3")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertEqual(self.current(page), "c1.s1")
+        self.assertEqual(page.text_content("#code-file"), "app.py")
+        self.assertEqual(page.evaluate(PANEL), before)
+
+    def test_the_panel_moves_when_the_window_changes_its_width(self):
+        page = self.open(size=WIDE)
+        self.show(page, "c1.s1")
+        where = "(() => { const code = document.getElementById('code'); return code.closest('article')?.dataset.id || code.parentElement.tagName; })()"
+        self.assertEqual(page.evaluate(where), "BODY")
+        page.set_viewport_size({"width": NARROW[0], "height": NARROW[1]})
+        page.wait_for_function(where + " === 'c1.s1'")
+        page.set_viewport_size({"width": WIDE[0], "height": WIDE[1]})
+        page.wait_for_function(where + " === 'BODY'")
+        self.assertEqual(page.text_content("#code-file"), "app.py")
+
+    def test_two_changes_in_one_step(self):
+        def one_step(review):
+            c1 = review["sections"][0]
+            c1["steps"][0]["parts"] = ["p1", "p2"]
+            del c1["steps"][1]
+        page = self.open(self.variant("two-changes", one_step))
+        self.assertFalse(page.is_visible("#code-next"))
+        self.show(page, "c1.s1")
+        self.assertTrue(page.is_visible("#code-next"))
+        self.assertEqual(page.text_content("#code-next"), "Change 1 of 2")
+        second = page.locator("#code-lines .ln.hl").nth(1)
+        self.assertFalse(second.evaluate(IN_VIEW))
+        page.click("#code-next")
+        self.assertEqual(page.text_content("#code-next"), "Change 2 of 2")
+        self.assertTrue(second.evaluate(IN_VIEW))
+
+    def test_dark_mode(self):
+        for scheme in ("dark", "light"):
+            with self.subTest(scheme):
+                page = self.open(color_scheme=scheme)
+                value = luminance(page.evaluate("getComputedStyle(document.body).backgroundColor"))
+                if scheme == "dark":
+                    self.assertLess(value, 0.2)
+                else:
+                    self.assertGreater(value, 0.8)
+
+    def test_check_page_on_the_fixture(self):
+        result = subprocess.run([sys.executable, CHECK_PAGE, self.page_path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("steps match", result.stdout)
+        self.assertRegex(result.stdout, r"^16 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
+
+    def test_check_page_reports_a_difference(self):
+        # A copy of the page whose panel shows "changed" in its first line: check_page.py prints the differences.
+        wrong = ("<script>new MutationObserver(() => { const s = document.querySelector('#code-lines .ln .src');"
+                 " if (s && s.textContent !== 'changed') s.textContent = 'changed'; })"
+                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});</script>\n</body>")
+        path = os.path.join(os.path.dirname(self.page_path), "wrong.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(read(self.page_path).replace("</body>", wrong, 1))
+        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('c1.s1: line 1 is "changed", not "def f1():"\n', result.stdout)
+        self.assertNotIn("steps match", result.stdout)
+
+
+class MarkTest(PageTest):
+    """The marks, the notes, the counts, the keys, and Send."""
+
+    def test_approve_and_disapprove(self):
+        page = self.open()
+        self.assertEqual(self.counts(page), (0, 0, 21))
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (1, 0, 20))
+        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "true", "note": ""})
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s2")
+        self.assertEqual(self.counts(page), (1, 0, 20), "a Disapprove counts only when its note has text")
+        page.keyboard.type("Too big.")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
+        self.assertEqual(self.counts(page), (1, 1, 19))
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (0, 1, 20))
+
+    def test_one_mark_replaces_the_other(self):
+        page = self.open()
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type("Too big.")
+        page.click(APPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (1, 0, 20))
+        self.assertEqual(self.send(page), self.answers("ok c1.s2"), "the note of the old mark is not sent")
+        page.keyboard.press("Escape")
+        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."},
+                         "the note stays in its box")
+        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (0, 0, 21))
+
+    def test_a_disapprove_counts_only_with_a_note(self):
+        # Until its note has text, a Disapprove is not a mark: it does not count, and Send leaves it out.
+        page = self.open()
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type(" ")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "true", "note": " \n"})
+        self.assertEqual(self.counts(page), (0, 0, 21))
+        self.assertTrue(page.is_disabled("#send"))
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.send(page), self.answers("ok c1.s1"))
+
+    def test_marks_and_notes_stay_after_a_reload(self):
+        page = self.open()
+        page.click(APPROVE % "c1.s1")
+        page.click(DISAPPROVE % "c2.s1")  # with no note
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type("Too big.")  # the page keeps the note at once: the reload comes with the focus still in the note
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
+        self.assertEqual(self.mark(page, "c2.s1"), {"mark": None, "approve": "false", "disapprove": "true", "note": ""})
+        self.assertEqual(self.counts(page), (1, 1, 19))
+
+    def test_a_reload_keeps_the_place(self):
+        # At load, the first item that is not approved becomes current, and the marks of this version count (R14).
+        page = self.open()
+        for item_id in ("branch", "c1.s1", "c1.s2"):
+            page.click(APPROVE % item_id)
+        page.reload()
+        settle(page)
+        self.assertEqual(self.current(page), "c1")
+
+    def test_marks_of_another_version_are_not_used(self):
+        page = self.open(before=stored(2, {"c1.s1": {"mark": "ok", "hash": self.item_hash("c1.s1")}})
+                         + stored(1, {"c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")}}))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "the marks of version 1")
+        self.assertEqual(self.counts(page), (1, 0, 20))
+
+    def test_a_mark_for_changed_code_is_dropped(self):
+        page = self.open(before=stored(1, {
+            "c1.s1": {"mark": "ok", "hash": "0"},
+            "c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")},
+            # A pick needs its option on the page, and the fixture has no options.
+            "c2.s1": {"mark": "pick", "option": 1, "hash": self.item_hash("c2.s1")}}))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertIsNone(self.mark(page, "c2.s1")["mark"])
+        self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "a mark for the code of the page")
+        self.assertEqual(self.counts(page), (1, 0, 20))
+
+    def test_keys(self):
+        page = self.open()
+        self.assertEqual(self.current(page), "branch")
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s2")
+        self.assertAlmostEqual(page.evaluate(TOP, "c1.s2"), WIDE[1] * 0.35, delta=2)
+        for key in ("Meta+a", "Control+a"):
+            page.keyboard.press(key)
+            self.assertIsNone(self.mark(page, "c1.s2")["mark"], key)
+        for _ in range(2):
+            page.keyboard.press("a")
+            self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "a key is not a toggle")
+        page.keyboard.press("k")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s1")
+        page.keyboard.press("d")
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s1")
+        page.keyboard.press("j")
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s1", "j in a note is a letter of the note")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "j"})
+        page.keyboard.press("Tab")  # out of the note
+        page.keyboard.press("d")
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s1", "d on a Disapprove focuses its note again")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "j"})
+        self.send(page)
+        page.keyboard.press("Tab")  # from the answers to Close
+        page.keyboard.press("a")
+        page.keyboard.press("j")
+        self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key while the answers are open")
+
+    def test_the_focus_of_a_note_keeps_its_item_current(self):
+        # The note of an item at the bottom of the window is below the window. The focus scrolls it into view,
+        # and the scroll event of that scroll must not make another item current (Ruling R5). Chromium puts the
+        # note in the middle of the window: in a window this high, the top of the item is then below the 35 % line.
+        size = (1280, 1600)
+        page = self.open(size=size)
+        page.evaluate("document.querySelector('article[data-id=\"c3.s6\"]').scrollIntoView({block: 'end'})")
+        settle(page)
+        page.click(DISAPPROVE % "c3.s6")
+        settle(page)
+        self.assertEqual(self.current(page), "c3.s6")
+        self.assertEqual(page.evaluate(NOTE_FOCUS), "c3.s6")
+        self.assertLessEqual(page.evaluate("document.querySelector('article.current > .note').getBoundingClientRect().bottom"), size[1])
+        self.assertGreater(page.evaluate(TOP, "c3.s6"), size[1] * 0.35, "the test needs the item below the 35 % line")
+
+    def test_send_shows_and_copies_the_answers(self):
+        page = self.open(permissions=["clipboard-read", "clipboard-write"])
+        for item_id in ("c1", "c1.s1", "branch"):  # the answers give them in page order
+            page.click(APPROVE % item_id)
+        page.click(DISAPPROVE % "c1.s2")
+        page.keyboard.type("Too big.")
+        page.keyboard.press("Enter")
+        page.keyboard.type("Split it.")
+        text = self.send(page)
+        want = self.answers("ok branch c1.s1 c1", "no c1.s2 Too big.\\nSplit it.")
+        self.assertTrue(page.evaluate("document.querySelector('dialog#sent').matches('[open]:modal')"))
+        self.assertEqual(text, want)
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), want)
+        self.assertEqual(page.text_content("#sent-status"), COPIED)
+        self.assertTrue(page.evaluate(ALL_SELECTED))
+        page.click("#sent-close")
+        self.assertFalse(page.evaluate("document.getElementById('sent').open"))
+        page.click("#send")
+        page.keyboard.press("Escape")
+        self.assertFalse(page.evaluate("document.getElementById('sent').open"))
+
+    def test_send_when_the_page_cannot_copy(self):
+        # Without navigator.clipboard, the copy command copies the selected answers.
+        page = self.open(before=NO_WRITE_TEXT, permissions=["clipboard-read", "clipboard-write"])
+        page.evaluate("Clipboard.prototype.writeText.call(navigator.clipboard, 'not the answers')")
+        page.click(APPROVE % "c1.s1")
+        text = self.send(page)
+        self.assertEqual(page.text_content("#sent-status"), COPIED)
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), text)
+        # When the copy command also fails, the user copies the selected text.
+        page = self.open(before=NO_COPY)
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.send(page), self.answers("ok c1.s1"))
+        self.assertEqual(page.text_content("#sent-status"), NOT_COPIED)
+        self.assertTrue(page.evaluate(ALL_SELECTED))
+        self.assertEqual(page.evaluate("copies"), ["writeText", "copy"])
+
+    def test_a_note_stays_on_one_line(self):
+        # A typed note with lines, a backslash, and the text of an answer; and a kept note with CR LF and CR.
+        page = self.open(before=stored(1, {"c3.s8": {"mark": "no", "note": "a\r\nb\rc", "hash": self.item_hash("c3.s8")}}))
+        page.click(DISAPPROVE % "c2.s3")
+        page.keyboard.type('  Why "\\"?')
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.keyboard.type("ok c1.s1  ")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.send(page), self.answers('no c2.s3 Why "\\\\"?\\n\\nok c1.s1', 'no c3.s8 a\\nb\\nc'))
+
+    def test_send_is_disabled_without_marks(self):
+        page = self.open()
+        self.assertEqual(page.text_content("#send"), "Send")
+        self.assertTrue(page.is_disabled("#send"))
+        page.click(APPROVE % "c3.s4")
+        self.assertTrue(page.is_enabled("#send"))
+
+    def test_the_focus_and_the_sticky_header(self):
+        # The focus on Send (with Tab, for example) must not scroll the page: a scroll can change the current item.
+        page = self.open()
+        page.click(APPROVE % "c3.s6")
+        page.evaluate("window.scrollTo(0, 900)")
+        settle(page)
+        current = self.current(page)
+        page.focus("#send")
+        settle(page)
+        self.assertEqual((page.evaluate("scrollY"), self.current(page)), (900, current))
+        # The focus on a button under the header brings the button out below the header.
+        page.evaluate("window.scrollBy(0, document.querySelector('%s').getBoundingClientRect().top - 20)" % (APPROVE % "c2.s1"))
+        settle(page)
+        page.focus(APPROVE % "c2.s1")
+        self.assertGreaterEqual(page.evaluate("document.activeElement.getBoundingClientRect().top"),
+                                page.evaluate("document.getElementById('top').getBoundingClientRect().bottom"))
+
+    def test_without_storage(self):
+        page = self.open()
+        self.assertFalse(page.is_visible("#store-warning"))
+        page = self.open(before=NO_STORAGE)
+        self.assertTrue(page.is_visible("#store-warning"))
+        self.assertEqual(page.text_content("#store-warning"),
+                         "This browser does not keep your marks. Send them before you close the page.")
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
+        self.assertEqual(self.counts(page), (1, 0, 20))
+        # A browser that reads but cannot write: the warning comes with the first mark.
+        page = self.open(before=FULL_STORAGE)
+        self.assertFalse(page.is_visible("#store-warning"))
+        page.click(APPROVE % "c1.s1")
+        self.assertTrue(page.is_visible("#store-warning"))
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
+
+
+class OptionTest(PageTest):
+    """Version 2 of the fixture page (`fixture.with_options`): the thread, the options, and the picks."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.page_path = fixture.with_options(cls.folder)
+        cls.data = page_data(cls.page_path)
+        cls.head = blob_at(cls.shas["repo"], cls.shas["c4"], "app.py").decode("utf-8")
+
+    def highlighted(self, page):
+        return page.eval_on_selector_all("#code-lines .ln.hl .src", TEXTS)
+
+    def test_the_thread_and_the_options(self):
+        page = self.open()
+        item = ITEM % "c1.s1"
+        self.assertEqual(page.eval_on_selector_all(item + " .thread > *", TEXTS),
+                         ["You (v1): Why 100?", "Claude (v2): The tests need a large value."])
+        self.assertEqual(page.eval_on_selector(item, "a => [...a.children].slice(-2).map(e => e.className)"), ["thread", "options"])
+        self.assertEqual(page.locator(item + " .option").count(), 2)
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .oname", TEXTS), ["Option 1", "Option 2"])
+        self.assertEqual(page.locator(item + " .pos").count(), 1, "only the position of the item has the class pos (E)")
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .text", TEXTS), ["Return 1000.", "Add a constant."])
+        self.assertEqual(page.eval_on_selector_all(OPTION % ("c1.s1", 2) + " .ostep > .text", TEXTS), ["Add ONE.", "Use ONE."])
+        self.assertEqual(page.eval_on_selector_all(item + " .option > .pick", TEXTS), ["Pick option 1", "Pick option 2"])
+        # A click on an option step makes its item current, and the panel shows the file at the head with the option.
+        self.assertEqual(self.current(page), "branch")
+        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.assertEqual(self.current(page), "c1.s1")
+        want = self.head.replace("    return 100\n", "    return 1000\n")
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in lines(want)])
+        self.assertEqual(self.highlighted(page), ["    return 1000"])
+        self.assertEqual(page.locator('#code-lines button.cut[data-lines="1"]').count(), 1)
+        self.assertEqual(page.get_attribute(OSTEP % ("c1.s1", 1, 1), "aria-pressed"), "true")
+        self.assertIn("option 1, step 1 of 1", page.text_content("#code-file"))
+        # The second step of option 2 starts after its first step.
+        page.click(OSTEP % ("c1.s1", 2, 2))
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in review_page.rebuild_option(self.data, "c1.s1", 2, 2)])
+        self.assertEqual(self.highlighted(page), ["    return ONE"])
+        self.assertEqual(page.get_attribute(OSTEP % ("c1.s1", 1, 1), "aria-pressed"), "false")
+        # A second click on the option step that the panel shows brings back the step itself.
+        page.click(OSTEP % ("c1.s1", 2, 2))
+        self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in review_page.rebuild(self.data, "c1", "app.py", 1)])
+        self.assertEqual(page.text_content("#code-file"), "app.py")
+        self.assertEqual(page.locator('.ostep[aria-pressed="true"]').count(), 0)
+        # Another current item also brings back the item's own view.
+        page.click(OSTEP % ("c1.s1", 2, 1))
+        self.show(page, "c1.s2")
+        self.show(page, "c1.s1")
+        self.assertEqual(page.text_content("#code-file"), "app.py")
+        self.assertEqual(page.locator('.ostep[aria-pressed="true"]').count(), 0)
+
+    def test_an_option_step_in_a_narrow_window(self):
+        # Below 900 px the panel goes just after the option step that it shows, and the step stays where it was.
+        page = self.open(size=NARROW)
+        step = page.locator(OSTEP % ("c1.s1", 2, 2))
+        step.scroll_into_view_if_needed()
+        top = step.evaluate("e => e.getBoundingClientRect().top")
+        step.click()
+        self.assertEqual(self.current(page), "c1.s1")
+        self.assertTrue(step.evaluate("e => e.nextElementSibling === document.getElementById('code')"))
+        self.assertAlmostEqual(step.evaluate("e => e.getBoundingClientRect().top"), top, delta=1)
+        self.assertEqual(self.highlighted(page), ["    return ONE"])
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), NARROW[0])
+        step.click()
+        self.assertTrue(page.evaluate("document.querySelector('%s > .text').nextElementSibling === document.getElementById('code')"
+                                      % (ITEM % "c1.s1")))
+        self.assertAlmostEqual(step.evaluate("e => e.getBoundingClientRect().top"), top, delta=1)
+
+    def test_pick_an_option(self):
+        page = self.open()
+        self.assertEqual(self.counts(page), (0, 3, 18))
+        page.click(PICK % ("c1.s1", 2))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual([page.get_attribute(PICK % ("c1.s1", n), "aria-pressed") for n in (1, 2)], ["false", "true"])
+        self.assertEqual(self.counts(page), (1, 2, 18))
+        self.assertEqual(self.send(page), self.answers("pick c1.s1 2"))
+        page.keyboard.press("Escape")
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "the pick stays after a reload")
+        self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "true")
+        # Approve replaces the pick, and a pick replaces Disapprove.
+        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
+        self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "false")
+        page.click(DISAPPROVE % "c1.s1")
+        page.keyboard.type("Neither.")
+        page.click(PICK % ("c1.s1", 1))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.send(page), self.answers("pick c1.s1 1"))
+        page.keyboard.press("Escape")
+        # A second click on the pressed pick removes the mark.
+        page.click(PICK % ("c1.s1", 1))
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(self.counts(page), (0, 3, 18))
+
+    def test_a_kept_pick_needs_the_same_option(self):
+        # A kept pick also keeps the hash of its option. If Claude builds version 2 again with another option 2 before
+        # the user sends, the pick is dropped: it would approve code that the user did not see (R15).
+        option_hash = self.data["sections"][0]["steps"][0]["options"][1]["hash"]
+        path = self.variant("rebuilt", lambda review: None)
+        folder = os.path.dirname(path)
+        page = self.open(path)
+        page.click(PICK % ("c1.s1", 2))
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('walkthrough:rebuilt:v2'))")["c1.s1"]["optionHash"],
+                         option_hash)
+        review_page.build(folder)
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "a build with the same options keeps the pick")
+        review = review_file.load(folder)
+        review["items"]["c1.s1"]["thread"][-1]["options"][1]["text"] = "Add the constant ONE."
+        review_file.save(folder, review)
+        review_page.build(folder)
+        page.reload()
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
+        self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "false")
+        self.assertEqual(self.counts(page), (0, 3, 18))
+        # A kept pick without the hash of its option is dropped too.
+        page = self.open(before=stored(2, {"c1.s1": {"mark": "pick", "option": 2, "hash": self.item_hash("c1.s1")}}))
+        self.assertIsNone(self.mark(page, "c1.s1")["mark"])
+
+    def test_options_of_a_commit_message_and_a_branch_name(self):
+        page = self.open()
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1" + " .option > pre.text", TEXTS),
+                         ["Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.", "Update app.py"])
+        self.assertEqual(page.eval_on_selector_all(ITEM % "branch" + " .option > .text", TEXTS), ["f1-and-extra", "app-changes"])
+        self.assertEqual(page.locator(".option .ostep").count(), 3, "only the options of a step have steps")
+        page.click(PICK % ("c1", 1))
+        page.click(PICK % ("branch", 1))
+        self.assertEqual(self.send(page), self.answers("pick branch 1", "pick c1 1"))
+        page.keyboard.press("Escape")
+        page.reload()
+        settle(page)
+        self.assertEqual(self.current(page), "c1.s1", "a pick counts as approved at load (R14)")
+
+    def test_the_thread_texts(self):
+        # A pick, and an approval of the code of a pick, on a copy of the review at version 3.
+        def at_version_3(review):
+            review["version"] = 3
+            option = review["items"]["c1.s1"]["thread"][-1]["options"][1]
+            review["items"]["c1.s1"]["thread"].append({"version": 2, "answer": "pick", "option": 2, "hash": "0", "picked": option})
+            review["items"]["c1.s2"] = {"thread": [{"version": 3, "answer": "auto", "item": "c1.s1", "option": 2, "hash": "0"}]}
+        page = self.open(self.variant("version-3", at_version_3))
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1.s1" + " .thread > *", TEXTS),
+                         ["You (v1): Why 100?", "Claude (v2): The tests need a large value.", "You picked option 2 (v2)"])
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1.s2" + " .thread > *", TEXTS),
+                         ["You picked this code: option 2 of c1.s1 (v3)"])
+        self.assertEqual(page.locator(".option").count(), 0, "the options of version 2 are not options of version 3")
+
+    def test_check_page_with_options(self):
+        result = subprocess.run([sys.executable, CHECK_PAGE, self.page_path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"^16 steps match\. 3 option steps match\. No script errors\. No network requests\. "
+                                        r"\d+\.\d KB\.\n$")
+
+    def test_option_steps_from_a_text_and_from_nothing(self):
+        # The page and rebuild_option agree for each start of an option step: after a section, from a text
+        # (run.sh changes only its mode in c3), from nothing (a new file), and after the previous step on the same
+        # file, also when steps on other files come between them.
+        def more_steps(review):
+            review["items"]["c1.s1"]["thread"][-1]["options"][0]["steps"] += [
+                {"file": "run.sh", "text": "Stop on errors.", "edits": [{"old": "echo hi\n", "new": "set -e\necho hi\n"}]},
+                {"file": "notes.md", "text": "Add notes.", "new": "# Notes\n"},
+                {"file": "notes.md", "text": "Add a line.", "edits": [{"old": "# Notes\n", "new": "# Notes\n\nOne.\n"}]},
+                {"file": "app.py", "text": "Return 1001.", "edits": [{"old": "    return 1000\n", "new": "    return 1001\n"}]}]
+        path = self.variant("starts", more_steps)
+        steps = page_data(path)["sections"][0]["steps"][0]["options"][0]["steps"]
+        self.assertEqual([step["start"] and list(step["start"]) for step in steps],
+                         [["after"], ["text"], None, ["prev"], ["prev"]])
+        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(" 7 option steps match.", result.stdout)
+        page = self.open(path)
+        page.click(OSTEP % ("c1.s1", 1, 2))
+        self.assertEqual(page.evaluate(PANEL), {"src": ["set -e", "echo hi"], "hl": 1})
+        page.click(OSTEP % ("c1.s1", 1, 3))
+        self.assertEqual(page.text_content("#code-file"), "notes.md · option 1, step 3 of 5 · new file")
+        self.assertEqual(self.highlighted(page), ["# Notes"])
+
+    def check_copy(self, name, script):
+        """Run check_page.py on a copy of the page that runs `script` after the scripts of the page."""
+        path = os.path.join(os.path.dirname(self.page_path), name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(read(self.page_path).replace("</body>", "<script>%s</script>\n</body>" % script, 1))
+        return subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+
+    def test_check_page_reports_a_highlight_on_other_lines(self):
+        # m1: a copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
+        # The number of highlighted rows does not change: only their texts show the error.
+        moved = ("new MutationObserver(() => { const rows = [...document.querySelectorAll('#code-lines .ln')],"
+                 " marked = rows.map(r => r.classList.contains('hl')),"
+                 " by = !marked[marked.length - 1] ? 1 : !marked[0] ? -1 : 0;"
+                 " rows.forEach((r, i) => r.classList.toggle('hl', !!marked[i - by])); })"
+                 ".observe(document.getElementById('code-lines'), {childList: true});")
+        result = self.check_copy("moved.html", moved)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('c1.s1: highlighted line 1 is "", not "    return 100"\n', result.stdout)
+        self.assertIn('c1.s1 option 1 step 1: highlighted line 1 is "", not "    return 1000"\n', result.stdout)
+        self.assertNotIn("highlighted lines, not", result.stdout)
+
+    def test_check_page_reports_another_file_name(self):
+        # m1: a copy of the page whose panel shows the name app.js for the file app.py.
+        renamed = ("new MutationObserver(() => { const path = document.querySelector('#code-file .path');"
+                   " if (path && path.textContent === 'app.py') path.textContent = 'app.js'; })"
+                   ".observe(document.getElementById('code-file'), {childList: true, subtree: true});")
+        result = self.check_copy("renamed.html", renamed)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "".join('%s: the panel shows the file "app.js", not "app.py"\n' % name for name in (
+            "c1.s1", "c1.s2", "c4.s1", "c1.s1 option 1 step 1", "c1.s1 option 2 step 1", "c1.s1 option 2 step 2")))
+
+    def test_check_page_reports_a_difference_in_an_option_step(self):
+        # A copy of the page that highlights one more line in the panel of each option step.
+        wrong = ("<script>new MutationObserver(() => { const row = document.querySelector('#code-lines .ln:not(.hl)');"
+                 " if (document.getElementById('code').dataset.view === 'option' && row) row.classList.add('hl'); })"
+                 ".observe(document.getElementById('code-lines'), {childList: true});</script>\n</body>")
+        path = os.path.join(os.path.dirname(self.page_path), "wrong-option.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(read(self.page_path).replace("</body>", wrong, 1))
+        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "c1.s1 option 1 step 1: 2 highlighted lines, not 1\n"
+                                        "c1.s1 option 2 step 1: 4 highlighted lines, not 3\n"
+                                        "c1.s1 option 2 step 2: 2 highlighted lines, not 1\n")
+
+
+class WebKitPageTest(PageTest):
+    """Two of the tests above in WebKit, the engine of Safari."""
+    ENGINE = "webkit"
+    test_each_step_shows_its_file = PanelTest.test_each_step_shows_its_file
+    test_marks_and_notes_stay_after_a_reload = MarkTest.test_marks_and_notes_stay_after_a_reload
+
+
+if __name__ == "__main__":
+    unittest.main()

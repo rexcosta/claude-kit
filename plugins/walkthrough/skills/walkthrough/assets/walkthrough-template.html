@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Walkthrough</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --head: 3.5rem;            /* the height of the header; the script sets the real height */
+  --bg: #f5f5f7;
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #d2d2d7;
+  --card: #ffffff;
+  --bar: rgba(245, 245, 247, 0.97);
+  --chip: #e8e8ed;
+  --accent: #0071e3;
+  --ok: #1a7f37;
+  --no: #c4262e;
+  --warn: #a35200;
+  --code-bg: #ffffff;
+  --code-head: #fafafc;
+  --num: #86868b;
+  --hl: #ddf4e2;             /* the added lines of the current step */
+  --hl-bar: #1f9d46;
+  --cut: #e0262f;            /* the mark of removed lines */
+  --removed: #fde8e8;
+  --claude: #6941c6;         /* the replies and the options of Claude */
+  --claude-bg: #f6f3fd;
+  --claude-line: #ddd3f5;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618;
+    --fg: #f5f5f7;
+    --muted: #a1a1a6;
+    --line: #3a3a3f;
+    --card: #1f1f22;
+    --bar: rgba(22, 22, 24, 0.97);
+    --chip: #2e2e33;
+    --accent: #2997ff;
+    --ok: #3fb950;
+    --no: #ff6b63;
+    --warn: #ffb340;
+    --code-bg: #111113;
+    --code-head: #19191c;
+    --num: #77777d;
+    --hl: #173a22;
+    --hl-bar: #3fb950;
+    --cut: #ff453a;
+    --removed: #3d1b1d;
+    --claude: #b9a3ff;
+    --claude-bg: #1f1b2b;
+    --claude-line: #3d3456;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { overflow-anchor: none; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1.0625rem/1.55 var(--sans); }
+button { font: inherit; color: inherit; }
+
+/* The header */
+#top {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem;
+  min-height: 3.5rem; padding: 0.95rem 1.5rem 0.8rem;
+  background: var(--bar); border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
+}
+#title { margin: 0; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+#kind, #ver { font-size: 0.875rem; color: var(--muted); }
+#counts { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin: 0 0 0 auto; font-size: 0.875rem; color: var(--muted); }
+#counts b { font-weight: 600; font-variant-numeric: tabular-nums; }
+#counts [data-count=approved] { color: var(--ok); }
+#counts [data-count=disapproved] { color: var(--no); }
+#counts [data-count=open] { color: var(--fg); }
+#send {   /* white on #0071e3 has a contrast of 4.6:1, in light and in dark */
+  padding: 0.3rem 1.15rem; border: 0; border-radius: 999px;
+  background: #0071e3; color: #fff; font-size: 0.875rem; font-weight: 600; cursor: pointer;
+}
+#send:disabled { background: var(--chip); color: var(--muted); cursor: default; }
+#store-warning { flex-basis: 100%; margin: 0; font-size: 0.8125rem; font-weight: 500; color: var(--warn); }
+
+/* The steps */
+#steps { min-width: 0; padding: 1.25rem 1rem 2.5rem; }
+section.commit { margin-top: 2.5rem; }
+section.commit h2 { margin: 0 0 1rem; font-size: 1.3125rem; line-height: 1.3; overflow-wrap: anywhere; }
+section.commit h2 .n { color: var(--muted); }
+.item {
+  margin: 0 0 0.9rem; padding: 1rem 1.25rem 1.1rem;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+}
+/* An item, and each part of it, scrolls into view below the sticky header. Not with scroll-padding on html:
+   with it, the focus on a button of the header (Send) scrolls the page to show the button. */
+.item, .item > :not(#code), .item > :not(#code) * { scroll-margin-top: calc(var(--head) + 1rem); }
+/* Each rule names the item's own parts (">"): below 900 px the code panel is inside the item, and must keep its own styles. */
+.item.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.06); cursor: auto; }
+.item > .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin-bottom: 0.4rem; font-size: 0.8125rem; }
+.item > .head > .pos { font-weight: 600; color: var(--muted); }
+.item.current > .head > .pos { color: var(--accent); }
+.item > .head > .file, .item > .head > .sha { min-width: 0; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.item > .head > .label {
+  margin-left: auto; padding: 0.05rem 0.6rem; border-radius: 999px;
+  background: var(--chip); color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap;
+}
+.item[data-state=approved] > .head > .label { color: var(--ok); }
+.item[data-state=disapproved] > .head > .label { color: var(--no); }
+.item[data-state=changed] > .head > .label { color: var(--warn); }
+.item > .text { margin: 0; overflow-wrap: anywhere; }
+.item > .message { white-space: pre-wrap; }
+.item > .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
+.item > .actions > button {
+  padding: 0.3rem 0.95rem; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; font-size: 0.875rem; cursor: pointer;
+}
+.item > .actions > button:hover { border-color: var(--muted); }
+.item > .actions > .approve[aria-pressed=true] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.item > .actions > .disapprove[aria-pressed=true] { background: var(--no); border-color: var(--no); color: #fff; }
+.item > .note {
+  display: block; width: 100%; min-height: 5rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; resize: vertical;
+}
+.item > .thread:empty, .item > .options:empty { display: none; }
+button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The thread: what the user and Claude said in the earlier versions */
+.item > .thread { display: grid; gap: 0.3rem; margin-top: 0.9rem; }
+.item > .thread > .entry {
+  margin: 0; padding-left: 0.75rem; border-left: 3px solid var(--line);
+  font-size: 0.9375rem; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.item > .thread > .entry > .who { font-weight: 600; }
+.item > .thread > .entry[data-who=claude] { border-left-color: var(--claude); }
+.item > .thread > .entry[data-who=claude] > .who { color: var(--claude); }
+
+/* The options of Claude: proposals, apart from the steps of the commits */
+.item > .options {
+  margin-top: 0.9rem; padding: 0.7rem 0.75rem 0.75rem;
+  background: var(--claude-bg); border: 1px solid var(--claude-line); border-radius: 12px;
+}
+.item > .options > .title { margin: 0 0 0.55rem; font-size: 0.8125rem; font-weight: 600; color: var(--claude); }
+.item > .options > .option { padding: 0.65rem 0.85rem 0.8rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.item > .options > .option + .option { margin-top: 0.55rem; }
+.item > .options > .option > .oname { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.item > .options > .option > .text { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+.item > .options > .option > pre.text { font: inherit; white-space: pre-wrap; }
+.item > .options > .option > .text.name { font-family: var(--mono); font-size: 0.9375rem; }
+.item > .options > .option > .ostep {
+  display: block; width: 100%; margin-top: 0.5rem; padding: 0.4rem 0.7rem; text-align: left;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.item > .options > .option > .ostep:hover { border-color: var(--muted); }
+.item > .options > .option > .ostep[aria-pressed=true] { border-color: var(--claude); box-shadow: inset 3px 0 var(--claude); }
+.item > .options > .option > .ostep > .file { display: block; font: 0.75rem/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.item > .options > .option > .ostep > .text { display: block; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.item > .options > .option > .pick {
+  margin-top: 0.7rem; padding: 0.3rem 0.95rem; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; font-size: 0.875rem; cursor: pointer;
+}
+.item > .options > .option > .pick:hover { border-color: var(--muted); }
+.item > .options > .option > .pick[aria-pressed=true] { background: var(--ok); border-color: var(--ok); color: #fff; }
+
+/* The answers that Send copies */
+#sent {
+  width: min(36rem, calc(100vw - 2rem)); padding: 1.25rem 1.25rem 1rem;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--fg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+#sent::backdrop { background: rgba(0, 0, 0, 0.35); }
+#sent h2 { margin: 0; font-size: 1.0625rem; }
+#sent-status { min-height: 1.55em; margin: 0.2rem 0 0.8rem; font-size: 0.9375rem; color: var(--muted); }
+#answers {
+  display: block; width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--fg); font: 0.8125rem/1.6 var(--mono); resize: vertical;
+}
+#sent form { display: flex; justify-content: flex-end; margin: 0.9rem 0 0; }
+#sent-close {
+  padding: 0.3rem 1.1rem; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; font-size: 0.875rem; cursor: pointer;
+}
+#sent-close:hover { border-color: var(--muted); }
+
+/* The code panel. Below 900 px it is a box in the current item, just after its text. */
+#code {
+  display: flex; flex-direction: column; min-width: 0; max-height: 72vh; margin: 1rem 0 0.25rem;
+  background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: auto;
+}
+#code .code-head {
+  display: flex; align-items: center; gap: 0.75rem; flex: none; min-height: 2.75rem; padding: 0.45rem 0.75rem 0.45rem 1rem;
+  background: var(--code-head); border-bottom: 1px solid var(--line);
+}
+#code-file { flex: 1; min-width: 0; font: 600 0.8125rem/1.4 var(--mono); overflow-wrap: anywhere; }
+#code-file .code-note { font-weight: 400; color: var(--muted); }
+#code[data-view=option] .code-head { background: var(--claude-bg); }   /* the panel shows a step of an option of Claude */
+#code[data-view=option] #code-file .code-note { color: var(--claude); }
+#code-next {
+  flex: none; padding: 0.3rem 0.75rem; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); font-size: 0.75rem; font-weight: 500; cursor: pointer;
+}
+#code-next:hover { border-color: var(--muted); }
+#code-lines {
+  --digits: 2;
+  position: relative; flex: 1; min-height: 0; overflow: auto; padding: 0.5rem 0 1rem;
+  font: 0.8125rem/1.7 var(--mono); tab-size: 4; -moz-tab-size: 4;
+}
+#code-lines .ln, #code-lines .removed { display: grid; grid-template-columns: calc(var(--digits) * 1ch + 1.75rem) minmax(0, 1fr); min-height: 1.7em; }
+#code-lines .num { padding-right: 0.9rem; text-align: right; color: var(--num); -webkit-user-select: none; user-select: none; }
+#code-lines .src { padding-right: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+#code-lines .ln.hl { background: var(--hl); box-shadow: inset 3px 0 var(--hl-bar); }
+#code-lines .ln.hl .num { color: var(--hl-bar); }
+#code-lines .removed { background: var(--removed); }
+#code-lines .removed .num::before { content: "\2212"; color: var(--cut); }
+#code-lines .cut {
+  display: block; position: relative; width: 100%; height: 10px; margin: 0; padding: 0;
+  border: 0; background: none; cursor: pointer;
+}
+#code-lines .cut::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: var(--cut); }
+#code-lines .cut:hover::before { top: 3px; height: 4px; }
+#code-lines .cut .badge {
+  position: absolute; z-index: 1; top: -2px; left: 0.4rem; padding: 0 0.4em; border-radius: 7px;
+  background: var(--cut); color: #fff; font: 600 10px/14px var(--mono);
+}
+#code-lines .list { margin: 0; padding: 0 1rem; list-style: none; }
+#code-lines .list li { display: flex; gap: 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+#code-lines .list li:last-child { border-bottom: 0; }
+#code-lines .list .path, #code-lines .list .subject { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#code-lines .list .hash, #code-lines .list .what { color: var(--muted); }
+#code-lines .list .plus { color: var(--ok); }
+#code-lines .list .minus { color: var(--no); }
+
+/* 900 px and wider: the steps on the left, and the code panel on the right, under the header */
+@media (min-width: 900px) {
+  body { display: grid; grid-template-columns: minmax(0, min(46rem, 42%)) minmax(0, 1fr); align-items: start; }
+  #top { grid-column: 1 / -1; }
+  #steps { padding: 1.75rem 1.75rem 65vh; }   /* the space at the end lets the last item come up to the 35 % line */
+  #code {
+    position: sticky; top: var(--head); height: calc(100vh - var(--head)); max-height: none; margin: 0;
+    border: 0; border-left: 1px solid var(--line); border-radius: 0;
+  }
+}
+</style>
+</head>
+<body>
+<header id="top">
+  <h1 id="title"></h1>
+  <span id="kind"></span>
+  <span id="ver"></span>
+  <p id="counts"><span><b data-count="approved">0</b> approved</span> <span><b data-count="disapproved">0</b> disapproved</span> <span><b data-count="open">0</b> open</span></p>
+  <button type="button" id="send" disabled>Send</button>
+  <p id="store-warning" role="alert" hidden>This browser does not keep your marks. Send them before you close the page.</p>
+</header>
+<main id="steps"></main>
+<aside id="code" aria-label="Code">
+  <div class="code-head">
+    <div id="code-file"></div>
+    <button type="button" id="code-next" hidden></button>
+  </div>
+  <div id="code-lines"></div>
+</aside>
+<dialog id="sent" aria-labelledby="sent-title">
+  <h2 id="sent-title">Your answers</h2>
+  <p id="sent-status" role="status"></p>
+  <textarea id="answers" rows="7" readonly spellcheck="false" aria-label="The answers"></textarea>
+  <form method="dialog"><button id="sent-close">Close</button></form>
+</dialog>
+<script type="application/json" id="review">{}</script>
+<script>
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("review").textContent);
+  if (!data.branch) return;  // the template itself, with no review in it
+
+  const LINE = 0.35;  // the current item is the last item whose top is at or above this part of the window height
+  const KINDS = {branch: "Branch review"};
+  const MINUS = "−";
+  const STORE = `walkthrough:${data.name}:v${data.version}`;  // the localStorage key of the marks of this version
+  // Only the user can start the skill. Thus, a new session knows the text only after the command of the skill.
+  const NEW_SESSION = " In a new session, type /walkthrough:walkthrough before the text.";
+  const COPIED = "Copied. Paste it into Claude Code." + NEW_SESSION;
+  const NOT_COPIED = "Copy this text and paste it into Claude Code." + NEW_SESSION;
+  const wide = matchMedia("(min-width: 900px)");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const byId = id => document.getElementById(id);
+  const header = byId("top"), main = byId("steps"), code = byId("code");
+  const codeFile = byId("code-file"), codeNext = byId("code-next"), codeLines = byId("code-lines");
+  const sendButton = byId("send"), sent = byId("sent"), answers = byId("answers"), sentStatus = byId("sent-status");
+
+  // Every text from the review goes into the page with textContent, never as HTML.
+  function make(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+  const lineText = line => line.replace(/\r?\n$/, "");  // a line without "\n", and without a "\r" just before it
+
+  /* ---- The file of a step: the same rule as rebuild() in review_page.py ---- */
+
+  const sections = new Map(data.sections.map(s => [s.id, s]));
+
+  function splitLines(text) {  // split after each "\n" only, and keep the line ends
+    const out = [];
+    let start = 0;
+    for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n", start)) {
+      out.push(text.slice(start, end + 1));
+      start = end + 1;
+    }
+    if (start < text.length) out.push(text.slice(start));
+    return out;
+  }
+
+  // The lines of `path` after the first `upto` steps of the section (all the steps when upto is undefined),
+  // and for each part that these steps take, the row (from 0) where its lines start.
+  function rebuild(sectionId, path, upto) {
+    const section = sections.get(sectionId), file = section.files[path], start = file.start;
+    let lines = !start ? [] : "text" in start ? splitLines(data.texts[start.text]) : rebuild(start.after, path).lines;
+    const taken = new Map();  // part → its added lines that the steps take
+    for (const step of section.steps.slice(0, upto)) {
+      if (step.file !== path) continue;
+      for (const [p, , b] of step.pieces) taken.set(p, Math.max(taken.get(p) || 0, b));
+    }
+    const rows = new Map();
+    let shift = 0;
+    for (const p of [...taken.keys()].sort((i, j) => file.parts[i].at - file.parts[j].at)) {
+      rows.set(p, file.parts[p].at + shift);
+      shift += taken.get(p) - file.parts[p].del;
+    }
+    for (const p of [...taken.keys()].sort((i, j) => file.parts[j].at - file.parts[i].at)) {
+      const part = file.parts[p];
+      lines = lines.slice(0, part.at).concat(part.add.slice(0, taken.get(p)), lines.slice(part.at + part.del));
+    }
+    return {lines, rows};
+  }
+
+  /* ---- The items ---- */
+
+  const items = [];          // {id, kind, item, section, el, buttons: {approve, disapprove}, note, picks}, in page order
+  const itemById = new Map();
+
+  // An entry of the thread (Shared Formats D) as one line: who said it in which version, then what.
+  function said(entry) {
+    const line = make("p", "entry"), v = `(v${entry.version})`;
+    line.dataset.who = entry.who;
+    if (entry.who === "claude") line.append(make("span", "who", `Claude ${v}:`), " " + entry.reply);
+    else if (entry.who === "auto") line.textContent = `You picked this code: option ${entry.option} of ${entry.item} ${v}`;
+    else if (entry.option != null) line.textContent = `You picked option ${entry.option} ${v}`;
+    else line.append(make("span", "who", `You ${v}:`), " " + entry.note);
+    return line;
+  }
+
+  // The options of Claude for an item: for a step, each option has its own steps; for a commit, a message; for the
+  // branch, a name. `picks` gets the Pick button of each option, by its number.
+  function optionBoxes(kind, item, picks) {
+    const box = make("div", "options");
+    if (!item.options) return box;
+    box.append(make("p", "title", "Options from Claude"));
+    for (const option of item.options) {
+      const el = make("div", "option");
+      el.dataset.n = option.n;
+      el.append(make("span", "oname", "Option " + option.n),
+                make(kind === "commit" ? "pre" : "p", kind === "branch" ? "text name" : "text", option.text));
+      (option.steps || []).forEach((step, i) => {
+        const button = make("button", "ostep");
+        button.type = "button";
+        button.dataset.k = i + 1;
+        button.setAttribute("aria-pressed", "false");
+        button.append(make("span", "file", step.file), make("span", "text", step.text));
+        el.append(button);
+      });
+      const pick = make("button", "pick", "Pick option " + option.n);
+      pick.type = "button";
+      pick.setAttribute("aria-pressed", "false");
+      picks.set(option.n, pick);
+      el.append(pick);
+      box.append(el);
+    }
+    return box;
+  }
+
+  function article(kind, item, section, pos, text, extra) {
+    const el = make("article", "item");
+    el.dataset.id = item.id;
+    el.dataset.state = item.state;
+    const head = make("div", "head");
+    head.append(make("span", "pos", pos));
+    if (extra) head.append(extra);
+    head.append(make("span", "label", item.label));
+    const body = make(kind === "commit" ? "div" : "p", kind === "commit" ? "text message" : "text", text);
+    const actions = make("div", "actions"), buttons = {};
+    for (const [name, word] of [["approve", "Approve"], ["disapprove", "Disapprove"]]) {
+      const button = make("button", name, word);
+      button.type = "button";
+      button.setAttribute("aria-pressed", "false");
+      actions.append(button);
+      buttons[name] = button;
+    }
+    const note = make("textarea", "note");
+    note.hidden = true;
+    note.setAttribute("aria-label", "Why you disapprove");
+    note.placeholder = "Why do you disapprove? You can ask for suggestions.";
+    const thread = make("div", "thread"), picks = new Map();
+    thread.append(...item.thread.map(said));
+    el.append(head, body, actions, note, thread, optionBoxes(kind, item, picks));
+    const entry = {id: item.id, kind, item, section, el, buttons, note, picks};
+    items.push(entry);
+    itemById.set(item.id, entry);
+    return el;
+  }
+
+  function render() {
+    byId("title").textContent = data.name;
+    byId("kind").textContent = KINDS[data.kind] || data.kind;
+    byId("ver").textContent = "Version " + data.version;
+    const branch = data.branch;
+    main.append(article("branch", branch, null, "Branch",
+      branch.name + ", from " + branch.base.slice(0, 7) + (branch.pr != null ? ", PR #" + branch.pr : "")));
+    for (const section of data.sections) {
+      const box = make("section", "commit");
+      box.dataset.id = section.id;
+      const title = make("h2");
+      title.append(make("span", "n", `Commit ${section.n} of ${section.of}:`), " " + section.subject);
+      box.append(title);
+      for (const step of section.steps) {
+        box.append(article("step", step, section, `Step ${step.n} of ${step.of}`, step.text, make("span", "file", step.file)));
+      }
+      const commit = section.commit;
+      box.append(article("commit", commit, section, `Commit ${commit.n} of ${commit.of}`, commit.message,
+        make("span", "sha", commit.sha.slice(0, 7))));
+      main.append(box);
+    }
+  }
+
+  /* ---- The code panel ---- */
+
+  const removedLines = new WeakMap();  // a mark → the removed lines that it stands for
+  let changes = [];                    // the first row or mark of each run of highlighted rows and marks
+  let change = 0;
+
+  function setHead(name, notes) {
+    codeFile.replaceChildren(make("span", "path", name));
+    for (const note of notes) codeFile.append(" · ", make("span", "code-note", note));  // not "note": that is the item's textarea
+  }
+
+  function fileNotes(section, path) {
+    const file = section.files[path], notes = [];
+    if (file.summary) notes.push(file.summary);
+    if (file.mode && !(file.summary || "").startsWith("mode ")) notes.push("mode " + file.mode);
+    if (!file.summary && file.status === "D") notes.push("File removed");  // git status D; an emptied file is M
+    return notes;
+  }
+
+  // A step: its file after the step, the rows of its added lines, and a mark where it removes lines.
+  function stepView(section, step) {
+    const file = section.files[step.file];
+    const {lines, rows} = rebuild(section.id, step.file, section.steps.indexOf(step) + 1);
+    const marked = new Set(), cuts = [];
+    let before = null;  // the file at the start of the section
+    for (const [p, a, b] of step.pieces) {
+      const row = rows.get(p), part = file.parts[p];
+      for (let i = row + a; i < row + b; i++) marked.add(i);
+      if (a === 0 && part.del > 0) {
+        before = before || rebuild(section.id, step.file, 0).lines;
+        cuts.push({row, removed: before.slice(part.at, part.at + part.del)});
+      }
+    }
+    return {lines, marked, cuts};
+  }
+
+  function cutButton(removed) {
+    const button = make("button", "cut");
+    button.type = "button";
+    button.dataset.lines = removed.length;
+    button.title = plural(removed.length, "removed line");
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-expanded", "false");
+    button.append(make("span", "badge", MINUS + removed.length));
+    removedLines.set(button, removed);
+    return button;
+  }
+
+  function showLines({lines, marked, cuts}) {
+    const out = document.createDocumentFragment();
+    const cutsAt = row => { for (const cut of cuts) if (cut.row === row) out.append(cutButton(cut.removed)); };
+    lines.forEach((line, i) => {
+      cutsAt(i);
+      const row = make("div", marked.has(i) ? "ln hl" : "ln");
+      row.dataset.n = i + 1;
+      row.append(make("span", "num", String(i + 1)), make("span", "src", lineText(line)));
+      out.append(row);
+    });
+    cutsAt(lines.length);
+    codeLines.style.setProperty("--digits", String(Math.max(2, String(lines.length).length)));
+    codeLines.replaceChildren(out);
+  }
+
+  function showList(rows) {  // the files of a commit, or the commits of the branch
+    const list = make("ul", "list");
+    for (const cells of rows) {
+      const li = make("li");
+      cells.forEach((cell, k) => li.append(...(k ? [" ", cell] : [cell])));
+      list.append(li);
+    }
+    codeLines.replaceChildren(list);
+  }
+
+  function toggleCut(button) {
+    const open = !button.classList.contains("open");
+    button.classList.toggle("open", open);
+    button.setAttribute("aria-expanded", String(open));
+    if (!open) {
+      while (button.nextElementSibling && button.nextElementSibling.classList.contains("removed")) button.nextElementSibling.remove();
+      return;
+    }
+    const out = document.createDocumentFragment();
+    for (const line of removedLines.get(button)) {
+      const row = make("div", "removed");
+      row.append(make("span", "num"), make("span", "src", lineText(line)));
+      out.append(row);
+    }
+    button.after(out);
+  }
+
+  function findChanges() {
+    changes = [];
+    let inside = false;
+    for (const e of codeLines.children) {
+      if (e.classList.contains("removed")) continue;
+      const marked = e.classList.contains("hl") || e.classList.contains("cut");
+      if (marked && !inside) changes.push(e);
+      inside = marked;
+    }
+    codeNext.hidden = changes.length < 2;
+  }
+
+  // Scroll the panel so that the first row or mark of change i sits one third of the way down.
+  function goToChange(i, smooth) {
+    change = i;
+    if (changes.length > 1) codeNext.textContent = `Change ${i + 1} of ${changes.length}`;
+    const target = changes[i];
+    codeLines.scrollTo({top: target ? Math.max(0, target.offsetTop - codeLines.clientHeight / 3) : 0,
+                        behavior: smooth && !calm.matches ? "smooth" : "instant"});
+  }
+
+  // The panel of an item: its name, its notes, and a function that writes its lines. To build it writes nothing,
+  // so a view that fails leaves the panel as it is: the panel never shows the old lines under a new name.
+  function panelOf({kind, item, section}) {
+    if (kind === "step") {
+      const view = stepView(section, item);
+      return {name: item.file, notes: fileNotes(section, item.file), write: () => showLines(view)};
+    }
+    if (kind === "commit") {
+      const rows = item.stat.map(([path, added, removed, summary]) => [make("span", "path", path),
+        ...(summary ? [make("span", "what", summary)] : [make("span", "plus", "+" + added), make("span", "minus", MINUS + removed)])]);
+      return {name: item.sha.slice(0, 7), notes: [plural(item.stat.length, "file")], write: () => showList(rows)};
+    }
+    const rows = item.commits.map(([, sha, subject]) => [make("span", "hash", sha.slice(0, 7)), make("span", "subject", subject)]);
+    return {name: item.name, notes: [plural(item.commits.length, "commit")], write: () => showList(rows)};
+  }
+
+  // All the parts of an option step applied to the lines, and for each part (in the order of `at`) the row where
+  // its added lines start.
+  function applyAll(before, parts) {
+    const order = [...parts].sort((a, b) => a.at - b.at), rows = [];
+    let lines = before, shift = 0;
+    for (const part of order) {
+      rows.push(part.at + shift);
+      shift += part.add.length - part.del;
+    }
+    for (const part of [...order].reverse()) lines = lines.slice(0, part.at).concat(part.add, lines.slice(part.at + part.del));
+    return {lines, order, rows};
+  }
+
+  // The lines before step k (from 1) of an option: the same rule as rebuild_option() in review_page.py.
+  function optionStart(option, k) {
+    const step = option.steps[k - 1], start = step.start;
+    if (start && start.prev) {  // the file after the previous step of the option on the same file
+      let j = k - 1;
+      while (option.steps[j - 1].file !== step.file) j--;
+      return applyAll(optionStart(option, j), option.steps[j - 1].parts).lines;
+    }
+    return !start ? [] : "text" in start ? splitLines(data.texts[start.text]) : rebuild(start.after, step.file).lines;
+  }
+
+  // The panel of step k of an option: the file at the head of the branch after the step, all the added lines of the
+  // step highlighted, and a mark for each run of removed lines.
+  function optionPanel(option, k) {
+    const step = option.steps[k - 1], before = optionStart(option, k);
+    const {lines, order, rows} = applyAll(before, step.parts), marked = new Set(), cuts = [];
+    order.forEach((part, i) => {
+      for (let row = rows[i]; row < rows[i] + part.add.length; row++) marked.add(row);
+      if (part.del > 0) cuts.push({row: rows[i], removed: before.slice(part.at, part.at + part.del)});
+    });
+    const notes = [`option ${option.n}, step ${k} of ${option.steps.length}`, ...(step.start ? [] : ["new file"])];
+    return {name: step.file, notes, option: true, write: () => showLines({lines, marked, cuts})};
+  }
+
+  function showPanel({name, notes, write, option}) {
+    setHead(name, notes);
+    write();
+    if (option) code.dataset.view = "option";
+    else delete code.dataset.view;
+    findChanges();
+    goToChange(0, false);
+  }
+
+  code.addEventListener("click", event => {
+    const cut = event.target.closest("button.cut");
+    if (cut) toggleCut(cut);
+    else if (event.target.closest("#code-next")) goToChange((change + 1) % changes.length, true);
+  });
+
+  /* ---- The current item ---- */
+
+  let current = null;  // an entry of items
+  let shown = null;    // the button of the option step that the panel shows, or null when it shows the current item
+  let ownY = null;     // the scroll position that the page set, or that a click claimed: a scroll event at it does not change the current item
+
+  function scrollPage(y) {
+    window.scrollTo({top: Math.max(0, y), behavior: "instant"});
+    ownY = window.scrollY;
+  }
+
+  function setShown(button) {
+    if (shown) shown.setAttribute("aria-pressed", "false");
+    shown = button;
+    if (shown) shown.setAttribute("aria-pressed", "true");
+  }
+
+  // Wide: the right column. Narrow: just after the option step that the panel shows, or after the .text of the current item.
+  function placePanel() {
+    if (wide.matches) {
+      if (code.previousElementSibling !== main) main.after(code);
+    } else if (shown) {
+      shown.after(code);
+    } else if (current) {
+      current.el.querySelector(":scope > .text").after(code);
+    }
+  }
+
+  // Make an item current, on a click ("click"), a scroll ("scroll"), the load ("load"), or a key ("key").
+  // After the load and a key, the page also scrolls the item to the 35 % line.
+  function setCurrent(id, how) {
+    const entry = itemById.get(id);
+    if (!entry) return;
+    if (entry !== current) {
+      const panel = panelOf(entry);  // first: if the view of the item fails, nothing changes
+      const before = entry.el.getBoundingClientRect().top;
+      if (current) {
+        current.el.classList.remove("current");
+        current.el.removeAttribute("aria-current");
+      }
+      current = entry;
+      entry.el.classList.add("current");
+      entry.el.setAttribute("aria-current", "step");
+      setShown(null);
+      placePanel();
+      showPanel(panel);
+      const moved = entry.el.getBoundingClientRect().top - before;
+      if (how === "click" && !wide.matches && moved) scrollPage(window.scrollY + moved);  // the item stays under the pointer
+    }
+    if (how === "load" || how === "key") scrollPage(window.scrollY + entry.el.getBoundingClientRect().top - innerHeight * LINE);
+  }
+
+  // A click on a step of an option: its item becomes current, and the panel shows the step. A second click on the
+  // step that the panel shows brings back the item's own view. Below 900 px the step stays under the pointer.
+  function showOptionStep(entry, button) {
+    const again = button === shown;
+    const option = entry.item.options.find(o => o.n === Number(button.closest(".option").dataset.n));
+    const panel = again ? panelOf(entry) : optionPanel(option, Number(button.dataset.k));  // first: a view that fails changes nothing
+    const before = button.getBoundingClientRect().top;
+    setCurrent(entry.id, "click");
+    setShown(again ? null : button);
+    placePanel();
+    showPanel(panel);
+    const moved = button.getBoundingClientRect().top - before;
+    if (!wide.matches && moved) scrollPage(window.scrollY + moved);
+  }
+
+  main.addEventListener("click", event => {
+    const el = event.target.closest("article.item");
+    if (!el) return;
+    // The click claims this scroll position: a scroll event at it, such as the end of a scroll that brought
+    // the item into view just before the click, does not take the current item away from the clicked item.
+    ownY = window.scrollY;
+    const entry = itemById.get(el.dataset.id), ostep = event.target.closest("button.ostep");
+    if (ostep) return showOptionStep(entry, ostep);
+    setCurrent(entry.id, "click");
+    // After setCurrent: below 900 px the panel goes into the item, above the note that Disapprove focuses.
+    const button = event.target.closest("button.approve, button.disapprove, button.pick");
+    if (!button) return;
+    if (button.classList.contains("pick")) togglePick(entry, Number(button.closest(".option").dataset.n));
+    else toggle(entry, button.classList.contains("approve") ? "ok" : "no");
+  });
+
+  // Only the reader's scrolls apply the 35 % rule, and only in a wide window.
+  addEventListener("scroll", () => {
+    if (ownY !== null && Math.abs(window.scrollY - ownY) < 1) return;
+    ownY = null;
+    if (!wide.matches) return;
+    const line = innerHeight * LINE;
+    let found = items[0];
+    for (const entry of items) {
+      if (entry.el.getBoundingClientRect().top > line) break;
+      found = entry;
+    }
+    setCurrent(found.id, "scroll");
+  }, {passive: true});
+
+  wide.addEventListener("change", () => {
+    placePanel();
+    goToChange(change, false);
+  });
+  new ResizeObserver(() => document.documentElement.style.setProperty("--head", header.offsetHeight + "px")).observe(header);
+
+  /* ---- The marks of this version: Approve, Disapprove, and the notes ---- */
+
+  let marks = {};    // id → {mark: "ok" | "no" | "pick", note, option and optionHash (of a pick), hash (of the item)}
+  let keeps = true;  // whether the browser keeps the marks: false after an access to localStorage throws
+
+  // The mark that counts and goes into the answers. A Disapprove counts only when its note has text.
+  function counted(id) {
+    const mark = marks[id];
+    return !mark || (mark.mark === "no" && !mark.note.trim()) ? null : mark.mark;
+  }
+
+  function cannotKeep() {
+    keeps = false;
+    byId("store-warning").hidden = false;
+  }
+
+  function saveMarks() {
+    if (!keeps) return;
+    try {
+      localStorage.setItem(STORE, JSON.stringify(marks));
+    } catch {
+      cannotKeep();
+    }
+  }
+
+  // The marks that the browser keeps. A mark for other code (another hash) is dropped, and so is a pick of an
+  // option that the item does not have, or of an option that changed (another optionHash, or none: R15).
+  function loadMarks() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(STORE);
+    } catch {
+      cannotKeep();
+    }
+    try {
+      saved = JSON.parse(saved);
+    } catch {
+      saved = null;  // not JSON: no marks
+    }
+    for (const entry of items) {
+      const mark = saved && saved[entry.id];
+      if (!mark || !["ok", "no", "pick"].includes(mark.mark) || mark.hash !== entry.item.hash) continue;
+      if (mark.mark === "pick" && !(entry.item.options || []).some(option => option.n === mark.option && option.hash === mark.optionHash)) continue;
+      marks[entry.id] = {...mark, note: typeof mark.note === "string" ? mark.note : ""};
+      entry.note.value = marks[entry.id].note;
+    }
+    for (const entry of items) showMark(entry);
+    showCounts();
+  }
+
+  function showMark(entry) {  // data-mark, the pressed buttons, and the note of an item
+    const mark = marks[entry.id], kind = counted(entry.id);
+    if (kind) entry.el.dataset.mark = kind;
+    else delete entry.el.dataset.mark;
+    entry.buttons.approve.setAttribute("aria-pressed", String(!!mark && mark.mark === "ok"));
+    entry.buttons.disapprove.setAttribute("aria-pressed", String(!!mark && mark.mark === "no"));
+    for (const [n, pick] of entry.picks) pick.setAttribute("aria-pressed", String(!!mark && mark.mark === "pick" && mark.option === n));
+    entry.note.hidden = !mark || mark.mark !== "no";
+  }
+
+  // The state of an item that counts: a mark wins (ok and pick are approvals). Without a mark, the state from the review file.
+  function stateOf({id, item}) {
+    const kind = counted(id);
+    return kind === "no" ? "disapproved" : kind ? "approved" : item.state;
+  }
+
+  function showCounts() {
+    const counts = {approved: 0, disapproved: 0, open: 0};
+    for (const entry of items) {
+      const state = stateOf(entry);
+      counts[state === "approved" || state === "disapproved" ? state : "open"] += 1;  // open and changed are open
+    }
+    for (const [name, n] of Object.entries(counts)) header.querySelector(`[data-count="${name}"]`).textContent = n;
+    sendButton.disabled = !items.some(({id}) => counted(id));
+  }
+
+  // Set the mark of an item, or remove it (null). The mark keeps the text of the note box and the hash of the item.
+  function setMark(entry, mark) {
+    if (mark) marks[entry.id] = {...mark, note: entry.note.value, hash: entry.item.hash};
+    else delete marks[entry.id];
+    saveMarks();
+    showMark(entry);
+    showCounts();
+  }
+
+  // Approve ("ok") or Disapprove ("no"): one mark replaces the other. Disapprove shows the note and focuses it.
+  function choose(entry, kind) {
+    setMark(entry, {mark: kind});
+    if (kind === "no") {
+      entry.note.focus();
+      ownY = window.scrollY;  // the focus can scroll the note into view: that scroll keeps the current item (R5)
+    }
+  }
+
+  // A click on Approve or Disapprove. Each button is a toggle: a second click on the pressed button removes the mark.
+  function toggle(entry, kind) {
+    if (marks[entry.id] && marks[entry.id].mark === kind) setMark(entry, null);
+    else choose(entry, kind);
+  }
+
+  // A click on Pick option N: the pick replaces Approve and Disapprove. A second click on the pressed pick removes the mark.
+  // The pick keeps the hash of its option, so that a pick of an option that changed is dropped at load (R15).
+  function togglePick(entry, n) {
+    const mark = marks[entry.id];
+    if (mark && mark.mark === "pick" && mark.option === n) setMark(entry, null);
+    else setMark(entry, {mark: "pick", option: n, optionHash: entry.item.options.find(option => option.n === n).hash});
+  }
+
+  main.addEventListener("input", event => {  // typing in a note keeps it at once
+    const el = event.target.closest("article.item"), entry = el && itemById.get(el.dataset.id);
+    if (entry && event.target === entry.note && marks[entry.id]) setMark(entry, marks[entry.id]);
+  });
+
+  // j and k go to the next and the previous item; a approves the current item, and d disapproves it. A key is not
+  // a toggle: d on a Disapprove focuses its note again. The keys do nothing with Cmd, Ctrl, or Alt, in a text box,
+  // and while the answers are open.
+  addEventListener("keydown", event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || sent.open || !current) return;
+    if (event.target instanceof Element && event.target.matches("textarea, input")) return;
+    const i = items.indexOf(current);
+    if (event.key === "j" || event.key === "k") {
+      setCurrent(items[Math.max(0, Math.min(items.length - 1, i + (event.key === "j" ? 1 : -1)))].id, "key");
+    } else if (event.key === "a" || event.key === "d") {
+      choose(current, event.key === "a" ? "ok" : "no");
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+
+  /* ---- Send: the answers text (Shared Formats C), copied for Claude Code ---- */
+
+  // A note on one line: CR LF and CR become LF, then "\" becomes "\\" and LF becomes "\n". Spaces at the ends go.
+  const oneLine = note => note.trim().replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+
+  // The first line, then the ok line, the no lines, and the pick lines, each group in page order. Open items are left out.
+  function answersText() {
+    const ok = [], no = [], pick = [];
+    for (const {id} of items) {
+      const kind = counted(id), mark = marks[id];
+      if (kind === "ok") ok.push(id);
+      else if (kind === "no") no.push(`no ${id} ${oneLine(mark.note)}`);
+      else if (kind === "pick") pick.push(`pick ${id} ${mark.option}`);
+    }
+    // The first line ends with the token of this build of the version: the script refuses answers from another build (R16).
+    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? " " + data.build : "");
+    return [first, ...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick].join("\n") + "\n";
+  }
+
+  function selectAnswers() {
+    answers.focus();
+    answers.select();
+  }
+
+  // Copy the text with navigator.clipboard, or else with the copy command on the selected answers. Return whether it worked.
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      selectAnswers();
+      try {
+        return document.execCommand("copy");
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function send() {
+    const text = answersText();
+    answers.value = text;
+    sentStatus.textContent = "";
+    sent.showModal();
+    selectAnswers();  // the copy command copies the selection
+    const copied = await copy(text);
+    sentStatus.textContent = copied ? COPIED : NOT_COPIED;
+    if (sent.open) selectAnswers();
+  }
+  sendButton.addEventListener("click", send);
+
+  history.scrollRestoration = "manual";
+  render();
+  loadMarks();
+  placePanel();
+  // The first item that is not approved, with the marks of this version (R14): a reload keeps the reader's place.
+  setCurrent((items.find(entry => stateOf(entry) !== "approved") || items[0]).id, "load");
+})();
+</script>
+</body>
+</html>

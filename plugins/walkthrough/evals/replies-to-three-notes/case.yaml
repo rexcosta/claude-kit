@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: replies-to-three-notes
+expected_outcome: |
+  The review is at version 1 with a page. The user pastes the marks: 21 approvals and 3 notes. One note is a
+  question about take(), one tells Claude to give options for get(), and one is about a commit message.
+  Claude records the marks with `answers`, writes a reply for the question, 2 or 3 alternatives for get() that
+  apply and that keep the tests of the project correct, and 2 or 3 messages for the commit. Claude builds
+  version 2 of the page, and tells the user what a selection does. The branch does not change.
+context:
+  scaffold_script: place-files.sh

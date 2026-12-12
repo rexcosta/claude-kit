@@ -33,6 +33,13 @@
       "source": "./plugins/lens",
       "category": "productivity",
       "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/lens"
+    },
+    {
+      "name": "walkthrough",
+      "description": "Review a branch or a PR step by step on an HTML page, with Approve and Disapprove buttons. Claude reads your answers and gives options for each change that you disapprove.",
+      "source": "./plugins/walkthrough",
+      "category": "productivity",
+      "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/walkthrough"
     }
   ]
 }

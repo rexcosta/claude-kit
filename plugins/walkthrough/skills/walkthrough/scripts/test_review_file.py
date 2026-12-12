@@ -15,7 +15,7 @@ from unittest import mock
 import fixture
 import review_file
 from review_diff import diff_parts, lines
-from review_git import FileDiff
+from review_git import FileDiff, GitError
 
 
 class FixtureCase(unittest.TestCase):
@@ -67,7 +67,8 @@ class TestStart(FixtureCase):
 
     def test_start_refuses_a_bad_name(self):
         # m10: the name is a folder name and the first word of the answers: no space, "/", "\", or "..", and not empty.
-        for name in ("my review", "a/b", "a\\b", "..", "x..y", "", "tab\there"):
+        # "." would make the folder of all the reviews the folder of this review.
+        for name in ("my review", "a/b", "a\\b", "..", "x..y", "", "tab\there", ".", ".hidden"):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(review_file.ReviewError, "is not a name for a review"):
                     review_file.start(self.repo, branch="feature", name=name)
@@ -469,6 +470,10 @@ class TestUpdate(FixtureCase):
             fixture.run_git(self.repo, "reset", "--quiet", "--hard", pr_head)
             self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
 
+    def diverged(self, old):
+        return ("The PR does not have %s: the PR was rewritten, or the PR and the local branch have different new "
+                "commits." % old[:7])
+
     def test_update_of_a_pr_that_lost_the_head_of_the_review(self):
         # N5: the PR head was rewritten. The local branch is behind the review, or at its head: the PR tells.
         old = self.review["branch"]["head"]
@@ -478,9 +483,75 @@ class TestUpdate(FixtureCase):
         for local in (self.r["c3"], old):
             fixture.run_git(self.repo, "reset", "--quiet", "--hard", local)
             with self.subTest(local=local), self.pr(amended):
-                with self.assertRaisesRegex(review_file.ReviewError, "rewritten: %s is not in it" % old[:7]):
+                with self.assertRaises(review_file.ReviewError) as caught:
                     review_file.update(self.review, self.repo)
+                self.assertEqual(str(caught.exception), self.diverged(old))
                 self.assertEqual(self.review, dict(before, branch=dict(before["branch"], pr=7)))
+
+    def ahead_of_the_pr(self):
+        """A commit on the local branch that the user did not push, as after apply, and an update that adds it.
+        The PR stays at c4. Return the new head of the review."""
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Use a constant for f1")
+        mine = fixture.run_git(self.repo, "rev-parse", "HEAD")
+        with self.pr(self.r["c4"]):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: Use a constant for f1"])
+        self.assertEqual(self.review["branch"]["head"], mine)
+        return mine
+
+    def test_update_of_a_pr_that_does_not_have_the_commit_of_a_pick_yet(self):
+        # N-1: the review is ahead of the PR until the user pushes. Nothing is new.
+        self.ahead_of_the_pr()
+        with self.pr(self.r["c4"]):
+            self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
+
+    def test_update_of_a_pr_when_the_local_branch_is_behind_the_review(self):
+        # N-1: the PR and the local branch are both behind the review: the local branch is behind, not rewritten.
+        mine = self.ahead_of_the_pr()
+        fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["c4"])
+        before = copy.deepcopy(self.review)
+        with self.pr(self.r["c4"]):
+            with self.assertRaises(review_file.ReviewError) as caught:
+                review_file.update(self.review, self.repo)
+        self.assertEqual(str(caught.exception),
+                         "The local branch feature is behind this review (it is at %s; the review is at %s). Bring it "
+                         "to %s first, for example with git pull --ff-only, then run update again."
+                         % (self.r["c4"][:7], mine[:7], mine[:7]))
+        self.assertEqual(self.review, before)
+
+    def test_update_of_a_pr_that_got_other_commits_than_the_local_branch(self):
+        # N-1: a teammate pushed to the PR, and the local branch has a commit that the user did not push.
+        mine = self.ahead_of_the_pr()
+        c4 = self.r["c4"]
+        teammate = fixture.run_git(self.repo, "commit-tree", c4 + "^{tree}", "-p", c4, "-m", "From a teammate")
+        before = copy.deepcopy(self.review)
+        with self.pr(teammate):
+            with self.assertRaises(review_file.ReviewError) as caught:
+                review_file.update(self.review, self.repo)
+        self.assertEqual(str(caught.exception), self.diverged(mine))
+        self.assertEqual(self.review, before)
+        fixture.run_git(self.repo, "merge", "--quiet", "--no-ff", teammate, "-m", "Merge the PR")  # as SKILL.md says
+        with self.pr(teammate):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c6: From a teammate"])
+
+    def test_update_of_a_pr_when_gh_fails(self):
+        # N-2: offline, or with gh logged out, the local branch still gives the head, and one line tells it.
+        folder = os.path.join(self.tmp, "failing-gh")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\necho 'error connecting to api.github.com' >&2\nexit 1\n")
+        os.chmod(os.path.join(folder, "gh"), 0o755)
+        self.review["branch"]["pr"] = 7
+        unread = ("PR 7 could not be read (gh pr view 7 failed: error connecting to api.github.com), "
+                  "so update used only the local branch.")
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Add more")
+        with mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ["PATH"]}):
+            self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: Add more", unread])
+            self.assertEqual(review_file.update(self.review, self.repo), ["No new commits.", unread])
+            fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["c4"])  # now only the PR could give a head
+            before = copy.deepcopy(self.review)
+            with self.assertRaisesRegex(GitError, "^gh pr view 7 failed: error connecting to api.github.com$"):
+                review_file.update(self.review, self.repo)
+            self.assertEqual(self.review, before)
 
     def merge_new_commits(self, base):
         """Make 3 commits on the branch `base`, from main, and merge `base` into feature. Return the merge."""
@@ -514,12 +585,17 @@ class TestUpdate(FixtureCase):
         self.assertEqual(self.review["branch"]["head"], head)
 
     def test_update_of_a_branch_in_its_base_branch(self):
-        # A branch that is in the default branch (here: a review of main itself) gets a section for each new commit.
+        # A branch that is in the default branch (here: a review of main itself) gets a section for each new commit,
+        # also for a commit that is on origin/main already (N-3).
         folder = review_file.start(self.repo, branch="main", base=self.r["base"], name="main")
         review = review_file.load(folder)
         fixture.run_git(self.repo, "checkout", "--quiet", "main")
         fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "More on main")
         self.assertEqual(review_file.update(review, self.repo), ["Added c2: More on main"])
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Pushed to origin")
+        fixture.run_git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Only local")
+        self.assertEqual(review_file.update(review, self.repo), ["Added c3: Pushed to origin", "Added c4: Only local"])
 
     def test_update_stops_when_the_local_branch_diverged(self):
         old = self.review["branch"]["head"]

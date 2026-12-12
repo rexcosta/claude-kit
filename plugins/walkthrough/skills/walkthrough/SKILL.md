@@ -56,7 +56,7 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    - For a branch, the review starts at the commit that `git merge-base` gives for the branch and the default branch.
    - For a PR, the review starts at the commit that `git merge-base` gives for the head of the PR and its `baseRefOid`. `gh` gives the `baseRefOid`: a commit of the branch that gets the changes of the PR.
    - If the user gives a different start, add `--base REVISION`.
-   - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`. The name must not have spaces, `/`, `\`, or `..`.
+   - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`. The name must not start with `.`, and it must not have spaces, `/`, `\`, or `..`.
    - The output is the path of the review folder. Merge commits do not get a section.
    - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review.
 2. **Get the parts:** `python3 -I <skill>/scripts/walkthrough.py parts FOLDER`
@@ -224,7 +224,7 @@ python3 -I <skill>/scripts/walkthrough.py reword FOLDER
 python3 <skill>/scripts/check_page.py FOLDER/review.html
 ```
 
-If a command cannot do its work, it stops with `Error: …`. For these errors, and for one line of `update` that is not an error, do these steps:
+If a command cannot do its work, it stops with `Error: …`. For these errors, and for two lines of `update` that are not errors, do these steps:
 
 | The error | Do this |
 |---|---|
@@ -239,8 +239,10 @@ If a command cannot do its work, it stops with `Error: …`. For these errors, a
 | `The branch is not at …. Run update first.` from `reword` | Do `update`, and divide the new sections into steps. Then continue at step 11, because the user must examine the new commits before `reword`. If `update` gives `No new commits.`, tell the user that the local branch is at a different commit. |
 | `The local branch … is behind this review …` from `update` | Tell the user. Get the approval of the user before you use `git pull --ff-only` in the worktree of the branch. Then do `update` again. Do not use `git pull` without the approval of the user. |
 | The line `The local branch … is behind the PR. …` from `update` | This line is not an error: the review continues with the commits of the PR. Tell the user. Before the next `apply` or `reword`, get the approval of the user. Then use `git pull --ff-only` in the worktree of the branch. |
+| The line `PR … could not be read (…), so update used only the local branch.` from `update` | This line is not an error. The PR can have commits that `update` did not add. Tell the user. When `gh` operates again, do `update` again. |
 | `The option does not apply to the head any more` | Write new alternatives for the item, with the `version` of `review.json`. Then continue with the other `pick` lines and with step 8. Then do step 11, and tell the user to select an alternative again. |
 | `Check out BRANCH in a worktree first.` or `There is no local branch BRANCH.` | Tell the user. Check out the branch only with the approval of the user, for example with `gh pr checkout NUMBER`. |
 | `The branch was rewritten: … Start a new review.` | This error is only for a branch with different commits, for example after `git rebase` or `git commit --amend`. A branch that is only behind gives a different error. Tell the user. With the approval of the user, start a new review with `--name`. |
+| `The PR does not have …` from `update` | Tell the user. The local branch can have commits from step 9 that are not on the server. In this condition, the user must merge the PR into the local branch with `git pull --no-rebase`, and must not rebase it. Then do `update` again. If the local branch has no such commits, the PR has different commits, for example after `git rebase` or `git commit --amend`. Then, with the approval of the user, start a new review with `--name`. |
 | `The branch … stops git from making the branch …` | Tell the user. The user can remove that branch, and then you do `reword` again. If the user keeps that branch, write new alternatives for the branch item, with the `version` of `review.json`. Then build the page as in step 5, open it, and tell the user to select a name again. |
 | `… the steps do not give the file of the commit` | Stop, and tell the user. This is an error of the plugin. |

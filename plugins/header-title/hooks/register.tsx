@@ -164,9 +164,13 @@ type UsageRow = { kind?: unknown; scope?: { model?: { display_name?: unknown } }
 const isFableRow = (row: UsageRow | null) =>
   row?.kind === 'weekly_scoped' && /^fable$/i.test(String(row.scope?.model?.display_name))
 
-// The endpoint gives a reset time in seconds or as an ISO string.
+// The endpoint gives a reset time in seconds or as an ISO string. A text that is not a date gives no time.
 const toResetsAt = (value: unknown) =>
-  typeof value === 'number' ? new Date(value * 1000).toISOString() : typeof value === 'string' ? value : null
+  typeof value === 'number'
+    ? new Date(value * 1000).toISOString()
+    : typeof value === 'string' && !Number.isNaN(Date.parse(value))
+      ? value
+      : null
 
 // The Fable window of an answer: null when its list of limits has none, undefined when it has no list.
 const findFable = (body: unknown): Limit | null | undefined => {
@@ -209,6 +213,11 @@ const askFable = async ($: EngineInterface, gate: FableGate) => {
 // A read that fails keeps what the band has, and never fails the hook that asked for it.
 const refreshFable = ($: EngineInterface, gate: FableGate) => askFable($, gate).catch(() => undefined)
 
+// Reads the Fable window after the hook returns: the start of the session and the end of a turn do
+// not wait for the network.
+const refreshFableLater = ($: EngineInterface, gate: FableGate) =>
+  void $.clock.after(0, () => void refreshFable($, gate))
+
 // Cuts a folder name past 15 characters in the middle: sdafnsadsadfsadfsadfsadfsf → sdafns...sadfsf
 const clip = (name: string) => (name.length > 15 ? `${name.slice(0, 6)}...${name.slice(-6)}` : name)
 
@@ -217,6 +226,13 @@ const shorten = (path: string) => {
   const parts = path.split('/').filter(Boolean).map(clip)
 
   return parts.length > 2 ? `../${parts.slice(-2).join('/')}` : `/${parts.join('/')}`
+}
+
+// Keeps the first line of a text that has more, with an ellipsis: a row of the band is one line.
+const firstLine = (text: string) => {
+  const [first = '', ...rest] = text.trim().split('\n')
+
+  return rest.length > 0 ? `${first.trimEnd()}…` : first
 }
 
 const describeContext = (percent: number | null) =>
@@ -251,13 +267,27 @@ const EFFORT_SET = /^Set effort level to (low|medium|high|xhigh|max)\b/
 // The picker answers the level first: 'Set effort level to max …: … · Ultracode on'.
 const ULTRACODE_SET = /(?:^|· )Ultracode (on|off)\b/
 
+// A notice of a background shell is a <task-notification> that names its <task-id>. The notice of its
+// end (completed, failed, killed or stopped) has a <status>. The notice that its output stopped at a
+// question has none: the shell still runs.
+const NOTICE = /<task-notification>([\s\S]*?)<\/task-notification>/g
+
+// The task ids of the shells that the notices of a prompt say ended.
+const endedTasks = (text: string) =>
+  [...text.matchAll(NOTICE)].flatMap(([, notice = '']) => {
+    const taskId = /<task-id>([^<]+)<\/task-id>/.exec(notice)?.[1]
+
+    return taskId !== undefined && notice.includes('<status>') ? [taskId] : []
+  })
+
 export const register: Register = on => {
   let ticker: { cancel: () => void } | undefined
   let calls = 0
   const fableGate: FableGate = { askedAt: undefined }
 
   on('session.start', async ($, e, next) => {
-    await Promise.all([refresh($), refreshFable($, fableGate)])
+    await refresh($)
+    refreshFableLater($, fableGate)
     // Keeps the reset countdown moving between turns.
     ticker?.cancel()
     ticker = $.clock.every(60_000, () => void refreshInfo($).catch(() => {}))
@@ -285,7 +315,10 @@ export const register: Register = on => {
       await update($, shells, all => all.filter(one => one.agentId !== agentId))
     }
 
-    await Promise.all([refresh($), refreshFable($, fableGate)])
+    // The name and the ultracode rows change only at a command or a prompt of the main loop: the end
+    // of an agent's turn reads the usage again and does no transcript search.
+    await (agentId === undefined ? refresh($) : refreshInfo($).catch(() => undefined))
+    refreshFableLater($, fableGate)
 
     return done
   })
@@ -302,6 +335,14 @@ export const register: Register = on => {
   on('command.run', { command: 'resume' }, async ($, e, next) => {
     const done = await next(e)
     await refresh($)
+
+    return done
+  })
+
+  // /model changes the model between turns: the band reads it at once, not at the next tick.
+  on('command.run', { command: 'model' }, async ($, e, next) => {
+    const done = await next(e)
+    await refreshInfo($).catch(() => undefined)
 
     return done
   })
@@ -356,7 +397,7 @@ export const register: Register = on => {
   // or ctrl+b) stays under its task id.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const id = e.tool_use_id ?? `call-${++calls}`
-    const label = e.description?.trim() || e.command
+    const label = firstLine(e.description?.trim() || e.command)
     const agentId = e.agentId ?? null
 
     if (e.run_in_background !== true) {
@@ -376,9 +417,9 @@ export const register: Register = on => {
     return ran
   })
 
-  // A background shell's notice (completed, failed or killed) names its <task-id>.
+  // A background shell goes at the notice of its end, not at another notice that names it.
   on('prompt.submit', async ($, e, next) => {
-    const ended = [...e.text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map(([, taskId]) => taskId)
+    const ended = endedTasks(e.text)
 
     if (ended.length > 0) {
       await update($, shells, all => all.filter(one => one.taskId === null || !ended.includes(one.taskId)))
@@ -415,14 +456,15 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     const used = current?.percent ?? 0
-    // Bold past 50%, red past 70%: the context and the 5h window alike.
+    // Bold past 50%, red past 70%: the context and the 5h window alike. Each Text of a window cuts at
+    // the edge: on one row, the 5h and 7-day windows are wider than a narrow band.
     const usage = (text: string, percent: number) =>
       percent > 70 ? (
-        <Text bold color="red">
+        <Text bold color="red" wrap="truncate-end">
           {text}
         </Text>
       ) : (
-        <Text dimColor bold={percent > 50}>
+        <Text dimColor bold={percent > 50} wrap="truncate-end">
           {text}
         </Text>
       )
@@ -430,33 +472,39 @@ export const register: Register = on => {
     // for extra usage, and the band cannot tell which.
     const weeklyUsage = (label: string, percent: number) =>
       percent >= 100 ? (
-        <Text bold color="red">
+        <Text bold color="red" wrap="truncate-end">
           {`${label}: limit reached`}
         </Text>
       ) : percent > 80 ? (
-        <Text bold color="red">
+        <Text bold color="red" wrap="truncate-end">
           {`${label}: ${percent}% used`}
         </Text>
       ) : (
-        <Text dimColor>{`${label}: ${percent}% used`}</Text>
+        <Text dimColor wrap="truncate-end">{`${label}: ${percent}% used`}</Text>
       )
     const weeklyLine = (label: string, window: Limit, at: number) =>
       isReset(window, at) ? (
-        <Text dimColor>{`${label}: reset`}</Text>
+        <Text dimColor wrap="truncate-end">{`${label}: reset`}</Text>
       ) : (
         <Box>
           {weeklyUsage(label, window.percent)}
-          <Text dimColor>{describeReset(window.resetsAt, at)}</Text>
+          <Text dimColor wrap="truncate-end">
+            {describeReset(window.resetsAt, at)}
+          </Text>
         </Box>
       )
     const limitLine =
       current?.limit &&
       (isReset(current.limit, current.at) ? (
-        <Text dimColor>5h: reset</Text>
+        <Text dimColor wrap="truncate-end">
+          5h: reset
+        </Text>
       ) : (
         <Box>
           {usage(`5h: ${current.limit.percent}% used`, current.limit.percent)}
-          <Text dimColor>{describeReset(current.limit.resetsAt, current.at)}</Text>
+          <Text dimColor wrap="truncate-end">
+            {describeReset(current.limit.resetsAt, current.at)}
+          </Text>
         </Box>
       ))
     const weekLine = current?.week && weeklyLine('week', current.week, current.at)
@@ -505,7 +553,9 @@ export const register: Register = on => {
         {isMerged ? (
           <Box>
             {limitLine}
-            <Text dimColor>{'  ·  '}</Text>
+            <Text dimColor wrap="truncate-end">
+              {'  ·  '}
+            </Text>
             {weekLine}
           </Box>
         ) : (

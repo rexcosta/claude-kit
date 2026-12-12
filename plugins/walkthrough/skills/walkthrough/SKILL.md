@@ -56,7 +56,7 @@ In the commands of this skill, `<skill>` is the folder of this skill (the `Base 
    - For a branch, the review starts at the commit that `git merge-base` gives for the branch and the default branch.
    - For a PR, the review starts at the commit that `git merge-base` gives for the head of the PR and its `baseRefOid`. `gh` gives the `baseRefOid`: a commit of the branch that gets the changes of the PR.
    - If the user gives a different start, add `--base REVISION`.
-   - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`.
+   - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`. The name must not have spaces, `/`, `\`, or `..`.
    - The output is the path of the review folder. Merge commits do not get a section.
    - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review.
 2. **Get the parts:** `python3 -I <skill>/scripts/walkthrough.py parts FOLDER`
@@ -227,7 +227,7 @@ If a command cannot do its work, it stops with `Error: …`. For these errors, a
 | `line N: …` from `answers` | Tell the user to select `Send` again, and to give you all the text. |
 | `There is no branch …`, `… has no commits after its base …`, or `gh pr view … failed` | Tell the user. |
 | `… is not a path in the repository` from `check` or `build` | Correct the path in the alternative. Use a path in the repository with no `/` at the start, no `..`, and no `.git`. |
-| `… is not a path in the repository` from `apply` | A link in the worktree goes out of the repository. Tell the user about the link. If the user changes the link, do `apply` again. If the user keeps the link, write new alternatives for the item without this path. Then continue with the other `pick` lines and with step 8. Then do step 11, and tell the user to select an alternative again. |
+| `… is not a path in the repository` from `apply` | A link in the worktree goes out of the repository, or into its `.git` folder. Tell the user about the link. If the user changes the link, do `apply` again. If the user keeps the link, write new alternatives for the item without this path. Then continue with the other `pick` lines and with step 8. Then do step 11, and tell the user to select an alternative again. |
 | `… has changes. Commit or stash them first.` | Tell the user. Do not remove or move the changes of the user. |
 | `… exists in … but not in git. Move it away first.` or `… is a file in …, not a folder.` | Tell the user. A file of the user is at a path that the alternative writes. |
 | `The branch is at …, not at …. Run update first.` from `apply` | Do `update`, and divide the new sections into steps. Then do `apply` again. If `update` gives `No new commits.`, tell the user that the worktree of the branch is at a different commit. |

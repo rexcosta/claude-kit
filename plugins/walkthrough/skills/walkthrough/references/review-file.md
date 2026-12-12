@@ -10,7 +10,7 @@ The review folder is `docs/superpowers/reviews/<name>/` in the top folder of the
 - `review.html`: the page of the last version that `build` made.
 - `answers-v<N>.txt`: the text of the marks of version N, as the user gave it.
 
-`<name>` is `<YYYY-MM-DD>-<branch>`. Each `/` of the branch name becomes `-`. If `start` gets `--name NAME`, the name is `NAME`. If git does not ignore the folder, `start` adds the line `/docs/superpowers/reviews/` to the file that `git rev-parse --git-path info/exclude` gives.
+`<name>` is `<YYYY-MM-DD>-<branch>`. Each `/` of the branch name becomes `-`. If `start` gets `--name NAME`, the name is `NAME`. The name must not have spaces, `/`, `\`, or `..`. If git does not ignore the folder, `start` adds the line `/docs/superpowers/reviews/` to the file that `git rev-parse --git-path info/exclude` gives.
 
 ## An Example of `review.json`
 

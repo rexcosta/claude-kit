@@ -6,7 +6,9 @@ Run them from the repository folder:
 import contextlib
 import copy
 import io
+import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -108,6 +110,18 @@ class TestApply(ApplyCase):
         self.assertEqual(self.dirty(), "")
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.repo), "outside.txt")))
 
+    def test_apply_refuses_a_link_into_the_git_folder(self):
+        # m7: a tracked link to .git, and an option that writes a file below the link: the file would go into .git.
+        os.symlink(".git", self.path("link"))
+        fixture.run_git(self.repo, "add", "link")
+        fixture.run_git(self.repo, "commit", "--quiet", "-m", "Add a link to the git folder")
+        review_file.update(self.review, self.repo)
+        self.picked["steps"] = [{"file": "link/hooks/post-checkout", "text": "New.", "new": "#!/bin/sh\necho hi\n"}]
+        with self.assertRaisesRegex(ReviewError, '"link/hooks/post-checkout" is not a path in the repository'):
+            apply_pick(self.review, self.repo, "c1.s1")
+        self.assertFalse(os.path.lexists(os.path.join(self.repo, ".git", "hooks", "post-checkout")))
+        self.assertNotIn("applied", self.review["items"]["c1.s1"])
+
     def test_apply_refuses_an_option_that_no_longer_applies(self):
         self.picked["steps"][0]["edits"][0]["old"] = "not in the file\n"
         with self.assertRaisesRegex(ReviewError, "The option does not apply to the head any more: .*Write the option again."):
@@ -176,7 +190,10 @@ class TestTheCommitOfAPick(ApplyCase):
         self.assertEqual(states["c1.s1"], ("approved", "Approved: option 2 (in c5)"))
         self.assertEqual(states["c5"][0], "open")
         with open(os.path.join(self.folder, "review.html"), encoding="utf-8") as f:
-            self.assertIn("Approved: you picked this code", f.read())
+            html = f.read()
+        self.assertIn("Approved: you picked this code", html)
+        page = json.loads(re.search(r'<script type="application/json" id="review">(.*?)</script>', html, re.S).group(1))
+        self.assertEqual([s["from"] for s in page["sections"]], [None] * 4 + [{"item": "c1.s1", "option": 2}])  # m8
 
     def test_a_commit_one_byte_off_is_not_linked(self):
         apply_pick(self.review, self.repo, "c1.s1")
@@ -279,6 +296,12 @@ class TestReword(unittest.TestCase):
         reword(self.review, self.repo)
         new = self.git("rev-list", "--reverse", "--topo-order", "main..f1-and-extra").split()[1]
         self.assertEqual(self.git("cat-file", "commit", new).split("\n\n", 1)[1], old)
+
+    def test_the_reflog_tells_that_reword_moved_the_branch(self):
+        # m9: the reflog entry that keeps the old commits of the branch has a message.
+        reword(self.review, self.repo)
+        entries = self.git("reflog", "show", "--format=%H %gs", "refs/heads/f1-and-extra").split("\n")
+        self.assertIn("%s walkthrough reword" % self.review["branch"]["head"], entries)
 
     def test_reword_renames_the_branch(self):
         lines = reword(self.review, self.repo)

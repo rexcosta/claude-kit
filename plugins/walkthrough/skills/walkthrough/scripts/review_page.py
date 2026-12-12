@@ -186,7 +186,7 @@ def page_data(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], rep
     for n, section in enumerate(review["sections"], 1):
         sid = section["id"]
         out = {"id": sid, "n": n, "of": total, "sha": section["commit"], "subject": commits[sid].subject,
-               "from": None, "files": {}, "steps": []}  # type: Dict[str, Any]
+               "from": section.get("from"), "files": {}, "steps": []}  # type: Dict[str, Any]
         count = len(section["steps"])
         for k, step in enumerate(section["steps"], 1):
             out["steps"].append({

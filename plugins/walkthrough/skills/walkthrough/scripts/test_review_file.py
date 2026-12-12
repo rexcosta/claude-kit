@@ -64,6 +64,14 @@ class TestStart(FixtureCase):
             review_file.start(self.repo, branch="feature", base=other, name="y")
         self.assertEqual(self.reviews(), ["fixture"])
 
+    def test_start_refuses_a_bad_name(self):
+        # m10: the name is a folder name and the first word of the answers: no space, "/", "\", or "..", and not empty.
+        for name in ("my review", "a/b", "a\\b", "..", "x..y", "", "tab\there"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(review_file.ReviewError, "is not a name for a review"):
+                    review_file.start(self.repo, branch="feature", name=name)
+        self.assertEqual(self.reviews(), [])
+
     def test_start_with_a_pr(self):
         payload = {"headRefName": "feature", "headRefOid": self.r["c4"], "baseRefOid": self.r["main"]}
         folder = fixture.fake_gh(self.tmp, payload)

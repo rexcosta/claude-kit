@@ -14,6 +14,8 @@ from review_git import (Commit, FileDiff, GitError, commit_files, commits, defau
 
 FORMAT = 1
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
+# A name of a review: one folder, and one word in the first line of the answers (m10)
+_NAME = re.compile(r"[^\s/\\]+")
 
 
 class ReviewError(RuntimeError):
@@ -27,6 +29,8 @@ def folder_name(day: datetime.date, branch: str) -> str:
 def start(repo: str, branch: Optional[str] = None, pr: Optional[int] = None, base: Optional[str] = None,
           name: Optional[str] = None, day: Optional[datetime.date] = None) -> str:
     """Make the folder and review.json for a branch or a PR. Return the absolute folder."""
+    if name is not None and (not _NAME.fullmatch(name) or ".." in name):
+        raise ReviewError('"%s" is not a name for a review. Give a name with no spaces, "/", "\\", or "..".' % name)
     repo = toplevel(repo)
     if pr is not None:
         info = pr_info(repo, pr)
@@ -50,7 +54,7 @@ def start(repo: str, branch: Optional[str] = None, pr: Optional[int] = None, bas
                 for k, c in enumerate((c for c in commits(repo, base_sha, head) if len(c.parents) < 2), 1)]
     if not sections:
         raise ReviewError("%s has no commits after its base %s" % (branch, base_sha[:7]))
-    name = name or folder_name(day or datetime.date.today(), branch)
+    name = name if name is not None else folder_name(day or datetime.date.today(), branch)
     folder = os.path.join(repo, REVIEWS_DIR, name)
     if os.path.exists(folder):
         raise ReviewError("%s exists. Give --name for a second review." % folder)

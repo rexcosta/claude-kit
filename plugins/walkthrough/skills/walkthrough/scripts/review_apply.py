@@ -37,10 +37,16 @@ def apply_pick(review: Dict[str, Any], repo: str, item_id: str) -> List[str]:
         result = option_result(repo, head, picked)
     except EditError as e:
         raise ReviewError("The option does not apply to the head any more: %s. Write the option again." % e)
+    git_dirs = set()  # the git folder of the worktree and the common git folder, as real paths (m7)
+    for flag in ("--absolute-git-dir", "--git-common-dir"):
+        found = git(worktree, "rev-parse", flag).strip()
+        git_dirs.add(os.path.realpath(os.path.join(worktree, found)))  # join keeps a path that is absolute
     targets = {}
     for path, text in result.items():
         target = os.path.join(worktree, *path.split("/"))
-        if os.path.commonpath([worktree, os.path.realpath(target)]) != worktree:  # a link that leads out
+        real = os.path.realpath(target)
+        if (os.path.commonpath([worktree, real]) != worktree  # a link that leads out
+                or any(os.path.commonpath([folder, real]) == folder for folder in git_dirs)):  # or into .git
             raise ReviewError('"%s" is not a path in the repository' % path)
         if os.path.lexists(target) and blob_at(worktree, head, path) is None:  # an untracked file or folder
             raise ReviewError("%s exists in %s but not in git. Move it away first." % (path, worktree))
@@ -196,7 +202,7 @@ def reword(review: Dict[str, Any], repo: str) -> List[str]:
             raise ReviewError("Commit %s is not between the base and the head of the review." % section["commit"][:7])
     new_tip = new_of.get(tip, tip)
     if new_tip != tip:
-        git(repo, "update-ref", "refs/heads/" + old_name, new_tip, tip)
+        git(repo, "update-ref", "-m", "walkthrough reword", "refs/heads/" + old_name, new_tip, tip)
     if new_name is not None:
         try:
             git(repo, "branch", "-m", old_name, new_name)

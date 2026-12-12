@@ -117,8 +117,15 @@ class TestListing(FixtureCase):
             self.assertIn(line, out)
         out = self._listing(["c3"]).split("\n")
         for line in ("  logo.png (M, 1 part, binary, 16 bytes → 20 bytes)", "    p1 (no lines)",
-                     "    p1 at line 1: -3 +0", "         - x"):
+                     "    p1 at line 1: -3 +0", "         - x",
+                     "  run.sh (M, 1 part, mode 100644 → 100755)"):  # a change of only the mode gives the mode one time
             self.assertIn(line, out)
+
+    def test_a_file_with_new_text_and_a_new_mode_gives_the_two(self):
+        text = FileDiff("run.sh", "M", "echo hi\n", "echo ho\n", tuple(diff_parts("echo hi\n", "echo ho\n")), None,
+                        "100644 → 100755")
+        self.files["c1"] = {"run.sh": text}
+        self.assertIn("  run.sh (M, 1 part, mode 100644 → 100755)", self._listing(["c1"]).split("\n"))
 
     def test_the_lines_of_the_parts_after_the_commit(self):
         # S2: each part gives the lines of its added lines in the file after the commit. Parts before it move them.
@@ -139,13 +146,37 @@ class TestListing(FixtureCase):
             for line in self._listing([sid]).split("\n"):
                 if line.startswith("  ") and not line.startswith("   "):
                     path = line[2:].rsplit(" (", 1)[0]
-                found = re.fullmatch(r"    p(\d+) at line \d+: -\d+ \+(\d+)(?: \(lines? (\d+)(?:-(\d+))? after\))?", line)
+                found = re.fullmatch(r"    p(\d+) at line \d+: -\d+ \+(\d+)(?: \(lines? (\d+)(?:-(\d+))? after\))?(?: in: .+)?", line)
                 if found and int(found.group(2)):
                     f = self.files[sid][path]
                     first, last = int(found.group(3)), int(found.group(4) or found.group(3))
                     self.assertEqual(tuple(lines(f.new)[first - 1:last]), f.parts[int(found.group(1)) - 1].new, line)
                     checked += 1
         self.assertEqual(checked, 10)
+
+    def test_the_line_that_a_part_is_in(self):
+        # A part gives the nearest line above it with less indentation: the function or the block of the part.
+        out = self._listing(["c1", "c4"]).split("\n")
+        self.assertIn("    p1 at line 2: -1 +1 (line 2 after) in: def f1():", out)
+        self.assertIn("    p2 at line 40: -0 +3 (lines 40-42 after)", out)  # a new function at the top level
+        self.assertIn("    p1 at line 38: -1 +1 (line 38 after) in: def f13():", out)
+        old = "class A:\n    def f(self):\n        x = 1\n\n        return x\n\n    def g(self):\n        return 2\n"
+        new = old.replace("        return x\n", "        return x + 1\n").replace("    def g(self):\n        return 2\n", "")
+        self.files["c1"] = {"a.py": FileDiff("a.py", "M", old, new, tuple(diff_parts(old, new)), None, None)}
+        self.assertEqual([line for line in self._listing(["c1"]).split("\n") if line.startswith("    p")], [
+            "    p1 at line 5: -1 +1 (line 5 after) in: def f(self):",   # an empty line above the part does not count
+            "    p2 at line 7: -2 +0 in: class A:"])                      # removed lines: the line above the place
+        doc = "# Title\n\nText.\n\n## Use\n\nOne.\n"
+        more = doc.replace("One.\n", "One.\nTwo.\n\n## More\n\nThree.\n")
+        self.files["c1"] = {"README.md": FileDiff("README.md", "M", doc, more, tuple(diff_parts(doc, more)), None, None),
+                            "notes.txt": FileDiff("notes.txt", "M", doc, more, tuple(diff_parts(doc, more)), None, None)}
+        parts = [line for line in self._listing(["c1"]).split("\n") if line.startswith("    p")]
+        self.assertEqual(parts, ["    p1 at line 8: -0 +5 (lines 8-12 after) in: ## Use",  # Markdown: the heading above
+                                 "    p1 at line 8: -0 +5 (lines 8-12 after)"])            # other text: no line
+        own = doc + "\n## More\n\nThree.\n"
+        self.files["c1"] = {"README.md": FileDiff("README.md", "M", doc, own, tuple(diff_parts(doc, own)), None, None)}
+        parts = [line for line in self._listing(["c1"]).split("\n") if line.startswith("    p")]
+        self.assertEqual(parts, ["    p1 at line 8: -0 +4 (lines 8-11 after)"])  # the part starts a section of its own
 
     def test_no_ids_lists_only_sections_without_steps(self):
         self.review["sections"][1]["steps"] = []
@@ -336,7 +367,27 @@ class TestCheckOfOptions(unittest.TestCase):
 
         def older(review, entries):  # only the entries of the current version are checked
             entries["c1.s1"].update(version=1, options=entries["c1.s1"]["options"] * 2)
-        self.assertEqual(self.check(older), ([], []))
+        self.assertEqual(self.check(older), ([], ["c1.s1: the note of version 1 has no reply"]))
+
+    def test_a_new_note_without_an_entry_of_claude(self):
+        def no_entry(review, entries):
+            del review["items"]["c1"]["thread"][-1]
+        self.assertEqual(self.check(no_entry), ([], ["c1: the note of version 1 has no reply"]))
+        self.assertEqual(review_file.new_note(self.review, "c1"), None)
+        self.assertEqual(review_file.new_note(self.review, "c2"), None)  # an item without a thread
+
+        def older_note(review, entries):  # the note is not from the last version: the user saw the reply to it
+            del review["items"]["c1"]["thread"][-1]
+            review["version"] = 3
+        self.assertEqual(self.check(older_note), ([], []))
+
+        def approved_after(review, entries):  # the last mark is not a `no`
+            review["items"]["c1"]["thread"][-1] = {"version": 1, "answer": "ok", "hash": "x"}
+        self.assertEqual(self.check(approved_after), ([], []))
+
+    def test_the_kinds_of_the_items(self):
+        kinds = review_file.item_kinds(self.review)
+        self.assertEqual((kinds["branch"], kinds["c1"], kinds["c1.s1"], len(kinds)), ("branch", "commit", "step", 21))
 
 
 class TestIdsAndHashes(FixtureCase):

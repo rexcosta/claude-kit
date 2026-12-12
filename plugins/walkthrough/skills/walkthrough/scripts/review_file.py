@@ -8,7 +8,7 @@ import posixpath
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from review_diff import EditError, parse_piece
+from review_diff import EditError, lines, parse_piece
 from review_git import (Commit, FileDiff, GitError, commit_files, commits, default_base_ref, git, ignore_reviews,
                         is_ancestor, is_branch_name, merge_base, option_result, pr_info, resolve, toplevel)
 
@@ -123,6 +123,41 @@ def _text(line: str) -> str:
     return re.sub(r"\r?\n\Z", "", line)
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def part_starts(diff: FileDiff) -> List[int]:
+    """For each part of a file, the index (from 0) in the lines after the commit where its added lines start, or
+    where its removed lines were."""
+    starts, shift = [], 0  # type: List[int], int
+    for part in diff.parts:
+        starts.append(part.at + shift)
+        shift += len(part.new) - len(part.old)
+    return starts
+
+
+def part_context(path: str, after: List[str], start: int, part: Any) -> Optional[str]:
+    """The line that a part is in, for the reader of the listing: the nearest line above the part that has less
+    indentation than the first changed line (the `def`, the `class`, or the rule of the block). For a Markdown file,
+    whose text has no indentation, the nearest heading above the part. None for a part at the top level."""
+    changed = [line for line in (part.new or part.old) if line.strip()]
+    if not changed:
+        return None
+    depth = _indent(changed[0])
+    markdown = path.lower().endswith((".md", ".markdown", ".mdx"))
+    if not depth and (not markdown or changed[0].startswith("#")):
+        return None  # at the top level, or the part starts a section of its own
+    for line in reversed(after[:start]):
+        if not line.strip():
+            continue
+        if depth and _indent(line) < depth:
+            return _text(line).strip()
+        if not depth and line.startswith("#"):
+            return _text(line).strip()
+    return None
+
+
 def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
                   commits: Dict[str, Commit], ids: Sequence[str] = ()) -> str:
     by_id = {s["id"]: s for s in review["sections"]}
@@ -137,17 +172,20 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
         out.append("%s %s %s" % (sid, by_id[sid]["commit"][:7], commits[sid].subject))
         for path, f in files[sid].items():
             n = len(f.parts)
+            mode = f.mode if f.mode and not (f.summary or "").startswith("mode ") else None  # not two times for a mode change
             out.append("  %s (%s, %d part%s" % (path, f.status, n, "" if n == 1 else "s")
-                       + (", %s" % f.summary if f.summary else "") + (", mode %s" % f.mode if f.mode else "") + ")")
-            shift = 0  # the lines that the parts before this part add, less the lines that they remove
+                       + (", %s" % f.summary if f.summary else "") + (", mode %s" % mode if mode else "") + ")")
+            starts = part_starts(f)  # where each part is in the file after the commit (S2)
+            new_lines = lines(f.new or "")
             for i, part in enumerate(f.parts, 1):
                 if f.summary:
                     out.append("    p%d (no lines)" % i)
                     continue
-                first, last = part.at + shift + 1, part.at + shift + len(part.new)  # in the file after the commit (S2)
-                shift += len(part.new) - len(part.old)
+                first, last = starts[i - 1] + 1, starts[i - 1] + len(part.new)
                 after = "" if not part.new else " (line %d after)" % first if first == last else " (lines %d-%d after)" % (first, last)
-                out.append("    p%d at line %d: -%d +%d%s" % (i, part.at + 1, len(part.old), len(part.new), after))
+                inside = part_context(path, new_lines, starts[i - 1], part)
+                out.append("    p%d at line %d: -%d +%d%s%s" % (i, part.at + 1, len(part.old), len(part.new), after,
+                                                              " in: " + inside[:80] if inside else ""))
                 out.extend(" " * 9 + "- " + _text(line) for line in part.old)
                 out.extend("    %4d + %s" % (k, _text(line)) for k, line in enumerate(part.new, 1))
     return "\n".join(out) + "\n"
@@ -330,11 +368,21 @@ def _entry_errors(review: Dict[str, Any], repo: str, item_id: str, kind: Optiona
 
 def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Tuple[List[str], List[str]]:
     """Check the cut of a review, and the entries of Claude at the current version. Return (errors, warnings)."""
+    errors, warnings = check_cut(review, files)
+    more_errors, more_warnings = check_entries(review, repo)
+    return errors + more_errors, warnings + more_warnings
+
+
+def check_cut(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
+              only: Optional[Sequence[str]] = None) -> Tuple[List[str], List[str]]:
+    """Check the cut of a review: the steps of each section, or of the sections in `only`. Return (errors, warnings)."""
     errors = []  # type: List[str]
     warnings = []  # type: List[str]
     seen = set()  # type: set
     for section in review["sections"]:
         sid = section["id"]
+        if only is not None and sid not in only:
+            continue
         section_files_ = files[sid]
         names = _names(section)
         errors.extend(_id_errors(section, names, seen))
@@ -381,10 +429,34 @@ def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: s
         for path, diff in section_files_.items():
             for part in range(len(diff.parts)):
                 errors.extend(_coverage(sid, path, part + 1, used.get((path, part), []), len(diff.parts[part].new)))
-    kinds = {"branch": "branch"}  # the kind of each item
+    return errors, warnings
+
+
+def item_kinds(review: Dict[str, Any]) -> Dict[str, str]:
+    """The kind of each item of the review that has an ID: branch, commit, or step."""
+    kinds = {"branch": "branch"}
     for section in review["sections"]:
         kinds.update((step["id"], "step") for step in section["steps"] if step.get("id"))
         kinds[section["id"]] = "commit"
+    return kinds
+
+
+def new_note(review: Dict[str, Any], item_id: str) -> Optional[int]:
+    """The version of the note of an item that Claude has not answered: its last answer is a `no` of the last
+    version, and no entry of Claude has the current version. None if there is no such note."""
+    thread = review.get("items", {}).get(item_id, {}).get("thread", [])
+    answers = [entry for entry in thread if "answer" in entry]
+    if (not answers or answers[-1]["answer"] != "no" or answers[-1].get("version") != review["version"] - 1
+            or any("answer" not in entry and entry.get("version") == review["version"] for entry in thread)):
+        return None
+    return answers[-1]["version"]
+
+
+def check_entries(review: Dict[str, Any], repo: str) -> Tuple[List[str], List[str]]:
+    """Check the entries of Claude at the current version, and that each new note has one. Return (errors, warnings)."""
+    errors = []  # type: List[str]
+    warnings = []  # type: List[str]
+    kinds = item_kinds(review)
     for item_id, item in review.get("items", {}).items():
         thread = item.get("thread", [])
         for entry in thread:
@@ -397,6 +469,8 @@ def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: s
                 warnings.extend(more_warnings)
         if item_id not in kinds and any("answer" in entry for entry in thread):
             warnings.append("%s: has answers but is not in the review" % item_id)
+        elif item_id in kinds and new_note(review, item_id) is not None:
+            warnings.append("%s: the note of version %d has no reply" % (item_id, new_note(review, item_id)))
     return errors, warnings
 
 

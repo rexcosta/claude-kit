@@ -1,6 +1,7 @@
 """Tests of walkthrough.py, the command line. Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
 """
+import json
 import os
 import subprocess
 import tempfile
@@ -65,17 +66,93 @@ class TestCommandLine(unittest.TestCase):
             built = run(shas["repo"], "build", folder)
             self.assertEqual(built.returncode, 0, built.stderr)
             lines = built.stdout.rstrip("\n").split("\n")
-            self.assertEqual(len(lines), 2, built.stdout)
+            self.assertEqual(len(lines), 3, built.stdout)
             self.assertEqual(lines[0], warning)
             self.assertRegex(lines[1], r"^Wrote .*review\.html \(\d+\.\d KB\)$")
+            self.assertRegex(lines[2], r"^Version 1 \(feature at [0-9a-f]{7}\): 4 commits, 16 steps, 21 items "
+                                       r"\(0 approved, 0 disapproved, 21 open\)\.$")
 
     def test_build_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             shas, folder = fixture.make_review(os.path.realpath(tmp))
             built = run(shas["repo"], "build", folder)
             self.assertEqual(built.returncode, 0, built.stderr)
-            self.assertRegex(built.stdout, r"^Wrote .*review\.html \(\d+\.\d KB\)\n$")
+            self.assertRegex(built.stdout, r"^Wrote .*review\.html \(\d+\.\d KB\)\nVersion 1 \(feature at [0-9a-f]{7}\): "
+                                           r"4 commits, 16 steps, 21 items \(0 approved, 0 disapproved, 21 open\)\.\n$")
             self.assertTrue(os.path.exists(os.path.join(folder, "review.html")))
+
+    def test_steps_reply_and_status_from_the_command_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = fixture.make_repo(os.path.realpath(tmp))["repo"]
+            folder = run(repo, "start", "feature", "--name", "fixture").stdout.rstrip("\n")
+
+            def write(name, data):
+                path = os.path.join(folder, name)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                return path
+
+            review = review_file.load(folder)
+            fixture.cut(review)
+            steps = {s["id"]: [{k: step[k] for k in ("file", "parts", "text")} for step in s["steps"]]
+                     for s in review["sections"]}
+            bad = run(repo, "steps", folder, write("bad.json", {"c1": steps["c1"][:1]}))
+            self.assertEqual((bad.returncode, bad.stdout),
+                             (1, "error: c1: p2 of app.py is in no step\n1 error. The steps are not saved.\n"))
+            self.assertEqual(review_file.load(folder)["sections"][0]["steps"], [])
+            put = run(repo, "steps", folder, write("steps.json", steps))
+            self.assertEqual((put.returncode, put.stdout),
+                             (0, "c1: 2 steps\nc2: 3 steps\nc3: 10 steps\nc4: 1 step\nAll the sections have steps.\n"), put.stderr)
+            self.assertEqual(run(repo, "build", folder).returncode, 0)
+            review = review_file.load(folder)
+            answers = write("answers-v1.txt", None)
+            with open(answers, "w", encoding="utf-8") as f:
+                f.write("walkthrough-answers fixture branch v1 %s\nno c1 Name the two changes.\n" % review["pages"]["1"]["build"])
+            recorded = run(repo, "answers", folder, answers)
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+            c1 = review["sections"][0]["commit"][:7]
+            self.assertEqual(recorded.stdout.rstrip("\n").split("\n")[1:], [
+                "no c1: Name the two changes.", "Open: 20 items.", "The items of these marks:",
+                "c1: the message of commit 1 of 4 (%s)" % c1, "    Change app.py in two places", "",
+                "    f1 returns 100, and a new function extra() returns 0."])
+            shown = run(repo, "show", folder, "c1.s1", "branch")
+            self.assertEqual((shown.returncode, shown.stdout.split("\n")[:3]),
+                             (0, ["c1.s1: step 1 of 2 of c1 (%s Change app.py in two places)" % c1,
+                                  "  app.py p1 (line 2 after the commit; removes 1 line)", "  Text: Step c1.s1."]), shown.stderr)
+            unknown = run(repo, "show", folder, "c7")
+            self.assertEqual((unknown.returncode, unknown.stderr), (1, "Error: c7 is not an item of the review.\n"))
+            state = run(repo, "status", folder)
+            self.assertEqual(state.returncode, 0, state.stderr)
+            lines = state.stdout.rstrip("\n").split("\n")
+            self.assertEqual(lines[-2], "The page is older than the review.")  # answers wrote the review after build
+            del lines[-2]
+            self.assertEqual((lines[0], lines[-3:]), ("Version 2 (feature at %s): 4 commits, 16 steps, 21 items (0 approved, 1 disapproved, 20 open)."
+                                                      % review["branch"]["head"][:7],
+                                                     ["Disapproved: c1.", "No reply to the note: c1.",
+                                                      "Not all the items are approved."]))
+            bad = run(repo, "reply", folder, write("bad.json", {"c1": {"options": [{"text": ""}, {"text": "Update app.py"}]}}))
+            self.assertEqual((bad.returncode, bad.stdout),
+                             (1, "error: c1 option 1: no text\n1 error. The replies are not saved.\n"))
+            put = run(repo, "reply", folder, write("replies.json", {"c1": {"reply": "The message has the two changes."}}))
+            self.assertEqual((put.returncode, put.stdout), (0, "c1: reply\nAll the notes of version 1 have a reply.\n"), put.stderr)
+            self.assertEqual(review_file.load(folder)["items"]["c1"]["thread"][-1],
+                             {"version": 2, "reply": "The message has the two changes."})
+            option = {"text": "Return 1000.", "steps": [{"file": "app.py", "text": "Make f1 return 1000.",
+                                                         "edits": [{"old": "    return 100\n", "new": "    return 1000\n"}]}]}
+            tried = run(repo, "try", folder, write("try.json", {"c1.s1": {"options": [option]}}), "--",
+                        "python3", "-c", "import app, sys; sys.exit(0 if app.f1() == 1000 else 1)")
+            self.assertEqual((tried.returncode, tried.stdout),
+                             (0, "The last commit of the branch (%s): exit code 1\n"
+                                 "The command fails before the options. Correct the command, or tell the user.\n"
+                                 "c1.s1 option 1: exit code 0\n" % review["branch"]["head"][:7]), tried.stderr)
+            no_command = run(repo, "try", folder, os.path.join(folder, "try.json"))
+            self.assertEqual(no_command.returncode, 1)
+            self.assertTrue(no_command.stderr.startswith("Error: Give the command after --"), no_command.stderr)
+            self.assertEqual(run(repo, "build", folder).returncode, 0)
+            self.assertNotIn("The page is older than the review.", run(repo, "status", folder).stdout)
+            missing = run(repo, "reply", folder, os.path.join(folder, "none.json"))
+            self.assertEqual(missing.returncode, 1)
+            self.assertTrue(missing.stderr.startswith("Error: Cannot read "), missing.stderr)
 
 
 if __name__ == "__main__":

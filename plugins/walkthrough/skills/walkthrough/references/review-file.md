@@ -1,6 +1,6 @@
 # The Review File and the Text of the Marks
 
-This file gives the format of the review folder, of `review.json`, and of the text that the `Send` button of the page gives. The scripts of the skill read and write these files. You write only the steps and your entries in the threads. Refer to "Who Writes Each Field".
+This file gives the format of the review folder, of `review.json`, and of the text that the `Send` button of the page gives. The scripts of the skill read and write these files. You write your steps and your entries into small files, and the `steps` and `reply` commands put them into `review.json`. Refer to "The Files That You Write".
 
 ## The Review Folder
 
@@ -9,6 +9,7 @@ The review folder is `docs/superpowers/reviews/<name>/` in the top folder of the
 - `review.json`: the review file.
 - `review.html`: the page of the last version that `build` made.
 - `answers-v<N>.txt`: the text of the marks of version N, as the user gave it.
+- The files that you write for `steps` and `reply`, for example `steps-c1.json` and `replies-v2.json`.
 
 `<name>` is `<YYYY-MM-DD>-<branch>`. Each `/` of the branch name becomes `-`. If `start` gets `--name NAME`, the name is `NAME`. The name must not start with `.`, and it must not have spaces, `/`, `\`, or `..`. If git does not ignore the folder, `start` adds the line `/docs/superpowers/reviews/` to the file that `git rev-parse --git-path info/exclude` gives.
 
@@ -100,7 +101,7 @@ A step has these fields:
 
 | Field | Information |
 |---|---|
-| `id` | `c<k>.s<n>`. Do not give an `id` to a new step, because `build` gives it. Keep the `id` of each step that stays. |
+| `id` | `c<k>.s<n>`. `build` gives an `id` to each new step. `steps` keeps the `id` of a step that has the same `file` and the same `parts`. |
 | `file` | The path of the file in the repository. The commit of the section must change this file. |
 | `parts` | The pieces of the step. `"p<i>"` is all of part i. `"p<i>:<a>-<b>"` is the added lines a to b of part i. |
 | `text` | 1 to 3 short sentences about the change. |
@@ -135,13 +136,14 @@ The thread of an item is a list of entries. The scripts add the marks to the thr
 
 `answers` writes the `ok`, `no`, and `pick` marks. `build` writes an `auto` mark on each step of a section with `from`, if the step has no mark.
 
-You write one entry for each item in each version: `{"version": 2, "reply": "…", "options": […]}`.
+`reply` writes one entry for each item in each version: `{"version": 2, "reply": "…", "options": […]}`.
 
 - `version` is the `version` of the review after `answers`.
-- `reply` and `options` are optional.
-- Put the entry at the end of the thread.
+- `reply` and `options` are optional, but an entry has one of them.
+- The entry goes at the end of the thread. A second entry of the same version replaces the first.
 - The page shows only the alternatives of the last entry with the `version` of the review.
 - `check` examines only your entries with the `version` of the review. An entry with a higher version is an error.
+- `check` gives a warning for a `no` mark of the previous version, if the item has no entry with the `version` of the review.
 
 ### The State of an Item
 
@@ -184,14 +186,20 @@ The scripts write `applied` when they make a selected alternative:
 - `reword` on a commit item writes `{"version": 3, "commit": "<the new sha>"}`.
 - `reword` on the branch item writes `{"version": 3, "name": "<the new name>"}`.
 
-## Who Writes Each Field
+## The Files That You Write
 
-You write only these fields:
+You do not write into `review.json`. You write two types of JSON files into the review folder:
 
-- The `steps` of each section: `file`, `parts`, and `text`. Keep the `id` of each step that stays.
-- Your entries in the threads: `version`, `reply`, and `options`.
+- A file for `steps` gives the steps of one or more sections: `{"c1": [{"file": "app.py", "parts": ["p1"], "text": "Make f1 return 100."}]}`.
+  - Each step has `file`, `parts`, and `text`, as in "Sections and Steps".
+  - `steps` replaces all the steps of each section in the file. If it finds an error, it saves no steps.
+  - A step with the same `file` and the same `parts` as a step of the section keeps the `id` of that step.
+- A file for `reply` gives your entry for one or more items: `{"c1.s1": {"reply": "…", "options": […]}}`.
+  - Each entry has `reply`, `options`, or the two, as in "The Thread" and "Alternatives".
+  - `reply` gives the `version` of the review to each entry. If it finds an error, it saves no entries.
+  - `try` reads the same file, and does a command on the files of each alternative of a step. It does not change the review or the branch.
 
-The scripts write all the other fields: `version`, `branch`, the sections with `commit`, `next`, and `from`, the marks with their hashes, `applied`, `pages`, and `rounds`. Do not change these fields.
+The scripts write all the fields of `review.json`: `version`, `branch`, the sections with `commit`, `next`, `steps`, and `from`, the threads, `applied`, `pages`, and `rounds`. Do not change `review.json`.
 
 ## Hashes
 

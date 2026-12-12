@@ -12,6 +12,7 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 - The browser keeps your marks until you select `Send`, also if you refresh the page.
 - `Send` makes a copy of a short text with your marks. You put this text into the Claude Code session.
 - Claude then builds the next version of the page. Below each item with a `Disapprove` mark, Claude writes a text for you, 2 or 3 alternatives, or a text with alternatives. For an alternative of a step, the code panel shows its code.
+- If Claude knows the test command of your project, Claude does the tests on each alternative of a step before it shows the alternative. Claude does the tests again before it commits a selected alternative. If a test gives an error, Claude does not make the commit, and tells you.
 - If you select an alternative of a step (`Pick option N`), Claude commits it on the branch. The next version of the page shows this commit, and its steps are approved.
 - If you select a new commit message or a new branch name, Claude changes the commits and the branch at the end. Claude gets your approval first.
 - Claude does not use `git push`. You send the branch to the server.

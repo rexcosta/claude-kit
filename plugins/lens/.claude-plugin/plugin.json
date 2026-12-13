@@ -1,6 +1,6 @@
 {
   "name": "lens",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "One command, /lens, for 10 thinking prompts: list them, show one to copy, or run one on your topic",
   "author": {
     "name": "rexcosta",

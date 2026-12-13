@@ -68,6 +68,15 @@ Add the status command to the checker.
 EOF
 ```
 
+## A Text that You Must Not Change
+
+If the user wants only the errors of a text, do not change the text. Do not change the word list of the user. Do these steps:
+
+1. Do the STE check of the text.
+2. Examine each `REVIEW` item. Do the checks in the section "Checks that the Checker Cannot Do".
+3. Give the user a list of the errors. For each error, give the line, the rule, and the text to write. Also tell the user the items for which you are not sure that the text is correct.
+4. To make sure that your corrections are correct STE, send the full corrected text to the checker with `-`. Do not write a file.
+
 ## How to Correct an Error
 
 | Error | Correction |

@@ -61,6 +61,7 @@ claude plugin install writing-ste --marketplace rexcosta/claude-kit
 
 - To make Claude write a text in STE, write "keep ASD-STE100" in your message.
 - To do the STE check of a file, write `Do the STE check of FILE` in the session.
+- To get only the errors of a file, write `Do the STE check of FILE. Do not change the file.` in the session. Then Claude does not change the file or the word list of the user. For each error, Claude gives you the line, the rule, and the text to write.
 - To find if a word is approved, and its alternatives, write `Is WORD an approved STE word?` in the session.
 
 ## Add a Word

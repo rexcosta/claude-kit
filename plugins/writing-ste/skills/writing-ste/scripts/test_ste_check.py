@@ -31,6 +31,7 @@ DATA = {
         approved("you", "pron"), approved("can", "v"),
         approved("glim", "prep", meaning="Near a blue valve", restricted=True,
                  other_meanings=["GLOM (adv)", "GLUM (prep)"]),
+        approved("plim", "n", note="Do not use this \ufffc word for the cap."),
         approved("be", "v", ["is", "was", "are", "were"]),
         approved("close", "v", ["closes", "closed"]),
         approved("blip", "v", ["blips", "blipped"]),
@@ -294,6 +295,10 @@ class WordTest(unittest.TestCase):
         [r] = check("It is glim the valve.")
         self.assertEqual((r.level, r.rule), ("REVIEW", "1.3"))
         self.assertIn("Near a blue valve", r.message)
+
+    def test_object_character_of_the_pdf_file_is_not_in_a_finding(self):
+        [r] = check("Remove the plim.")
+        self.assertIn("Do not use this word for the cap.", r.message)
 
     def test_word_with_a_help_note_needs_review(self):
         [r] = check("If you vosk the cap, do not remove it.")

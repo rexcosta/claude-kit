@@ -152,6 +152,7 @@ class Dictionary:
         self.builder = builder if isinstance(builder, int) else 1
         self.approved, self.phrases, self.not_approved, self.verbs = {}, {}, {}, set()
         for e in data["approved"]:
+            e = dict(e, meaning=clean(e.get("meaning")), note=clean(e.get("note")))
             forms = [e["word"]] + list(e.get("forms") or [])
             if e["pos"] == "v" and not e.get("forms") and e["word"] not in MODAL_VERBS:
                 forms += regular_verb_forms(e["word"])
@@ -162,6 +163,7 @@ class Dictionary:
             if e["pos"] == "v":
                 self.verbs.add(e["word"].split()[0])
         for e in data["not_approved"]:
+            e = dict(e, note=clean(e.get("note")), alternatives=[clean(a) for a in e["alternatives"]])
             self.not_approved.setdefault(e["word"], []).append(e)
 
     def is_approved(self, word):
@@ -193,6 +195,11 @@ class Dictionary:
         return '"%s" is not approved. %s' % (word, " ".join(
             "As %s (%s), %s" % (word, n["pos"], replacement(n))
             for n in self.not_approved[word]))
+
+
+def clean(text):
+    """Return a text of the dictionary without the object characters of the PDF file."""
+    return " ".join((text or "").replace("\ufffc", " ").split())
 
 
 def replacement(entry):

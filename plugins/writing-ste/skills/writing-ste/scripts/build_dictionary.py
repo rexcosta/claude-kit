@@ -48,6 +48,7 @@ FORM = r"[A-Z][A-Z'’\-]*(?: [A-Z][A-Z'’\-]*)*"
 FORMS_RE = re.compile(r"^" + FORM + r"(?:, ?" + FORM + r")*,?$")
 SINGLE_FORM_RE = re.compile(r"^[A-Z][A-Z'’\-]*,?$")
 MAX_PHRASE_WORDS = 3  # a longer uppercase line in column 2 can include example text
+MEANING_LIMIT = 400   # characters: the maximum for the text of all the meanings of one word
 ALSO_RE = re.compile(r"^\(also ([A-Z ,'’\-]+)\)$")
 MEANING_START_RE = re.compile(r"^(\d+\.\s+)?(A |[A-Z])[a-z]|^[a-z(]")
 NUMBERED_RE = re.compile(r"^\d+\.\s")
@@ -225,18 +226,29 @@ def read_forms(m, rest, col1):
 
 
 def read_meaning(rest, col2):
-    """Return the first approved meaning: the header text, then column 2."""
+    """Return the approved meanings of a word: the header text, then column 2.
+
+    A word can have more than one meaning: "1. ..." and "2. ...". The text of a meaning
+    stops at a help note, at an alternative, or at a line in uppercase. The subsequent
+    meaning starts at the line with its number.
+    """
     if rest.startswith("(") and ")" in rest:
         rest = rest[rest.find(")") + 1:].strip()
     parts = [meaning_part(rest)] if is_meaning_text(rest) else []
+    reading = True
     for line in col2:
         if (is_help(line) or is_upper_text(line) or HELP_RE.match(line)
-                or ALT_START_RE.match(line) or (parts and NUMBERED_RE.match(line))):
-            break
+                or ALT_START_RE.match(line)):
+            reading = False
+            continue
+        if not reading:
+            if not (parts and NUMBERED_RE.match(line)):
+                continue
+            reading = True
         part = meaning_part(line)
         if part:
             parts.append(part)
-    return " ".join(p for p in parts if p)[:200]
+    return " ".join(p for p in parts if p)[:MEANING_LIMIT]
 
 
 def read_help_note(col2):

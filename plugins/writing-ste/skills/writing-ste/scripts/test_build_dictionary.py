@@ -125,7 +125,7 @@ class ParseDictionaryTest(unittest.TestCase):
             (2, 613, "2. To have a color,"), (2, 601, "to look like")))
         e = self.entry(data, "approved", "zeb", "v")
         self.assertEqual(e["forms"], ["ziz", "zaz", "zar", "zer"])
-        self.assertEqual(e["meaning"], "1. To float, drift")
+        self.assertEqual(e["meaning"], "1. To float, drift 2. To have a color, to look like")
 
     def test_approved_word_with_other_meanings_is_restricted(self):
         data = parse_dictionary_text(page(
@@ -277,6 +277,31 @@ class ParseDictionaryTest(unittest.TestCase):
         self.assertEqual(e["meaning"], "To make a floob, a zib, or a zab not ready for use")
         self.assertEqual((e["restricted"], e["other_meanings"], e["note"]),
                          (True, ["STOPPLE (v)"], ""))
+
+    def test_indented_items_of_a_numbered_meaning_are_not_a_help_note(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 523, "ZORB (v),"), (1, 511, "ZORBS,"), (1, 499, "ZORBED"),
+            (2, 522, "1. To complete a"), (2, 510, "task"), (2, 467, "2. As a helper word"),
+            ("help", 449, "in a negative"), ("help", 437, "command")))
+        e = self.entry(data, "approved", "zorb", "v")
+        self.assertEqual((e["meaning"], e["note"]),
+                         ("1. To complete a task 2. As a helper word in a negative command", ""))
+
+    def test_each_numbered_meaning_is_in_the_meaning(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 686, "ZANCEL (v),"), (1, 674, "ZANCELS,"), (1, 662, "ZANCELED"),
+            (2, 685, "1. To do the steps"), (2, 673, "that stop a zib"),
+            (3, 685, "ZANCEL THE"), (3, 673, "BLUE ZIB."),
+            (2, 619, "2. To make a zab"), (2, 607, "not correct"),
+            (3, 619, "THE BOX ZANCELS"), (3, 607, "THE ZAB."),
+            ("help", 580, "For other"), (2, 570, ICON), ("help", 568, "meanings, use:"),
+            (2, 550, "STOPPLE (v) STOPPLE THE")))
+        e = self.entry(data, "approved", "zancel", "v")
+        self.assertEqual(e["meaning"],
+                         "1. To do the steps that stop a zib 2. To make a zab not correct")
+        self.assertEqual(e["other_meanings"], ["STOPPLE (v)"])
 
     def test_header_with_the_part_of_speech_on_the_next_line(self):
         data = parse_dictionary_text(page(

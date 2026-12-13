@@ -1,6 +1,6 @@
 ---
 name: writing-ste
-description: Use when you write or change a text that must obey ASD-STE100 Simplified Technical English (STE), or when the instructions of a project tell you to use STE or the writing-ste skill.
+description: Use when you write, change, or examine a text that must obey ASD-STE100 Simplified Technical English (STE). Use it when the user writes "STE", "ASD-STE100", "Simplified Technical English", or "keep ASD-STE100". Use it for the "STE check" of a file or a text. Use it to find if a word is an approved STE word. Use it to add a word to the STE word list, or to make the STE dictionary file. Use it also when the instructions of a project tell you to use STE or this skill.
 allowed-tools:
   - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" *)
 ---

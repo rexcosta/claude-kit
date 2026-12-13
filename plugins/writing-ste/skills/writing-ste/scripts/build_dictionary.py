@@ -57,6 +57,12 @@ HELP_RE = re.compile(r"^(For other|Use this word|Do not use this|This word|No ot
 TITLE_RE = re.compile(r"ISSUE (\d+), ([A-Z]+ \d{4})")
 SAME_ROW = 3  # points: text in other columns of the header row can be this much higher
 SAME_CELL = 13  # points: the largest line spacing in one cell of column 1
+# A help note in column 2 has an icon at the start of the column. The text of the note is to
+# the right of the icon: 142 points from the left margin, and column 2 starts at 108 points.
+HELP_INDENT = 136
+ICON = "\ufffc"      # the PDF file gives the icon as a line with only this character
+ICON_NEAR = 6        # points: the icon can be this much above or below the lines of its note
+HELP_MARK = "\ue002"  # the script puts this character at the start of a line of a help note
 
 
 def is_upper_text(s):
@@ -71,6 +77,37 @@ def is_meaning_text(s):
 def column(x, margin):
     offset = x - margin
     return 1 if offset < 60 else 2 if offset < 170 else 3 if offset < 300 else 4
+
+
+def help_rows(content, icons, margin):
+    """Return the rows of the help notes of column 2, from the rows and the icons of a page.
+
+    A help note is a block of indented lines with an icon at the start of column 2. A line
+    of a block is not more than SAME_CELL below the line before it. An indented block
+    without an icon is not a help note: it can be the end of a long meaning, or the items
+    of a numbered meaning.
+    """
+    indented = sorted((r for r in content if HELP_INDENT <= r[0] - margin < 170),
+                      key=lambda r: -r[1])
+    heights = [y for x, y in icons if 60 <= x - margin < HELP_INDENT]
+    found, block = set(), []
+    for row in indented + [None]:
+        if block and (row is None or block[-1][1] - row[1] > SAME_CELL):
+            top, bottom = block[0][1], block[-1][1]
+            if any(bottom - ICON_NEAR <= y <= top + ICON_NEAR for y in heights):
+                found.update(block)
+            block = []
+        if row is not None:
+            block.append(row)
+    return found
+
+
+def unmark(line):
+    return line[1:] if line.startswith(HELP_MARK) else line
+
+
+def is_help(line):
+    return line.startswith(HELP_MARK)
 
 
 def dictionary_pages(text):
@@ -92,10 +129,14 @@ def dictionary_pages(text):
         labels = [m.group(1) for m in (LABEL_RE.search(t) for _, _, t in rows) if m]
         if not labels or not labels[0].startswith("2-1-"):
             continue
-        content = [(x, y, t) for x, y, t in rows if t and not NOISE_RE.match(t)]
+        icons = [(x, y) for x, y, t in rows if t and not t.strip(ICON + " ")]
+        content = [(x, y, t) for x, y, t in rows
+                   if t.strip(ICON + " ") and not NOISE_RE.match(t)]
         if content:
             margin = min(x for x, _, _ in content)
-            yield labels[0], [(column(x, margin), y, t) for x, y, t in content]
+            notes = help_rows(content, icons, margin)
+            yield labels[0], [(column(x, margin), y, HELP_MARK + t if (x, y, t) in notes else t)
+                              for x, y, t in content]
 
 
 def headers_on(rows):
@@ -189,13 +230,44 @@ def read_meaning(rest, col2):
         rest = rest[rest.find(")") + 1:].strip()
     parts = [meaning_part(rest)] if is_meaning_text(rest) else []
     for line in col2:
-        if (is_upper_text(line) or HELP_RE.match(line) or ALT_START_RE.match(line)
-                or (parts and NUMBERED_RE.match(line))):
+        if (is_help(line) or is_upper_text(line) or HELP_RE.match(line)
+                or ALT_START_RE.match(line) or (parts and NUMBERED_RE.match(line))):
             break
         part = meaning_part(line)
         if part:
             parts.append(part)
     return " ".join(p for p in parts if p)[:200]
+
+
+def read_help_note(col2):
+    """Return the first help note of an approved word, from the lines with HELP_MARK.
+
+    "For other meanings, use:" is not this note: it makes the word restricted. A note
+    that ends with a colon continues with the words in the lines below it:
+    "For green liquids, use:" and "SNAFFLE (v)".
+    """
+    k = 0
+    while k < len(col2):
+        if not is_help(col2[k]):
+            k += 1
+            continue
+        end = k
+        while end < len(col2) and is_help(col2[end]):
+            end += 1
+        note = " ".join(unmark(line) for line in col2[k:end])
+        k = end
+        if OTHER_MEANINGS_RE.match(note):
+            continue
+        if note.endswith(":"):
+            below = []
+            while end < len(col2) and not is_help(col2[end]):
+                below.append(col2[end])
+                end += 1
+            words = alternatives_in(below)
+            if words:
+                note += " %s." % ", ".join(words)
+        return note
+    return ""
 
 
 def read_note(col2):
@@ -204,6 +276,8 @@ def read_note(col2):
     The note can name words in uppercase: "Do not use this word to mean ZIB, ZAB."
     A longer uppercase line can include example text, so the note does not keep it.
     """
+    if any(is_help(line) for line in col2):
+        return read_help_note(col2)
     for k, line in enumerate(col2):
         if NOTE_RE.match(line):
             parts = [line]
@@ -233,10 +307,18 @@ def phrase_alternatives(col2):
 
 
 def help_text(rest, col2):
-    """Return the help text of a not approved word, without the examples."""
-    lines = ([rest] if is_meaning_text(rest) else []) + [
-        line for line in col2 if not is_upper_text(line) and not ALT_START_RE.match(line)]
-    return " ".join(p for p in map(meaning_part, lines) if p)
+    """Return the help text of a not approved word, without the examples.
+
+    A line with HELP_MARK is a line of a help note, so all its words stay. A different
+    line can have the start of an example after its text.
+    """
+    parts = [meaning_part(rest)] if is_meaning_text(rest) else []
+    for line in col2:
+        if is_help(line):
+            parts.append(unmark(line))
+        elif not is_upper_text(line) and not ALT_START_RE.match(line):
+            parts.append(meaning_part(line))
+    return " ".join(p for p in parts if p)
 
 
 def build_entry(m, label, body):
@@ -244,13 +326,14 @@ def build_entry(m, label, body):
     word = m.group("word").lower().replace("’", "'")
     rest = (m.group("rest") or "").strip()
     col1 = [t for c, _, t in body if c == 1]
-    col2 = [t for c, _, t in body if c == 2]
+    marked = [t for c, _, t in body if c == 2]  # the lines of a help note have HELP_MARK
+    col2 = [unmark(t) for t in marked]
     if m.group("word")[0].islower():
         alternatives = alternatives_in([rest] + col2)
         alternatives += [p for p in phrase_alternatives(col2) if p not in alternatives]
         return "not_approved", {"word": word, "pos": m.group("pos"),
                                 "alternatives": alternatives,
-                                "note": help_text(rest, col2),
+                                "note": help_text(rest, marked),
                                 "page": label}
     forms = read_forms(m, rest, col1)
     forms = [f for i, f in enumerate(forms) if f != word and f not in forms[:i]]
@@ -259,10 +342,10 @@ def build_entry(m, label, body):
         "word": word,
         "pos": m.group("pos"),
         "forms": forms,
-        "meaning": read_meaning(rest, col2),
+        "meaning": read_meaning(rest, marked),
         "restricted": other is not None,
         "other_meanings": alternatives_in(col2[other:]) if other is not None else [],
-        "note": read_note(col2),
+        "note": read_note(marked),
         "page": label,
     }
 

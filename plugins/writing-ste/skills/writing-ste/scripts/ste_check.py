@@ -322,7 +322,8 @@ class ProjectWords:
                 add_form(form, self.single, self.phrases, e)
 
     @classmethod
-    def parse(cls, text):
+    def parse(cls, text, own=False):
+        """Return the words of a Markdown table. own: the text is the word list of the user."""
         entries, columns = [], None
         for number, line in enumerate(text.splitlines(), 1):
             s = line.strip()
@@ -347,7 +348,7 @@ class ProjectWords:
                 entries.append({
                     "word": word, "type": cell("type").upper(), "category": cell("category"),
                     "forms": [f.strip().lower() for f in cell("forms").split(",") if f.strip()],
-                    "line": number})
+                    "line": number, "own": own})
         return cls(entries)
 
     def knows(self, word):
@@ -357,19 +358,30 @@ class ProjectWords:
         """Return the REVIEW findings for a word of the lists, as (rule, message).
 
         The dictionary can give a technical word as not approved with the same part
-        of speech. Then the word must have only its technical meaning.
+        of speech. Then the word must have only its technical meaning. The dictionary
+        can also give a word of the user only with a different part of speech. Then
+        the text must use the word only as a noun (TN) or only as a verb (TV).
         """
-        found = []
-        for base, kind in sorted({(e["word"].lower(), e["type"]) for e in self.single[word]}):
+        found, rows = [], {}
+        for e in self.single[word]:
+            key = (e["word"].lower(), e["type"])
+            rows[key] = rows.get(key, False) or e.get("own", False)
+        for (base, kind), own in sorted(rows.items()):
             if kind not in TECHNICAL:
                 continue
             pos, name, rule = TECHNICAL[kind]
-            listed = [n for n in dictionary.not_approved.get(base, []) if n["pos"] == pos]
+            entries = dictionary.not_approved.get(base, [])
+            listed = [n for n in entries if n["pos"] == pos]
             if listed:
                 found.append((rule, '"%s" is a technical %s in a word list. Use it only with'
                               ' its technical meaning. %s' % (word, name, " ".join(
                                   "As %s (%s) with a different meaning, %s" % (
                                       base, pos, replacement(n)) for n in listed))))
+            elif own and entries:
+                found.append((rule, '"%s" is a technical %s in the word list of the user. Use it'
+                              ' only as a %s. %s' % (word, name, name, " ".join(
+                                  "As %s (%s), %s" % (base, n["pos"], replacement(n))
+                                  for n in entries))))
         return found
 
     def validate(self, dictionary):
@@ -394,14 +406,6 @@ class ProjectWords:
                    for a in dictionary.approved.get(word, [])):
                 findings.append(Finding("ERROR", rule, line, '"%s" is an approved %s in the'
                                         ' dictionary. Remove it from this list.' % (word, name)))
-                continue
-            listed = dictionary.not_approved.get(word, [])
-            if listed and all(n["pos"] != pos for n in listed):
-                findings.append(Finding("REVIEW", rule, line, '"%s": the dictionary gives this'
-                                        ' word only as %s. A technical %s must be a %s. Use it'
-                                        ' only as a %s.' % (
-                                            word, ", ".join("(%s)" % n["pos"] for n in listed),
-                                            name, name, name)))
         return findings
 
 
@@ -819,7 +823,7 @@ def main(argv=None):
                 print("No word list at %s." % path)
                 return 2
             if path.exists():
-                lists.append((path, ProjectWords.parse(read_file(path)), own))
+                lists.append((path, ProjectWords.parse(read_file(path), own), own))
         words = ProjectWords([e for _, part, _ in lists for e in part.entries])
         if args.lookup:
             for word in args.lookup:

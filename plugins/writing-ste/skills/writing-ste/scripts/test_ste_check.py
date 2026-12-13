@@ -353,17 +353,26 @@ class ProjectWordsTest(unittest.TestCase):
                 self.assertEqual(r.rule, "1.12")
                 self.assertIn("ZORP (v)", r.message)
 
-    def test_technical_noun_that_the_dictionary_does_not_approve_only_as_an_adjective_is_permitted(self):
+    def test_noun_of_the_general_list_that_the_dictionary_gives_as_an_adjective_has_no_finding(self):
         self.assertEqual(check("Remove the trel.", WORDS + "| trel | TN | 19 | | |\n"), [])
+
+    def test_noun_of_the_user_that_the_dictionary_gives_as_an_adjective_needs_review_in_the_text(self):
+        words = ProjectWords.parse(WORDS + "| trel | TN | 19 | | |\n", own=True)
+        [r] = check_text("Remove the cap.\n\nRemove the trel.", DICTIONARY, words)
+        self.assertEqual((r.level, r.rule, r.line), ("REVIEW", "1.5", 3))
+        self.assertIn("only as a noun", r.message)
+        self.assertIn("WUB (adj)", r.message)
+
+    def test_word_of_the_user_without_a_dictionary_entry_has_no_finding(self):
+        words = ProjectWords.parse(WORDS, own=True)
+        self.assertEqual(check_text("Commit the Slack token.", DICTIONARY, words), [])
 
     def test_valid_list_has_no_findings(self):
         self.assertEqual(ProjectWords.parse(WORDS).validate(DICTIONARY), [])
 
-    def test_technical_noun_that_the_dictionary_gives_as_an_adjective_needs_review(self):
+    def test_list_has_no_finding_for_a_noun_that_the_dictionary_gives_as_an_adjective(self):
         words = WORDS + "| trel | TN | 19 | | |\n"
-        [r] = ProjectWords.parse(words).validate(DICTIONARY)
-        self.assertEqual(r.level, "REVIEW")
-        self.assertIn("(adj)", r.message)
+        self.assertEqual(ProjectWords.parse(words, own=True).validate(DICTIONARY), [])
 
     def test_technical_noun_that_is_an_approved_noun_is_an_error(self):
         words = WORDS + "| valve | TN | 1 | | |\n"
@@ -685,17 +694,30 @@ class WordListsTest(unittest.TestCase):
                 self.assertEqual(code, 0, out)
 
     def test_only_the_word_list_of_the_user_gives_findings(self):
-        code, out = self.run_lists("Remove the cap.\n", HEADER + "| valve | TN | 1 | | |\n",
-                                   HEADER + "| trel | TN | 19 | | |\n")
-        self.assertEqual(code, 0, out)
+        row = "| valve | TN | 1 | | |\n"
+        code, out = self.run_lists("Remove the cap.\n", HEADER + row, HEADER + row)
+        self.assertEqual(code, 1, out)
         self.assertNotIn("general.md", out)
-        self.assertIn("ste-word-list.md: 0 errors, 1 item to review", out)
-        self.assertIn("  3: REVIEW Rule 1.5", out)
+        self.assertIn("ste-word-list.md: 1 error, 0 items to review", out)
+        self.assertIn("  3: ERROR Rule 1.5", out)
 
     def test_word_list_of_the_user_without_findings_does_not_show(self):
         code, out = self.run_lists("Remove the cap.\n", HEADER, HEADER + "| token | TN | 19 | | |\n")
         self.assertEqual(code, 0, out)
         self.assertNotIn("ste-word-list.md", out)
+
+    def test_review_of_a_word_of_the_user_shows_at_the_line_of_the_text(self):
+        code, out = self.run_lists("Remove the cap.\n\nRemove the trel.\n", HEADER,
+                                   HEADER + "| trel | TN | 19 | | |\n")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("ste-word-list.md", out)
+        self.assertIn("  3: REVIEW Rule 1.5", out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 0 errors, 1 item to review.")
+
+    def test_word_of_the_general_list_gives_no_review_for_a_different_part_of_speech(self):
+        code, out = self.run_lists("Remove the trel.\n", HEADER + "| trel | TN | 19 | | |\n", HEADER)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 0 errors, 0 items to review.")
 
     def test_word_list_that_is_not_utf8_gives_exit_code_2(self):
         bad = b"\xff" + HEADER.encode()

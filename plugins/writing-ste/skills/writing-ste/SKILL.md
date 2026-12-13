@@ -11,7 +11,7 @@ allowed-tools:
 
 !`python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --status --data "${CLAUDE_PLUGIN_DATA}"`
 
-Examine the status above before you do the procedure:
+Examine this status before you do the procedure:
 
 - If the status starts with `OK`, do the procedure.
 - If the status has a `NOTE` about the dictionary file, do the procedure. Then show the `NOTE` to the user.
@@ -22,20 +22,65 @@ Examine the status above before you do the procedure:
 
 ## About STE
 
-ASD-STE100 Simplified Technical English (STE) has rules and a dictionary of approved words. The checker `scripts/ste_check.py` finds many errors, but not all of them. You must also examine the meaning of each word and the structure of each sentence.
+ASD-STE100 Simplified Technical English (STE) has rules and a dictionary of approved words. STE makes a text easy to read for a person who knows only some English. Each word has one meaning and one part of speech. Each sentence is short and gives one instruction or one fact.
+
+The checker `scripts/ste_check.py` finds the errors that a script can find, for example words that are not approved and long sentences. It cannot find if a word has its approved meaning, or if a sentence tells the reader the correct information. Thus, a text with 0 errors can be incorrect STE. The checker is an aid. You must also examine the meaning of each word and the structure of each sentence.
+
+## Which Text Must Obey STE
+
+- The rules are for the text that the user or the project wants in STE. Your other messages to the user do not have to obey STE, unless the user or the project tells you that they must.
+- Put each text that you must not change between backticks. Examples: commands, file names, code, and messages of a program. Put the words of a different person and the labels of a UI between `"` characters. The checker does not examine these texts. It also does not examine a code example that starts with a line of three backticks. It examines all the other text of a Markdown file: the titles, the paragraphs, the lists, and the tables.
+- Do not put a word between backticks or `"` characters only to remove an error. Then the reader gets a word that is not STE, and the checker cannot find it.
+- When you change a text into STE, keep all the information of the text. STE changes the words and the sentences. It does not remove facts, steps, values, or warnings. After the change, compare the text with the initial text.
+- You can remove words that give no information, if STE has no approved words for them. An example is "don't panic".
 
 ## Procedure
 
-1. Write the text in Markdown. Obey the rules in the table of this file.
-2. Put each text that you must not change between backticks. Examples: commands, file names, code, and messages that are not in STE. The checker does not examine this text.
-3. To find if a word is approved, and its alternatives, use this command: `python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" --lookup WORD`
-4. To do the STE check, use this command: `python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" FILE`
-5. Correct each `ERROR`:
-   - If a word is not approved, use an alternative that the checker gives. If the meaning changes, write a different sentence (rule 9.1).
-   - If a word is a technical noun or a technical verb, add it to the word list of the user. Write its category (rule 1.5 or rule 1.12). Tell the user which words you added.
-6. Examine each `REVIEW` item. Make sure that the word has its approved meaning and part of speech.
+1. Find the text that must obey STE. If you change a text, read all of it first.
+2. If you are not sure that a word is approved, find its status. The command gives the approved meanings, the notes, and the alternatives of each word. One command can have many words: `python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" --lookup WORD WORD`
+3. Write the text in Markdown. Obey the rules in the section "Rules".
+4. Do the STE check: `python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" FILE`
+5. Correct each `ERROR`. Refer to the section "How to Correct an Error". Do steps 4 and 5 again until the checker shows 0 errors.
+6. Examine each `REVIEW` item. Refer to the section "How to Examine a `REVIEW` Item".
 7. Do the checks in the section "Checks that the Checker Cannot Do".
-8. Do steps 4 to 7 again until the checker shows 0 errors. Then show the text or publish it.
+8. If you changed the text in step 6 or step 7, do the STE check again. Make sure that it shows 0 errors. Examine the `REVIEW` items that are new.
+9. Give the text to the user. If the text is in a file, the path of the file is sufficient. Then tell the user these items:
+   - The words that you added to the word list of the user, with the type and the category of each word.
+   - Each `REVIEW` item or sentence for which you are not sure that the text is correct.
+   - The information that you removed or added.
+   - If you changed a text, the titles of sections that you changed. A link to a section with a new title does not operate.
+
+## How to Correct an Error
+
+| Error | Correction |
+|---|---|
+| A word is not approved, and the checker gives alternatives | Use an alternative that has the same meaning in your sentence. If no alternative has that meaning, write a different sentence (rule 9.1). |
+| A word is not in the dictionary or the word lists | Do the three steps below this table. |
+| The "-ing" form of a verb | Write the sentence with a different verb form. For example, write "After you install the app", not "After installing the app". |
+| A sentence has too many words | Make two sentences, or make a vertical list. Do not remove information. |
+| A paragraph has too many sentences | Make one paragraph for each subject. |
+
+For a word that is not in the dictionary or the word lists, do these steps in sequence:
+
+1. Find an approved word that has the same meaning. Use `--lookup` for the words that you think are possible. Most words of general English have an approved alternative.
+2. Find if the word can be a technical noun or a technical verb:
+   - A technical noun is the name of an item. A category of rule 1.5 must have such items.
+   - A technical verb is a verb for which no approved verb gives the same instruction. A category of rule 1.12 must have such verbs.
+3. If the word is a technical noun or a technical verb, add it to the word list of the user. Refer to the section "Word Lists". If it is not, write the sentence with different words.
+
+A word that the dictionary gives as not approved can be a technical noun or a technical verb. This is correct only if the word is the name of an item or of an operation, and the alternatives do not give that meaning. An example is "load" in the general word list: the alternatives do not tell a computer to read a program into its memory. For such a word, the checker shows a `REVIEW` item in each text.
+
+Do not add a word to a word list only to remove an error. All the projects of the user use the word list. After you add a word, the checker accepts that word in all the texts, and the error stays in them. Do not make a multi-word noun only to make the checker accept one of its words. For example, do not add "shared computer" because "shared" is an error.
+
+## How to Examine a `REVIEW` Item
+
+A `REVIEW` item is a word that can be correct or incorrect. The checker cannot find which. Most `REVIEW` items are correct text. Thus, the result that you must get is 0 errors, not 0 `REVIEW` items. If the text is correct, do not change it: the `REVIEW` item stays in the output of the subsequent checks.
+
+| Rule in the item | Instruction |
+|---|---|
+| 1.2 | The word has only one approved part of speech. Make sure that each line in the item uses the word as that part of speech. For example, "test" is only a noun: write "Do a test of the script", not "Test the script". |
+| 1.3 | The word has only one approved meaning, or the dictionary has a note about it. Make sure that the word has this meaning in each line. If not, use the word that the item gives. |
+| 1.5, 1.12 | The word is in a word list, and the dictionary also gives the word. Use it only with the meaning that it has in the word list. Use a technical noun only as a noun, and a technical verb only as a verb. |
 
 ## Word Lists
 

@@ -50,6 +50,16 @@ The checker `scripts/ste_check.py` finds the errors that a script can find, for 
    - The information that you removed or added.
    - If you changed a text, the titles of sections that you changed. A link to a section with a new title does not operate.
 
+The output of the checker has one line for each file. Below it are the errors and the `REVIEW` items of that file. The number at the start of each item is the line in the file:
+
+```text
+docs/install.md: 1 error, 14 items to review
+  12: ERROR Rule 1.1: "frobnicate" is not in the dictionary or the word lists.
+STE check: 1 error, 14 items to review.
+```
+
+If a text has errors, the exit code of the checker is 1.
+
 ## How to Correct an Error
 
 | Error | Correction |

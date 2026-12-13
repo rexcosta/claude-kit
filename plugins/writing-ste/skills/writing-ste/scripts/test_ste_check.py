@@ -531,6 +531,20 @@ class MainTest(unittest.TestCase):
                             + (list(options) or [str(tmp / "text.md")]))
         return code, out.getvalue()
 
+    def run_texts(self, texts, *options):
+        """Do the checker with one file for each text. Give the exit code and the output."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "dictionary.json").write_text(json.dumps(DATA), encoding="utf-8")
+            (tmp / "words.md").write_text(WORDS, encoding="utf-8")
+            (tmp / "general.md").write_text("", encoding="utf-8")
+            paths = []
+            for k, text in enumerate(texts, 1):
+                paths.append(tmp / ("text%d.md" % k))
+                paths[-1].write_text(text, encoding="utf-8")
+            return run("--dictionary", str(tmp / "dictionary.json"), "--words", str(tmp / "words.md"),
+                       "--general-words", str(tmp / "general.md"), *options, *map(str, paths))
+
     def test_lookup_gives_the_status_of_each_word(self):
         code, out = self.run_main("", "--lookup", "flarn", "valve", "Slack", "frob")
         self.assertEqual(code, 0)
@@ -567,7 +581,20 @@ class MainTest(unittest.TestCase):
     def test_exit_code_is_1_and_the_error_shows_file_and_line(self):
         code, out = self.run_main("Remove the cap.\n\nFrobnicate it.\n")
         self.assertEqual(code, 1)
-        self.assertIn("text.md:3:", out)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].endswith("text.md: 1 error, 0 items to review"), out)
+        self.assertTrue(lines[1].startswith("  3: ERROR Rule 1.1: "), out)
+
+    def test_file_name_shows_one_time_above_its_findings(self):
+        _, out = self.run_main("Frobnicate it.\n\nFlarn it.\n")
+        self.assertEqual(out.count("text.md"), 1, out)
+
+    def test_each_file_has_a_line_with_its_totals(self):
+        code, out = self.run_texts(["Frobnicate it.\n", "Remove the cap.\n"])
+        self.assertEqual(code, 1)
+        self.assertIn("text1.md: 1 error, 0 items to review", out)
+        self.assertIn("text2.md: 0 errors, 0 items to review", out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 1 error, 0 items to review.")
 
     def test_lookup_of_a_restricted_word_without_alternatives_gives_the_dictionary_page(self):
         _, out = self.run_main("", "--lookup", "zerb")
@@ -644,8 +671,13 @@ class WordListsTest(unittest.TestCase):
                                    HEADER + "| trel | TN | 19 | | |\n")
         self.assertEqual(code, 0, out)
         self.assertNotIn("general.md", out)
-        self.assertIn("ste-word-list.md:3: REVIEW", out)
-        self.assertIn("STE check: 0 errors, 1 items to review.", out)
+        self.assertIn("ste-word-list.md: 0 errors, 1 item to review", out)
+        self.assertIn("  3: REVIEW Rule 1.5", out)
+
+    def test_word_list_of_the_user_without_findings_does_not_show(self):
+        code, out = self.run_lists("Remove the cap.\n", HEADER, HEADER + "| token | TN | 19 | | |\n")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("ste-word-list.md", out)
 
     def test_word_list_that_is_not_utf8_gives_exit_code_2(self):
         bad = b"\xff" + HEADER.encode()

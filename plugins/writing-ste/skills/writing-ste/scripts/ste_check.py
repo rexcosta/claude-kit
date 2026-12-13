@@ -19,8 +19,10 @@ data folder). All projects use the same two word lists. The checker gives findin
 only for the word list of the user: the tests of the plugin examine the general list.
 
 Each finding is an ERROR (the text does not obey a rule) or a REVIEW item (a
-person must examine the word: its part of speech or its meaning). The exit code
-is 1 if there are errors, 0 if there are none, and 2 for a usage error.
+person must examine the word: its part of speech or its meaning). The output
+has one line for each file with its totals, then the findings of the file. The
+exit code is 1 if there are errors, 0 if there are none, and 2 for a usage
+error.
 """
 import argparse
 import json
@@ -754,6 +756,15 @@ def check_text(text, dictionary, words):
     return sorted(findings, key=lambda f: (f.line or 0, f.level, f.rule))
 
 
+def count_text(count, name):
+    """Return a count with its noun: "1 error" or "2 errors"."""
+    return "%d %s%s" % (count, name, "" if count == 1 else "s")
+
+
+def totals(errors, reviews):
+    return "%s, %s to review" % (count_text(errors, "error"), count_text(reviews, "item"))
+
+
 class ReadError(Exception):
     """The checker cannot read a file. The text tells why."""
 
@@ -815,19 +826,23 @@ def main(argv=None):
         print(e)
         return 2
     # The user cannot change the general word list, so only their own list gives findings.
-    results = [(path, part.validate(dictionary)) for path, part, own in lists if own]
-    results += [(path, check_text(text, dictionary, words)) for path, text in texts]
+    # A word list shows only if it has findings. Each text shows always.
+    results = [(path, part.validate(dictionary), False) for path, part, own in lists if own]
+    results += [(path, check_text(text, dictionary, words), True) for path, text in texts]
     errors = reviews = 0
     unknown = False
-    for path, findings in results:
+    for path, findings, always in results:
+        file_errors = sum(f.level == "ERROR" for f in findings)
+        if always or findings:
+            print("%s: %s" % (path, totals(file_errors, len(findings) - file_errors)))
         for f in findings:
-            print("%s:%s: %s Rule %s: %s" % (path, f.line, f.level, f.rule, f.message))
-            errors += f.level == "ERROR"
-            reviews += f.level == "REVIEW"
+            print("  %s: %s Rule %s: %s" % (f.line, f.level, f.rule, f.message))
             unknown = unknown or UNKNOWN in f.message
+        errors += file_errors
+        reviews += len(findings) - file_errors
     if unknown:
         print(UNKNOWN_HELP)
-    print("STE check: %d errors, %d items to review." % (errors, reviews))
+    print("STE check: %s." % totals(errors, reviews))
     return 1 if errors else 0
 
 

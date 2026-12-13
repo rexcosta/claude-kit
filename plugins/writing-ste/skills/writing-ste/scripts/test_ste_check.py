@@ -31,6 +31,7 @@ DATA = {
         approved("you", "pron"), approved("can", "v"),
         approved("glim", "prep", meaning="Near a blue valve", restricted=True,
                  other_meanings=["GLOM (adv)", "GLUM (prep)"]),
+        approved("zerb", "prep", meaning="Near a green box", restricted=True, page="2-1-Z9"),
         approved("plim", "n", note="Do not use this \ufffc word for the cap."),
         approved("be", "v", ["is", "was", "are", "were"]),
         approved("close", "v", ["closes", "closed"]),
@@ -296,6 +297,11 @@ class WordTest(unittest.TestCase):
         self.assertEqual((r.level, r.rule), ("REVIEW", "1.3"))
         self.assertIn("Near a blue valve", r.message)
 
+    def test_restricted_word_without_alternatives_gives_the_dictionary_page(self):
+        [r] = check("It is zerb the valve.")
+        self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", r.message)
+        self.assertNotIn("use:", r.message)
+
     def test_object_character_of_the_pdf_file_is_not_in_a_finding(self):
         [r] = check("Remove the plim.")
         self.assertIn("Do not use this word for the cap.", r.message)
@@ -548,6 +554,11 @@ class MainTest(unittest.TestCase):
         code, out = self.run_main("Remove the cap.\n\nFrobnicate it.\n")
         self.assertEqual(code, 1)
         self.assertIn("text.md:3:", out)
+
+    def test_lookup_of_a_restricted_word_without_alternatives_gives_the_dictionary_page(self):
+        _, out = self.run_main("", "--lookup", "zerb")
+        self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", out)
+        self.assertNotIn("use: .", out)
 
     def test_file_that_the_checker_cannot_read_gives_exit_code_2(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -183,10 +183,8 @@ class Dictionary:
             found.append(("1.2", message))
         for e in entries:
             if e.get("restricted"):
-                found.append(("1.3", '"%s" (%s) is approved only with the meaning "%s".'
-                              ' For other meanings, use: %s.' % (
-                                  word, e["pos"], e["meaning"],
-                                  ", ".join(e["other_meanings"]) or "see dictionary page " + e["page"])))
+                found.append(("1.3", '"%s" (%s) is approved only with the meaning "%s". %s' % (
+                    word, e["pos"], e["meaning"], other_meanings(e))))
             if e.get("note"):
                 found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], e["note"])))
         return found
@@ -200,6 +198,13 @@ class Dictionary:
 def clean(text):
     """Return a text of the dictionary without the object characters of the PDF file."""
     return " ".join((text or "").replace("\ufffc", " ").split())
+
+
+def other_meanings(entry):
+    """Tell which words to use for the other meanings of a word with a restricted meaning."""
+    if entry.get("other_meanings"):
+        return "For other meanings, use: %s." % ", ".join(entry["other_meanings"])
+    return "For other meanings, refer to dictionary page %s." % entry["page"]
 
 
 def replacement(entry):
@@ -579,7 +584,7 @@ def describe(key, dictionary, words):
             if e.get("forms"):
                 text += " Forms: %s." % ", ".join(e["forms"])
             if e.get("restricted"):
-                text += " For other meanings, use: %s." % ", ".join(e["other_meanings"])
+                text += " " + other_meanings(e)
             if e.get("note"):
                 text += " " + e["note"]
             parts.append(text)

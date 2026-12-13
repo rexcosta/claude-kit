@@ -61,13 +61,16 @@ claude plugin install writing-ste --marketplace rexcosta/claude-kit
 
 - To make Claude write a text in STE, write "keep ASD-STE100" in your message.
 - To do the STE check of a file, write `Do the STE check of FILE` in the session.
+- To get only the errors of a file, write `Do the STE check of FILE. Do not change the file.` in the session. Then Claude does not change the file or the word list of the user. For each error, Claude gives you the line, the rule, and the text to write.
 - To find if a word is approved, and its alternatives, write `Is WORD an approved STE word?` in the session.
 
 ## Add a Word
 
 Claude adds the technical nouns and the technical verbs to the word list of the user. This list is `~/.claude/plugins/data/writing-ste-claude-kit/ste-word-list.md`. All your projects use this list.
 
-To add a word, write `Add WORD to my STE word list` in the session.
+To add a word, write `Add WORD to my STE word list` in the session. Claude adds the word only if it is a technical noun or a technical verb. If STE has an approved word with the same meaning, Claude gives you that word.
+
+To change or to remove a word, change the file.
 
 ## Get a New Version of the Plugin
 

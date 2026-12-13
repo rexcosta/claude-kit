@@ -28,9 +28,14 @@ DATA = {
         approved("a", "art"), approved("the", "art"), approved("and", "conj"),
         approved("if", "conj"), approved("in", "prep"), approved("not", "adv"),
         approved("only", "adv"), approved("it", "pron"), approved("this", "pron"),
+        approved("then", "adv"),
         approved("you", "pron"), approved("can", "v"),
         approved("glim", "prep", meaning="Near a blue valve", restricted=True,
                  other_meanings=["GLOM (adv)", "GLUM (prep)"]),
+        approved("zerb", "prep", meaning="Near a green box", restricted=True, page="2-1-Z9"),
+        approved("plim", "n", note="Do not use this \ufffc word for the cap."),
+        approved("quib", "n", meaning="A small green box", note="Refer to part 9 for this word."),
+        approved("zobe", "v", ["zobes", "zobed"], note="For a red valve, use:", page="2-1-Z7"),
         approved("be", "v", ["is", "was", "are", "were"]),
         approved("close", "v", ["closes", "closed"]),
         approved("blip", "v", ["blips", "blipped"]),
@@ -219,6 +224,10 @@ class WordTest(unittest.TestCase):
         self.assertEqual((f.level, f.rule, f.line), ("ERROR", "1.1", 1))
         self.assertIn("ZORP (v)", f.message)
 
+    def test_finding_does_not_give_the_dictionary_page(self):
+        [f] = check("Flarn the valve.")
+        self.assertNotIn("dictionary page", f.message)
+
     def test_word_that_is_not_in_the_dictionary_is_an_error(self):
         [f] = check("Frobnicate the valve.")
         self.assertEqual((f.level, f.rule), ("ERROR", "1.1"))
@@ -295,6 +304,23 @@ class WordTest(unittest.TestCase):
         self.assertEqual((r.level, r.rule), ("REVIEW", "1.3"))
         self.assertIn("Near a blue valve", r.message)
 
+    def test_restricted_word_without_alternatives_gives_the_dictionary_page(self):
+        [r] = check("It is zerb the valve.")
+        self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", r.message)
+        self.assertNotIn("use:", r.message)
+
+    def test_object_character_of_the_pdf_file_is_not_in_a_finding(self):
+        [r] = check("Remove the plim.")
+        self.assertIn("Do not use this word for the cap.", r.message)
+
+    def test_note_that_gives_only_information_is_not_a_review_item(self):
+        self.assertEqual(check("Remove the quib."), [])
+
+    def test_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
+        [r] = check("If you zobe the cap, do not remove it.")
+        self.assertEqual((r.level, r.rule), ("REVIEW", "1.3"))
+        self.assertIn("For a red valve, use: refer to dictionary page 2-1-Z7.", r.message)
+
     def test_word_with_a_help_note_needs_review(self):
         [r] = check("If you vosk the cap, do not remove it.")
         self.assertEqual(r.level, "REVIEW")
@@ -328,17 +354,35 @@ class ProjectWordsTest(unittest.TestCase):
                 self.assertEqual(r.rule, "1.12")
                 self.assertIn("ZORP (v)", r.message)
 
-    def test_technical_noun_that_the_dictionary_does_not_approve_only_as_an_adjective_is_permitted(self):
+    def test_review_of_a_technical_word_gives_its_information(self):
+        words = WORDS + "| flarn | TV | 2c | | To move a file to a server |\n"
+        [r] = reviews(check("Flarn the valve.", words))
+        self.assertIn("(To move a file to a server)", r.message)
+
+    def test_review_of_a_technical_word_without_information_has_no_empty_parentheses(self):
+        [r] = reviews(check("Flarn the valve.", WORDS + "| flarn | TV | 2c | | |\n"))
+        self.assertNotIn("()", r.message)
+
+    def test_noun_of_the_general_list_that_the_dictionary_gives_as_an_adjective_has_no_finding(self):
         self.assertEqual(check("Remove the trel.", WORDS + "| trel | TN | 19 | | |\n"), [])
+
+    def test_noun_of_the_user_that_the_dictionary_gives_as_an_adjective_needs_review_in_the_text(self):
+        words = ProjectWords.parse(WORDS + "| trel | TN | 19 | | |\n", own=True)
+        [r] = check_text("Remove the cap.\n\nRemove the trel.", DICTIONARY, words)
+        self.assertEqual((r.level, r.rule, r.line), ("REVIEW", "1.5", 3))
+        self.assertIn("only as a noun", r.message)
+        self.assertIn("WUB (adj)", r.message)
+
+    def test_word_of_the_user_without_a_dictionary_entry_has_no_finding(self):
+        words = ProjectWords.parse(WORDS, own=True)
+        self.assertEqual(check_text("Commit the Slack token.", DICTIONARY, words), [])
 
     def test_valid_list_has_no_findings(self):
         self.assertEqual(ProjectWords.parse(WORDS).validate(DICTIONARY), [])
 
-    def test_technical_noun_that_the_dictionary_gives_as_an_adjective_needs_review(self):
+    def test_list_has_no_finding_for_a_noun_that_the_dictionary_gives_as_an_adjective(self):
         words = WORDS + "| trel | TN | 19 | | |\n"
-        [r] = ProjectWords.parse(words).validate(DICTIONARY)
-        self.assertEqual(r.level, "REVIEW")
-        self.assertIn("(adj)", r.message)
+        self.assertEqual(ProjectWords.parse(words, own=True).validate(DICTIONARY), [])
 
     def test_technical_noun_that_is_an_approved_noun_is_an_error(self):
         words = WORDS + "| valve | TN | 1 | | |\n"
@@ -401,6 +445,40 @@ class SentenceTest(unittest.TestCase):
     def test_table_cells_are_checked(self):
         [f] = check("| Valve | Cap |\n|---|---|\n| Frobnicate the valve. | Open it. |\n")
         self.assertEqual((f.rule, f.line), ("1.1", 3))
+
+
+class TwoInstructionsTest(unittest.TestCase):
+    def test_instruction_with_and_before_a_second_verb_needs_review(self):
+        [r] = check("Remove the cap.\n\nOpen the valve and remove the cap.")
+        self.assertEqual((r.level, r.rule, r.line), ("REVIEW", "5.2", 3))
+        self.assertIn('"and remove"', r.message)
+
+    def test_instruction_with_then_before_a_second_verb_needs_review(self):
+        [r] = check("Open the valve, then close it.")
+        self.assertEqual((r.level, r.rule), ("REVIEW", "5.2"))
+        self.assertIn('"then close"', r.message)
+
+    def test_second_verb_after_a_condition_needs_review(self):
+        [r] = check("If the light is open, remove the cap and close the valve.")
+        self.assertEqual((r.level, r.rule), ("REVIEW", "5.2"))
+
+    def test_and_between_two_nouns_has_no_finding(self):
+        self.assertEqual(check("Remove the cap and the valve."), [])
+
+    def test_and_in_the_condition_has_no_finding(self):
+        self.assertEqual(check("If you open the valve and remove the cap, close the box."), [])
+
+    def test_description_with_two_verbs_has_no_finding(self):
+        self.assertEqual(check("You can open the valve and remove the cap."), [])
+
+    def test_and_before_a_modal_verb_has_no_finding(self):
+        self.assertEqual(check("Remove the cap and can the valve."), [])
+
+    def test_and_before_the_last_word_has_no_finding(self):
+        self.assertEqual(check("Remove the cap and open."), [])
+
+    def test_text_in_parentheses_is_not_a_second_instruction(self):
+        self.assertEqual(check("Remove the cap (open and close it)."), [])
 
 
 class PunctuationTest(unittest.TestCase):
@@ -506,6 +584,20 @@ class MainTest(unittest.TestCase):
                             + (list(options) or [str(tmp / "text.md")]))
         return code, out.getvalue()
 
+    def run_texts(self, texts, *options):
+        """Do the checker with one file for each text. Give the exit code and the output."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "dictionary.json").write_text(json.dumps(DATA), encoding="utf-8")
+            (tmp / "words.md").write_text(WORDS, encoding="utf-8")
+            (tmp / "general.md").write_text("", encoding="utf-8")
+            paths = []
+            for k, text in enumerate(texts, 1):
+                paths.append(tmp / ("text%d.md" % k))
+                paths[-1].write_text(text, encoding="utf-8")
+            return run("--dictionary", str(tmp / "dictionary.json"), "--words", str(tmp / "words.md"),
+                       "--general-words", str(tmp / "general.md"), *options, *map(str, paths))
+
     def test_lookup_gives_the_status_of_each_word(self):
         code, out = self.run_main("", "--lookup", "flarn", "valve", "Slack", "frob")
         self.assertEqual(code, 0)
@@ -542,7 +634,55 @@ class MainTest(unittest.TestCase):
     def test_exit_code_is_1_and_the_error_shows_file_and_line(self):
         code, out = self.run_main("Remove the cap.\n\nFrobnicate it.\n")
         self.assertEqual(code, 1)
-        self.assertIn("text.md:3:", out)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].endswith("text.md: 1 error, 0 items to review"), out)
+        self.assertTrue(lines[1].startswith("  3: ERROR Rule 1.1: "), out)
+
+    def test_file_name_shows_one_time_above_its_findings(self):
+        _, out = self.run_main("Frobnicate it.\n\nFlarn it.\n")
+        self.assertEqual(out.count("text.md"), 1, out)
+
+    def test_each_file_has_a_line_with_its_totals(self):
+        code, out = self.run_texts(["Frobnicate it.\n", "Remove the cap.\n"])
+        self.assertEqual(code, 1)
+        self.assertIn("text1.md: 1 error, 0 items to review", out)
+        self.assertIn("text2.md: 0 errors, 0 items to review", out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 1 error, 0 items to review.")
+
+    def test_errors_option_shows_only_the_errors(self):
+        code, out = self.run_texts(["Frobnicate it. Blip the valve.\n"], "--errors")
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR Rule 1.1", out)
+        self.assertNotIn("REVIEW", out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 1 error, 1 item to review.")
+
+    def test_without_the_errors_option_the_review_items_show(self):
+        _, out = self.run_texts(["Frobnicate it. Blip the valve.\n"])
+        self.assertIn("REVIEW Rule 1.2", out)
+
+    def test_lookup_of_a_restricted_word_without_alternatives_gives_the_dictionary_page(self):
+        _, out = self.run_main("", "--lookup", "zerb")
+        self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", out)
+        self.assertNotIn("use: .", out)
+
+    def test_hyphen_reads_the_text_from_standard_input(self):
+        with mock.patch("sys.stdin", io.StringIO("Remove the cap.\n\nFrobnicate it.\n")):
+            code, out = self.run_main("", "-")
+        self.assertEqual(code, 1)
+        self.assertIn("(standard input): 1 error, 0 items to review", out)
+        self.assertIn("  3: ERROR Rule 1.1", out)
+
+    def test_lookup_gives_a_note_that_gives_only_information(self):
+        _, out = self.run_main("", "--lookup", "quib")
+        self.assertIn("A small green box. Refer to part 9 for this word.", out)
+
+    def test_lookup_of_a_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
+        _, out = self.run_main("", "--lookup", "zobe")
+        self.assertIn("For a red valve, use: refer to dictionary page 2-1-Z7.", out)
+
+    def test_lookup_gives_the_dictionary_page(self):
+        _, out = self.run_main("", "--lookup", "flarn")
+        self.assertIn("dictionary page 2-1-X1", out)
 
     def test_file_that_the_checker_cannot_read_gives_exit_code_2(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -598,12 +738,30 @@ class WordListsTest(unittest.TestCase):
                 self.assertEqual(code, 0, out)
 
     def test_only_the_word_list_of_the_user_gives_findings(self):
-        code, out = self.run_lists("Remove the cap.\n", HEADER + "| valve | TN | 1 | | |\n",
+        row = "| valve | TN | 1 | | |\n"
+        code, out = self.run_lists("Remove the cap.\n", HEADER + row, HEADER + row)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("general.md", out)
+        self.assertIn("ste-word-list.md: 1 error, 0 items to review", out)
+        self.assertIn("  3: ERROR Rule 1.5", out)
+
+    def test_word_list_of_the_user_without_findings_does_not_show(self):
+        code, out = self.run_lists("Remove the cap.\n", HEADER, HEADER + "| token | TN | 19 | | |\n")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("ste-word-list.md", out)
+
+    def test_review_of_a_word_of_the_user_shows_at_the_line_of_the_text(self):
+        code, out = self.run_lists("Remove the cap.\n\nRemove the trel.\n", HEADER,
                                    HEADER + "| trel | TN | 19 | | |\n")
         self.assertEqual(code, 0, out)
-        self.assertNotIn("general.md", out)
-        self.assertIn("ste-word-list.md:3: REVIEW", out)
-        self.assertIn("STE check: 0 errors, 1 items to review.", out)
+        self.assertNotIn("ste-word-list.md", out)
+        self.assertIn("  3: REVIEW Rule 1.5", out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 0 errors, 1 item to review.")
+
+    def test_word_of_the_general_list_gives_no_review_for_a_different_part_of_speech(self):
+        code, out = self.run_lists("Remove the trel.\n", HEADER + "| trel | TN | 19 | | |\n", HEADER)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 0 errors, 0 items to review.")
 
     def test_word_list_that_is_not_utf8_gives_exit_code_2(self):
         bad = b"\xff" + HEADER.encode()
@@ -632,13 +790,165 @@ class WordListsTest(unittest.TestCase):
         self.assertIn("subject (TN, category 15) is in a word list.", out)
         self.assertIn("subject (TN, category 19) is in a word list.", out)
 
+    def test_lookup_gives_the_information_of_a_word_of_a_list(self):
+        _, out = self.run_lists("", HEADER, HEADER + "| token | TN | 19 | | A secret of an API |\n",
+                                "--lookup", "token")
+        self.assertIn("token (TN, category 19) is in a word list. Information: A secret of an API.",
+                      out)
+
+    def test_lookup_gives_the_information_of_each_row_of_a_word(self):
+        rows = "| corv | TN | 19 | | A blue tool |\n| corv | TN | 19 | | A red box. |\n"
+        _, out = self.run_lists("", HEADER, HEADER + rows, "--lookup", "corv")
+        self.assertIn("Information: A blue tool.", out)
+        self.assertIn("Information: A red box.", out)
+        self.assertNotIn("box..", out)
+
     def test_lookup_gives_a_row_that_is_in_the_two_lists_one_time(self):
         row = "| token | TN | 19 | | |\n"
         _, out = self.run_lists("", HEADER + row, HEADER + row, "--lookup", "token")
         self.assertEqual(out.count("is in a word list"), 1, out)
 
 
+class AddTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        (self.data / "ste100-dictionary.json").write_text(json.dumps(DATA), encoding="utf-8")
+        (self.data / "general.md").write_text(HEADER + "| Slack | TN | 11 | | |\n",
+                                              encoding="utf-8")
+        self.list = self.data / "ste-word-list.md"
+
+    def add(self, *rows):
+        return run("--data", str(self.data), "--general-words", str(self.data / "general.md"),
+                   "--add", *rows)
+
+    def check(self, text):
+        (self.data / "text.md").write_text(text, encoding="utf-8")
+        return run("--data", str(self.data), "--general-words", str(self.data / "general.md"),
+                   str(self.data / "text.md"))
+
+    def rows(self):
+        """Return the rows of the list, without the two header lines of each table."""
+        lines = self.list.read_text(encoding="utf-8").splitlines()
+        return [line for line in lines if line.startswith("|")
+                and not line.startswith(("| Word", "|---", "| Type"))]
+
+    def test_add_makes_the_word_list_of_the_user(self):
+        code, out = self.add("token | TN | 19 | | A secret of an API")
+        self.assertEqual(code, 0, out)
+        text = self.list.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# STE Word List of the User\n"), text)
+        self.assertIn(HEADER + "| token | TN | 19 | | A secret of an API |\n", text)
+
+    def test_add_shows_the_file_and_the_row(self):
+        _, out = self.add("token | TN | 19")
+        self.assertIn(str(self.list), out)
+        self.assertIn("| token | TN | 19 | | |", out)
+
+    def test_added_word_is_permitted_in_a_text(self):
+        self.add("token | TN | 19", "frob | TV | 2c")
+        code, out = self.check("Frob the tokens.\n")
+        self.assertEqual(code, 0, out)
+
+    def test_add_accepts_a_row_with_pipes_at_the_start_and_the_end(self):
+        self.add("| corv | TN | 19 | corvi | The tool |")
+        self.assertEqual(self.rows(), ["| corv | TN | 19 | corvi | The tool |"])
+
+    def test_add_keeps_a_sorted_list_in_alphabetical_order(self):
+        self.list.write_text(HEADER + "| bazz | TN | 19 | | |\n| Dorp | TN | 19 | | |\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19", "Azz | TN | 19", "zub | TN | 19")
+        self.assertEqual([row.split("|")[1].strip() for row in self.rows()],
+                         ["Azz", "bazz", "corv", "Dorp", "zub"])
+
+    def test_add_puts_the_row_at_the_end_of_a_list_that_is_not_sorted(self):
+        self.list.write_text(HEADER + "| dorp | TN | 19 | | |\n| bazz | TN | 19 | | |\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19")
+        self.assertEqual([row.split("|")[1].strip() for row in self.rows()],
+                         ["dorp", "bazz", "corv"])
+
+    def test_add_keeps_the_text_before_and_after_the_table(self):
+        self.list.write_text("# Words\n\n" + HEADER + "| bazz | TN | 19 | | |\n\nThe end.\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19")
+        self.assertEqual(self.list.read_text(encoding="utf-8"),
+                         "# Words\n\n" + HEADER + "| bazz | TN | 19 | | |\n"
+                         "| corv | TN | 19 | | |\n\nThe end.\n")
+
+    def test_add_to_a_list_without_a_table_adds_the_table(self):
+        self.list.write_text("# Words\n\nNo words.\n", encoding="utf-8")
+        self.add("corv | TN | 19")
+        self.assertEqual(self.list.read_text(encoding="utf-8"),
+                         "# Words\n\nNo words.\n\n" + HEADER + "| corv | TN | 19 | | |\n")
+
+    def test_add_uses_the_columns_of_the_list(self):
+        self.list.write_text("| Type | Word | Note | Category |\n|---|---|---|---|\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19 | corvi | The tool")
+        self.assertEqual(self.rows(), ["| TN | corv | The tool | 19 |"])
+
+    def test_add_with_a_wrong_category_changes_nothing(self):
+        code, out = self.add("token | TN | 19", "corv | TN | 23")
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR Rule 1.5", out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_of_an_approved_word_is_an_error(self):
+        code, out = self.add("valve | TN | 6")
+        self.assertEqual(code, 1)
+        self.assertIn("approved noun", out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_without_a_category_is_an_error(self):
+        code, out = self.add("corv | TN")
+        self.assertEqual(code, 1)
+        self.assertIn("WORD | TYPE | CATEGORY", out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_of_a_word_that_is_in_a_list_changes_nothing(self):
+        code, out = self.add("slack | TN | 11")
+        self.assertEqual(code, 0, out)
+        self.assertIn('"slack" (TN) is in a word list', out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_of_the_same_word_two_times_adds_one_row(self):
+        self.add("corv | TN | 19", "Corv | TN | 19")
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_add_of_a_noun_and_a_verb_with_the_same_word_adds_two_rows(self):
+        self.add("corv | TN | 19", "corv | TV | 2c")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_add_gives_a_note_for_a_different_part_of_speech_in_the_dictionary(self):
+        code, out = self.add("trel | TN | 19")
+        self.assertEqual(code, 0, out)
+        self.assertIn('NOTE: "trel"', out)
+        self.assertIn("(adj)", out)
+        self.assertIn("only as a noun", out)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_add_gives_a_note_for_a_word_that_the_dictionary_does_not_approve(self):
+        code, out = self.add("flarn | TV | 2c")
+        self.assertEqual(code, 0, out)
+        self.assertIn('NOTE: "flarn"', out)
+        self.assertIn("ZORP (v)", out)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_add_to_a_file_that_the_checker_cannot_read_gives_exit_code_2(self):
+        self.list.write_bytes(b"\xff" + HEADER.encode())
+        code, out = self.add("corv | TN | 19")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", out)
+
+
 class GeneralWordListTest(unittest.TestCase):
+    def test_words_are_in_alphabetical_order(self):
+        words = ProjectWords.parse(GENERAL_WORDS.read_text(encoding="utf-8"))
+        names = [e["word"].casefold() for e in words.entries]
+        self.assertEqual(names, sorted(names))
+
     def test_forms_column_gives_only_the_forms_that_the_checker_cannot_make(self):
         words = ProjectWords.parse(GENERAL_WORDS.read_text(encoding="utf-8"))
         made = {"TN": plural_forms, "TV": regular_verb_forms}

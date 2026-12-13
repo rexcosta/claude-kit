@@ -1,8 +1,9 @@
 """Check a text against ASD-STE100 Simplified Technical English (STE).
 
 Usage:
-    python3 ste_check.py [--data FOLDER] [--words FILE] [--dictionary FILE] FILE...
+    python3 ste_check.py [--data FOLDER] [--errors] [--words FILE] [--dictionary FILE] FILE...
     python3 ste_check.py [--data FOLDER] --lookup WORD...
+    python3 ste_check.py [--data FOLDER] --add ROW...
     python3 ste_check.py [--data FOLDER] --status
 
 The data folder of the plugin (default: $CLAUDE_PLUGIN_DATA, or
@@ -10,19 +11,28 @@ The data folder of the plugin (default: $CLAUDE_PLUGIN_DATA, or
 ste100-dictionary.json. With --status, the checker does only the dictionary
 check: the output starts with OK or ERROR, and the exit code is always 0.
 
-The checker reads Markdown or plain text. It does not check front matter, code
-blocks, inline code, URLs, or text in quotation marks (rule 8.6: quoted text
-counts as one word). The checker reads two word lists of technical nouns (TN)
-and technical verbs (TV): the general word list of the plugin
-(data/ste-word-list.md) and the word list of the user (ste-word-list.md in the
-data folder). All projects use the same two word lists. The checker gives findings
-only for the word list of the user: the tests of the plugin examine the general list.
+The checker reads Markdown or plain text. If FILE is "-", it reads the text from
+standard input. It does not check front matter, code blocks, inline code, URLs,
+or text in quotation marks (rule 8.6: quoted text counts as one word). The
+checker reads two word lists of technical nouns (TN) and technical verbs (TV):
+the general word list of the plugin (data/ste-word-list.md) and the word list of
+the user (ste-word-list.md in the data folder). All projects use the same two
+word lists. Only the word list of the user gives findings: the tests of the plugin
+examine the general list.
 
 Each finding is an ERROR (the text does not obey a rule) or a REVIEW item (a
-person must examine the word: its part of speech or its meaning). The exit code
-is 1 if there are errors, 0 if there are none, and 2 for a usage error.
+person must examine the word or the sentence: the checker cannot find if it is
+correct). The output has one line for each file with its totals, then the
+findings of the file. With --errors, the REVIEW items do not show, but the totals
+include them. The exit code is 1 if there are errors, 0 if there are none, and 2
+for a usage error.
+
+With --add, the checker adds rows to the word list of the user. Each ROW is
+"WORD | TYPE | CATEGORY | FORMS | INFORMATION": the type is TN or TV, and the
+last two cells are optional. If one row is not correct, the list does not change.
 """
 import argparse
+import bisect
 import json
 import os
 import re
@@ -35,10 +45,20 @@ HERE = Path(__file__).resolve().parent
 PLUGIN_ID = "writing-ste-claude-kit"
 DICTIONARY_FILE = "ste100-dictionary.json"
 # Increase this number when a change of build_dictionary.py changes the dictionary file.
-BUILDER_VERSION = 2
+BUILDER_VERSION = 3
 WORDS_FILE = "ste-word-list.md"
 GENERAL_WORDS = HERE.parent / "data" / WORDS_FILE
 ASD_URL = "https://www.asd-ste100.org"
+STDIN_NAME = "(standard input)"  # the name of the text that "-" reads
+# The text of a new word list of the user, and the table that --add makes in a list.
+USER_LIST_START = """\
+# STE Word List of the User
+
+This list gives the technical nouns (TN) and the technical verbs (TV) of the user. \
+The STE checker reads this list and the general word list of the plugin.
+"""
+TABLE_HEADER = ["| Word | Type | Category | Forms | Information |", "|---|---|---|---|---|"]
+ROW_FORMAT = "WORD | TYPE | CATEGORY | FORMS | INFORMATION"
 
 INSTRUCTION_LIMIT = 20  # rule 5.1
 DESCRIPTION_LIMIT = 25  # rule 6.3
@@ -66,6 +86,10 @@ SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+(?=[\"“(\[]?[A-Z0-9" + OPAQUE + r"
 UNITS = {"mm", "cm", "m", "km", "in", "ft", "kg", "g", "mg", "lb", "l", "ml", "s",
          "ms", "min", "h", "kb", "mb", "gb", "tb", "hz", "khz", "mhz", "ghz", "v",
          "a", "w", "kw", "psi", "kpa", "bar", "ohms", "%"}
+# A note of the dictionary that tells how to use the word, or which word to use, gives a
+# REVIEW item. A note that only refers to a different text ("Refer to ...") or that gives a
+# permission ("You can also ...") shows only with --lookup: such a note is on frequent words.
+NOTE_REVIEW_RE = re.compile(r"(?:Do not|Use |For |Be accurate|This word)")
 # A modal verb has only one form: there is no "musts" and no "willed".
 MODAL_VERBS = {"can", "cannot", "could", "may", "might", "must", "shall", "should",
                "will", "would"}
@@ -152,6 +176,7 @@ class Dictionary:
         self.builder = builder if isinstance(builder, int) else 1
         self.approved, self.phrases, self.not_approved, self.verbs = {}, {}, {}, set()
         for e in data["approved"]:
+            e = dict(e, meaning=clean(e.get("meaning")), note=clean(e.get("note")))
             forms = [e["word"]] + list(e.get("forms") or [])
             if e["pos"] == "v" and not e.get("forms") and e["word"] not in MODAL_VERBS:
                 forms += regular_verb_forms(e["word"])
@@ -162,6 +187,7 @@ class Dictionary:
             if e["pos"] == "v":
                 self.verbs.add(e["word"].split()[0])
         for e in data["not_approved"]:
+            e = dict(e, note=clean(e.get("note")), alternatives=[clean(a) for a in e["alternatives"]])
             self.not_approved.setdefault(e["word"], []).append(e)
 
     def is_approved(self, word):
@@ -181,29 +207,51 @@ class Dictionary:
             found.append(("1.2", message))
         for e in entries:
             if e.get("restricted"):
-                found.append(("1.3", '"%s" (%s) is approved only with the meaning "%s".'
-                              ' For other meanings, use: %s.' % (
-                                  word, e["pos"], e["meaning"],
-                                  ", ".join(e["other_meanings"]) or "see dictionary page " + e["page"])))
-            if e.get("note"):
-                found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], e["note"])))
+                found.append(("1.3", '"%s" (%s) is approved only with the meaning "%s". %s' % (
+                    word, e["pos"], e["meaning"], other_meanings(e))))
+            if e.get("note") and NOTE_REVIEW_RE.match(e["note"]):
+                found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], note_text(e))))
         return found
 
-    def not_approved_message(self, word):
+    def not_approved_message(self, word, page=False):
         return '"%s" is not approved. %s' % (word, " ".join(
-            "As %s (%s), %s" % (word, n["pos"], replacement(n))
+            "As %s (%s), %s" % (word, n["pos"], replacement(n, page))
             for n in self.not_approved[word]))
 
 
-def replacement(entry):
-    """Tell how to replace a word that is not approved."""
+def clean(text):
+    """Return a text of the dictionary without the object characters of the PDF file."""
+    return " ".join((text or "").replace("\ufffc", " ").split())
+
+
+def note_text(entry):
+    """Return the note of a dictionary entry. If it stops at a colon, add the dictionary page."""
+    note = entry["note"]
+    if note.endswith(":"):  # the words after the colon are not in the file
+        note += " refer to dictionary page %s." % entry["page"]
+    return note
+
+
+def other_meanings(entry):
+    """Tell which words to use for the other meanings of a word with a restricted meaning."""
+    if entry.get("other_meanings"):
+        return "For other meanings, use: %s." % ", ".join(entry["other_meanings"])
+    return "For other meanings, refer to dictionary page %s." % entry["page"]
+
+
+def replacement(entry, page=False):
+    """Tell how to replace a word that is not approved.
+
+    page: also give the page of the dictionary. Only --lookup gives it, because a
+    finding of a check must be short.
+    """
     if entry["alternatives"]:
         text = "use: %s." % ", ".join(entry["alternatives"])
     elif entry.get("note"):
         text = entry["note"]
     else:
         text = "use a different word or construction."
-    return "%s See dictionary page %s." % (text, entry["page"])
+    return "%s See dictionary page %s." % (text, entry["page"]) if page else text
 
 
 def default_data_folder():
@@ -290,7 +338,8 @@ class ProjectWords:
                 add_form(form, self.single, self.phrases, e)
 
     @classmethod
-    def parse(cls, text):
+    def parse(cls, text, own=False):
+        """Return the words of a Markdown table. own: the text is the word list of the user."""
         entries, columns = [], None
         for number, line in enumerate(text.splitlines(), 1):
             s = line.strip()
@@ -315,7 +364,8 @@ class ProjectWords:
                 entries.append({
                     "word": word, "type": cell("type").upper(), "category": cell("category"),
                     "forms": [f.strip().lower() for f in cell("forms").split(",") if f.strip()],
-                    "line": number})
+                    "information": cell("information") or cell("note"),
+                    "line": number, "own": own})
         return cls(entries)
 
     def knows(self, word):
@@ -325,19 +375,35 @@ class ProjectWords:
         """Return the REVIEW findings for a word of the lists, as (rule, message).
 
         The dictionary can give a technical word as not approved with the same part
-        of speech. Then the word must have only its technical meaning.
+        of speech. Then the word must have only its technical meaning. The dictionary
+        can also give a word of the user only with a different part of speech. Then
+        the text must use the word only as a noun (TN) or only as a verb (TV).
         """
-        found = []
-        for base, kind in sorted({(e["word"].lower(), e["type"]) for e in self.single[word]}):
+        found, rows, meanings = [], {}, {}
+        for e in self.single[word]:
+            key = (e["word"].lower(), e["type"])
+            rows[key] = rows.get(key, False) or e.get("own", False)
+            text = (e.get("information") or "").rstrip(". ")
+            if text and text not in meanings.setdefault(key, []):
+                meanings[key].append(text)
+        for (base, kind), own in sorted(rows.items()):
             if kind not in TECHNICAL:
                 continue
             pos, name, rule = TECHNICAL[kind]
-            listed = [n for n in dictionary.not_approved.get(base, []) if n["pos"] == pos]
+            entries = dictionary.not_approved.get(base, [])
+            listed = [n for n in entries if n["pos"] == pos]
             if listed:
+                # The information of the word list tells which meaning is the technical one.
+                meaning = " (%s)" % "; ".join(meanings[(base, kind)]) if meanings.get((base, kind)) else ""
                 found.append((rule, '"%s" is a technical %s in a word list. Use it only with'
-                              ' its technical meaning. %s' % (word, name, " ".join(
+                              ' its technical meaning%s. %s' % (word, name, meaning, " ".join(
                                   "As %s (%s) with a different meaning, %s" % (
                                       base, pos, replacement(n)) for n in listed))))
+            elif own and entries:
+                found.append((rule, '"%s" is a technical %s in the word list of the user. Use it'
+                              ' only as a %s. %s' % (word, name, name, " ".join(
+                                  "As %s (%s), %s" % (base, n["pos"], replacement(n))
+                                  for n in entries))))
         return found
 
     def validate(self, dictionary):
@@ -361,16 +427,141 @@ class ProjectWords:
             if any(a["word"] == word and a["pos"] == pos
                    for a in dictionary.approved.get(word, [])):
                 findings.append(Finding("ERROR", rule, line, '"%s" is an approved %s in the'
-                                        ' dictionary. Remove it from this list.' % (word, name)))
-                continue
-            listed = dictionary.not_approved.get(word, [])
-            if listed and all(n["pos"] != pos for n in listed):
-                findings.append(Finding("REVIEW", rule, line, '"%s": the dictionary gives this'
-                                        ' word only as %s. A technical %s must be a %s. Use it'
-                                        ' only as a %s.' % (
-                                            word, ", ".join("(%s)" % n["pos"] for n in listed),
-                                            name, name, name)))
+                                        ' dictionary. Thus, it cannot be in a word list.'
+                                        % (word, name)))
         return findings
+
+    def has(self, word, kind):
+        """Tell if the lists have this word, or a form of it, with this type."""
+        key = " ".join(word.lower().split())
+        return any(e["type"] == kind for e in self.single.get(key, []))
+
+
+def table_cells(line):
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_row(row):
+    """Return the entry for a row that --add got, or None if it is not a row."""
+    cells = table_cells(row)
+    if not 3 <= len(cells) <= 5 or not all(cells[:3]):
+        return None
+    cells += [""] * (5 - len(cells))
+    return {"word": cells[0].strip("`* "), "type": cells[1].upper(), "category": cells[2],
+            "forms": [f.strip().lower() for f in cells[3].split(",") if f.strip()],
+            "information": cells[4], "line": None, "own": True}
+
+
+def find_table(lines):
+    """Return (column names, index of the first row, index after the last row), or None.
+
+    The table is the first one with the columns "Word" and "Type", as in ProjectWords.parse.
+    """
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            continue
+        names = [c.lower() for c in table_cells(line)]
+        if "word" in names and "type" in names:
+            first = i + 1
+            if first < len(lines) and all(SEPARATOR_CELL_RE.match(c)
+                                          for c in table_cells(lines[first]) if c):
+                first += 1
+            end = first
+            while end < len(lines) and lines[end].strip().startswith("|"):
+                end += 1
+            return names, first, end
+    return None
+
+
+def add_rows(text, entries):
+    """Return the text of a word list with a row for each entry, and the rows.
+
+    A list in alphabetical order stays in that order. If the list has a different
+    order, the rows go to the end of the table. A list without a table gets one.
+    """
+    lines = text.splitlines()
+    table = find_table(lines)
+    if table is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([""] if lines else []) + TABLE_HEADER
+        table = [c.lower() for c in table_cells(TABLE_HEADER[0])], len(lines), len(lines)
+    columns, first, end = table
+    column = columns.index("word")
+    keys = [(table_cells(line) + [""] * len(columns))[column].strip("`* ").casefold()
+            for line in lines[first:end]]
+    in_order = keys == sorted(keys)
+    rows = []
+    for e in entries:
+        values = {"word": e["word"], "type": e["type"], "category": e["category"],
+                  "forms": ", ".join(e["forms"]), "information": e["information"],
+                  "note": e["information"]}
+        cells = [values.get(name, "") for name in columns]
+        rows.append("|" + "|".join(" %s " % c if c else " " for c in cells) + "|")
+        key = e["word"].casefold()
+        k = bisect.bisect_right(keys, key) if in_order else len(keys)
+        keys.insert(k, key)
+        lines.insert(first + k, rows[-1])
+    return "\n".join(lines) + "\n", rows
+
+
+def add_notes(entry, dictionary):
+    """Return the NOTE lines for a new word that the dictionary also gives."""
+    pos, name, _ = TECHNICAL[entry["type"]]
+    word = entry["word"].lower()
+    listed = dictionary.not_approved.get(word, [])
+    same = [n for n in listed if n["pos"] == pos]
+    if same:
+        return ['NOTE: "%s": the dictionary gives this word as a %s that is not approved. %s'
+                ' Use the word only with the meaning that it has in the word list.' % (
+                    entry["word"], name, " ".join(
+                        "As %s (%s), %s" % (word, n["pos"], replacement(n)) for n in same))]
+    if listed:
+        return ['NOTE: "%s": the dictionary gives this word only as %s. Use it only as a %s.' % (
+            entry["word"], ", ".join("(%s)" % n["pos"] for n in listed), name)]
+    return []
+
+
+def add_words(rows, dictionary, words, path):
+    """Add the rows to the word list of the user at path. Return the exit code.
+
+    If one row is not correct, the list does not change.
+    """
+    entries, errors = [], []
+    for row in rows:
+        entry = parse_row(row)
+        if entry is None:
+            errors.append('ERROR: "%s" is not a row. Write each row as "%s".' % (row, ROW_FORMAT))
+        else:
+            entries.append(entry)
+    errors += ["ERROR Rule %s: %s" % (f.rule, f.message)
+               for f in ProjectWords(entries).validate(dictionary) if f.level == "ERROR"]
+    if errors:
+        print("\n".join(errors + ["The word list did not change."]))
+        return 1
+    new, notes, seen = [], [], set()
+    for e in entries:
+        key = (e["word"].casefold(), e["type"])
+        if key in seen:
+            continue
+        seen.add(key)
+        if words.has(e["word"], e["type"]):
+            notes.append('NOTE: "%s" (%s) is in a word list. The word list did not change for'
+                         ' this word.' % (e["word"], e["type"]))
+            continue
+        new.append(e)
+        notes += add_notes(e, dictionary)
+    if new:
+        text, added = add_rows(read_file(path) if path.exists() else USER_LIST_START, new)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError as e:
+            raise ReadError("The checker cannot write %s: %s." % (path, e.strerror)) from None
+        print("Added %s to %s:" % (count_text(len(added), "row"), path))
+        print("\n".join("  " + row for row in added))
+    print("\n".join(notes), end="\n" if notes else "")
+    return 0
 
 
 class Block:
@@ -564,20 +755,23 @@ def describe(key, dictionary, words):
     parts = []
     if words.knows(key):
         # A word can have more than one row, one for each meaning.
-        rows = {(e["word"], e["type"], e["category"]): None for e in words.single[key]}
-        parts += ["%s (%s, category %s) is in a word list." % row for row in rows]
+        rows = {(e["word"], e["type"], e["category"], (e.get("information") or "").rstrip(". ")): None
+                for e in words.single[key]}
+        parts += ["%s (%s, category %s) is in a word list.%s" % (
+            word, kind, category, " Information: %s." % text if text else "")
+            for word, kind, category, text in rows]
     if dictionary.is_approved(key):
         for e in {id(e): e for e in dictionary.approved[key]}.values():
             text = "%s (%s) is approved: %s." % (e["word"].upper(), e["pos"], e["meaning"])
             if e.get("forms"):
                 text += " Forms: %s." % ", ".join(e["forms"])
             if e.get("restricted"):
-                text += " For other meanings, use: %s." % ", ".join(e["other_meanings"])
+                text += " " + other_meanings(e)
             if e.get("note"):
-                text += " " + e["note"]
+                text += " " + note_text(e)
             parts.append(text)
     if key in dictionary.not_approved:
-        parts.append(dictionary.not_approved_message(key))
+        parts.append(dictionary.not_approved_message(key, page=True))
     if key in NUMBER_WORDS:
         parts.append('"%s" is a number: a technical noun of category 9 (rule 1.5).' % key)
     if parts:
@@ -670,6 +864,11 @@ def is_instruction(sentence, verbs):
     return False
 
 
+def preview(sentence):
+    """Return the start of a sentence, to show it in a finding."""
+    return " ".join(sentence.replace(OPAQUE, "`…`").replace(PAREN, "(…)").split())[:70]
+
+
 def check_length(sentence, line, verbs, findings):
     count = count_words(sentence)
     if is_instruction(sentence, verbs):
@@ -677,9 +876,27 @@ def check_length(sentence, line, verbs, findings):
     else:
         limit, rule, name = DESCRIPTION_LIMIT, "6.3", "description"
     if count > limit:
-        preview = " ".join(sentence.replace(OPAQUE, "`…`").replace(PAREN, "(…)").split())
         findings.append(Finding("ERROR", rule, line, 'This %s has %d words. The limit is %d.'
-                                ' "%s"' % (name, count, limit, preview[:70])))
+                                ' "%s"' % (name, count, limit, preview(sentence))))
+
+
+def second_instruction(sentence, verbs):
+    """Return the words that start a second instruction in an instruction, or "".
+
+    An example is "and remove" in "Open the valve and remove the cap." The verb must
+    have a word after it: in "Examine the cap and seal.", "seal" is a noun. The words
+    before the first comma of "If ..., do ..." are the condition, not an instruction.
+    """
+    if not is_instruction(sentence, verbs):
+        return ""
+    words = [w.lower() for w in WORD_RE.findall(sentence)]
+    if words[0] not in verbs:
+        words = [w.lower() for w in WORD_RE.findall(sentence.split(",", 1)[1])]
+    for i in range(1, len(words) - 2):
+        if (words[i] in ("and", "then") and words[i + 1] in verbs
+                and words[i + 1] not in MODAL_VERBS):
+            return "%s %s" % (words[i], words[i + 1])
+    return ""
 
 
 def check_text(text, dictionary, words):
@@ -715,6 +932,13 @@ def check_text(text, dictionary, words):
             outer, inner = without_parentheses(sentence)
             for part in [outer] + inner:
                 check_length(part, line, verbs, findings)
+            second = second_instruction(outer, verbs)
+            if second:
+                findings.append(Finding("REVIEW", "5.2", line, 'This sentence can have two'
+                                        ' instructions ("%s"). Write one instruction in each'
+                                        ' sentence. One sentence is correct only if the person'
+                                        ' does the steps at the same time. "%s"'
+                                        % (second, preview(outer))))
             count += 1
         if block.kind == "paragraph" and count > PARAGRAPH_LIMIT:
             findings.append(Finding("ERROR", "6.6", block.lines[0][0], "This paragraph has %d"
@@ -724,6 +948,15 @@ def check_text(text, dictionary, words):
             message += " (lines %s)" % ", ".join(map(str, numbers))
         findings.append(Finding(level, rule, numbers[0], message))
     return sorted(findings, key=lambda f: (f.line or 0, f.level, f.rule))
+
+
+def count_text(count, name):
+    """Return a count with its noun: "1 error" or "2 errors"."""
+    return "%d %s%s" % (count, name, "" if count == 1 else "s")
+
+
+def totals(errors, reviews):
+    return "%s, %s to review" % (count_text(errors, "error"), count_text(reviews, "item"))
 
 
 class ReadError(Exception):
@@ -754,52 +987,65 @@ def main(argv=None):
                         help="word list of the user (default: FOLDER/%s)" % WORDS_FILE)
     parser.add_argument("--lookup", nargs="+", metavar="WORD",
                         help="show the status, meaning, and alternatives of words")
+    parser.add_argument("--errors", action="store_true",
+                        help="show only the errors, not the items to review")
+    parser.add_argument("--add", nargs="+", metavar="ROW",
+                        help='add rows to the word list of the user: "%s"' % ROW_FORMAT)
     args = parser.parse_args(argv)
     data = Path(args.data) if args.data else default_data_folder()
     if args.status:
         print(status(data))
         return 0
-    if not args.files and not args.lookup:
-        parser.error("give one or more files, or --lookup WORD")
+    if not args.files and not args.lookup and not args.add:
+        parser.error("give one or more files, --lookup WORD, or --add ROW")
     try:
         dictionary = load_dictionary(Path(args.dictionary) if args.dictionary
                                      else data / DICTIONARY_FILE)
     except DictionaryError as e:
         print(e)
         return 2
+    user_list = Path(args.words) if args.words else data / WORDS_FILE
     try:
         lists = []
         for given, default, own in ((args.general_words, GENERAL_WORDS, False),
-                                    (args.words, data / WORDS_FILE, True)):
+                                    (args.words, user_list, True)):
             path = Path(given) if given else default
-            if given and not path.exists():
+            if given and not path.exists() and not (own and args.add):
                 print("No word list at %s." % path)
                 return 2
             if path.exists():
-                lists.append((path, ProjectWords.parse(read_file(path)), own))
+                lists.append((path, ProjectWords.parse(read_file(path), own), own))
         words = ProjectWords([e for _, part, _ in lists for e in part.entries])
+        if args.add:
+            return add_words(args.add, dictionary, words, user_list)
         if args.lookup:
             for word in args.lookup:
                 print(lookup(word, dictionary, words))
             return 0
-        texts = [(path, read_file(path)) for path in args.files]
+        texts = [(STDIN_NAME, sys.stdin.read()) if path == "-" else (path, read_file(path))
+                 for path in args.files]
     except ReadError as e:
         print(e)
         return 2
     # The user cannot change the general word list, so only their own list gives findings.
-    results = [(path, part.validate(dictionary)) for path, part, own in lists if own]
-    results += [(path, check_text(text, dictionary, words)) for path, text in texts]
+    # A word list shows only if it has findings. Each text shows always.
+    results = [(path, part.validate(dictionary), False) for path, part, own in lists if own]
+    results += [(path, check_text(text, dictionary, words), True) for path, text in texts]
     errors = reviews = 0
     unknown = False
-    for path, findings in results:
+    for path, findings, always in results:
+        file_errors = sum(f.level == "ERROR" for f in findings)
+        if always or findings:
+            print("%s: %s" % (path, totals(file_errors, len(findings) - file_errors)))
         for f in findings:
-            print("%s:%s: %s Rule %s: %s" % (path, f.line, f.level, f.rule, f.message))
-            errors += f.level == "ERROR"
-            reviews += f.level == "REVIEW"
+            if f.level == "ERROR" or not args.errors:
+                print("  %s: %s Rule %s: %s" % (f.line, f.level, f.rule, f.message))
             unknown = unknown or UNKNOWN in f.message
+        errors += file_errors
+        reviews += len(findings) - file_errors
     if unknown:
         print(UNKNOWN_HELP)
-    print("STE check: %d errors, %d items to review." % (errors, reviews))
+    print("STE check: %s." % totals(errors, reviews))
     return 1 if errors else 0
 
 

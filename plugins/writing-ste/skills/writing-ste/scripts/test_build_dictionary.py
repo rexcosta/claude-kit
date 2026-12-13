@@ -17,7 +17,10 @@ DATA = build_dictionary.default_data_folder() / build_dictionary.DICTIONARY_FILE
 
 # Offsets of the four dictionary columns from the left margin of a page:
 # word, meaning or alternatives, STE example, non-STE example.
-COLUMNS = {1: 0, 2: 108, 3: 238, 4: 367}
+# "help": a line of a help note in column 2. The PDF file puts an icon at the start of
+# column 2 and the text of the note to the right of it.
+COLUMNS = {1: 0, 2: 108, 3: 238, 4: 367, "help": 142}
+ICON = "\ufffc"  # the PDF file gives the icon of a help note as a line with this character
 
 
 def page(number, label, *rows, margin=72):
@@ -122,7 +125,7 @@ class ParseDictionaryTest(unittest.TestCase):
             (2, 613, "2. To have a color,"), (2, 601, "to look like")))
         e = self.entry(data, "approved", "zeb", "v")
         self.assertEqual(e["forms"], ["ziz", "zaz", "zar", "zer"])
-        self.assertEqual(e["meaning"], "1. To float, drift")
+        self.assertEqual(e["meaning"], "1. To float, drift 2. To have a color, to look like")
 
     def test_approved_word_with_other_meanings_is_restricted(self):
         data = parse_dictionary_text(page(
@@ -201,6 +204,117 @@ class ParseDictionaryTest(unittest.TestCase):
         self.assertEqual(e["forms"], ["snorkles", "snorkled"])
         self.assertEqual(e["meaning"],
                          "To push air out of a tube or a long hose")
+
+    def test_verb_forms_after_a_comma_with_no_comma_between_them_are_read(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X16",
+            (1, 686, "GLORP (v),"), (1, 674, "GLORPS"), (1, 662, "GLORPED"),
+            (2, 685, "To make a soft"), (2, 673, "sound"),
+            (3, 685, "A QUICK"), (3, 673, "GLORP OF THE")))
+        e = self.entry(data, "approved", "glorp", "v")
+        self.assertEqual(e["forms"], ["glorps", "glorped"])
+        self.assertEqual(e["meaning"], "To make a soft sound")
+
+    def test_text_that_is_not_a_form_after_the_last_form_is_not_a_form(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X16",
+            (1, 686, "GLORP (v),"), (1, 674, "GLORPS,"), (1, 662, "GLORPED"),
+            (1, 643, "No other forms"), (1, 631, "of this verb."),
+            (2, 685, "To make a soft sound")))
+        self.assertEqual(self.entry(data, "approved", "glorp", "v")["forms"], ["glorps", "glorped"])
+
+    def test_help_note_is_not_a_part_of_the_meaning(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 588, "ZORBLE (n)"), (2, 588, "A set of blue"), (2, 576, "cups"),
+            ("help", 522, "For a set that"), ("help", 510, "you can lift, use"), (2, 509, ICON),
+            ("help", 498, "ZIBBLE (n)."), (3, 588, "PUT THE ZORBLE"), (3, 576, "ON THE SHELF.")))
+        e = self.entry(data, "approved", "zorble", "n")
+        self.assertEqual(e["meaning"], "A set of blue cups")
+        self.assertEqual(e["note"], "For a set that you can lift, use ZIBBLE (n).")
+
+    def test_help_note_that_ends_with_a_colon_gets_the_words_below_it(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 457, "GLURP (v),"), (1, 445, "GLURPS,"), (1, 433, "GLURPED"),
+            (2, 455, "To take in liquid"), (3, 455, "DO NOT GLURP IN THE"), (3, 443, "BLUE AREA."),
+            ("help", 413, "For green"), (2, 402, ICON), ("help", 401, "liquids, use:"),
+            (2, 383, "SNAFFLE (v) DO NOT SNAFFLE"), (3, 371, "THE SOAP.")))
+        e = self.entry(data, "approved", "glurp", "v")
+        self.assertEqual(e["meaning"], "To take in liquid")
+        self.assertEqual(e["note"], "For green liquids, use: SNAFFLE (v).")
+        self.assertEqual(e["forms"], ["glurps", "glurped"])
+
+    def test_other_meanings_in_a_help_note_make_the_word_restricted(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 685, "ZABOUT (prep) Near to a zib"),
+            ("help", 655, "For other"), (2, 648, ICON), ("help", 643, "meanings, use:"),
+            (2, 625, "GLOMMISHLY (adv) POUR"), (3, 613, "GLOMMISHLY"), (3, 601, "3 CUPS OF OIL.")))
+        e = self.entry(data, "approved", "zabout", "prep")
+        self.assertEqual((e["meaning"], e["restricted"], e["other_meanings"], e["note"]),
+                         ("Near to a zib", True, ["GLOMMISHLY (adv)"], ""))
+
+    def test_icon_of_a_help_note_is_not_in_the_text_of_an_entry(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 285, "FLOOBY (adj)"), (2, 285, "That can roll easily"),
+            ("help", 231, "Do not use this"), (2, 219, ICON), ("help", 219, "word for a red"),
+            ("help", 207, "ball."),
+            (1, 150, "grobbly (adj) Use this only"), (2, 138, ICON), (2, 138, "for a wet floor.")))
+        approved = self.entry(data, "approved", "flooby", "adj")
+        self.assertEqual(approved["note"], "Do not use this word for a red ball.")
+        self.assertNotIn(ICON, json.dumps(data, ensure_ascii=False))
+
+    def test_indented_line_without_an_icon_is_a_part_of_the_meaning(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 473, "DEFLOOB (v)"), (2, 473, "To make a floob,"), (2, 461, "a zib, or a zab not"),
+            (2, 449, "ready for"), ("help", 437, "use"),
+            ("help", 419, "For other"), (2, 409, ICON), ("help", 407, "meanings, use:"),
+            (2, 389, "STOPPLE (v) STOPPLE THE"), (3, 377, "FLOOB.")))
+        e = self.entry(data, "approved", "defloob", "v")
+        self.assertEqual(e["meaning"], "To make a floob, a zib, or a zab not ready for use")
+        self.assertEqual((e["restricted"], e["other_meanings"], e["note"]),
+                         (True, ["STOPPLE (v)"], ""))
+
+    def test_indented_items_of_a_numbered_meaning_are_not_a_help_note(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 523, "ZORB (v),"), (1, 511, "ZORBS,"), (1, 499, "ZORBED"),
+            (2, 522, "1. To complete a"), (2, 510, "task"), (2, 467, "2. As a helper word"),
+            ("help", 449, "in a negative"), ("help", 437, "command")))
+        e = self.entry(data, "approved", "zorb", "v")
+        self.assertEqual((e["meaning"], e["note"]),
+                         ("1. To complete a task 2. As a helper word in a negative command", ""))
+
+    def test_header_of_a_prefix_is_an_entry_with_its_help_note(self):
+        data = parse_dictionary_text(
+            page(300, "2-1-X18", (1, 206, "ZATE (n)"), (2, 206, "A count of zibs")) + "\n"
+            + page(301, "2-1-X19", (1, 685, "zo- (prefix) In general, use"), (2, 673, ICON),
+                   ("help", 673, "the word ZAGAIN"), ("help", 661, "(adv) for words"),
+                   ("help", 649, "with this prefix."),
+                   (1, 583, "zeach (v) GLET (v) WHEN YOU GLET THE")))
+        zate = self.entry(data, "approved", "zate", "n")
+        self.assertEqual((zate["meaning"], zate["note"]), ("A count of zibs", ""))
+        prefix = self.entry(data, "not_approved", "zo-", "prefix")
+        self.assertEqual(prefix["note"],
+                         "In general, use the word ZAGAIN (adv) for words with this prefix.")
+
+    def test_each_numbered_meaning_is_in_the_meaning(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X17",
+            (1, 686, "ZANCEL (v),"), (1, 674, "ZANCELS,"), (1, 662, "ZANCELED"),
+            (2, 685, "1. To do the steps"), (2, 673, "that stop a zib"),
+            (3, 685, "ZANCEL THE"), (3, 673, "BLUE ZIB."),
+            (2, 619, "2. To make a zab"), (2, 607, "not correct"),
+            (3, 619, "THE BOX ZANCELS"), (3, 607, "THE ZAB."),
+            ("help", 580, "For other"), (2, 570, ICON), ("help", 568, "meanings, use:"),
+            (2, 550, "STOPPLE (v) STOPPLE THE")))
+        e = self.entry(data, "approved", "zancel", "v")
+        self.assertEqual(e["meaning"],
+                         "1. To do the steps that stop a zib 2. To make a zab not correct")
+        self.assertEqual(e["other_meanings"], ["STOPPLE (v)"])
 
     def test_header_with_the_part_of_speech_on_the_next_line(self):
         data = parse_dictionary_text(page(

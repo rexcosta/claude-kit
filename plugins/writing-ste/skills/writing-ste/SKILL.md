@@ -40,8 +40,8 @@ The checker `scripts/ste_check.py` finds the errors that a script can find, for 
 2. If you are not sure that a word is approved, find its status. The command gives the approved meanings, the notes, and the alternatives of each word. One command can have many words: `python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" --lookup WORD WORD`
 3. Write the text in Markdown. Obey the rules in the section "Rules".
 4. Do the STE check: `python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" FILE`
-5. Correct each `ERROR`. Refer to the section "How to Correct an Error". Do steps 4 and 5 again until the checker shows 0 errors.
-6. Examine each `REVIEW` item. Refer to the section "How to Examine a `REVIEW` Item".
+5. Correct each `ERROR`. Refer to the section "How to Correct an Error". Do steps 4 and 5 again until the checker shows 0 errors. If the output has many `REVIEW` items, add `--errors` before `FILE` for these checks. Then the output shows only the errors.
+6. Examine each `REVIEW` item. Refer to the section "How to Examine a `REVIEW` Item". If the last check had `--errors`, do the check one time without it first.
 7. Do the checks in the section "Checks that the Checker Cannot Do".
 8. If you changed the text in step 6 or step 7, do the STE check again. Make sure that it shows 0 errors. Examine the `REVIEW` items that are new.
 9. Give the text to the user. If the text is in a file, the path of the file is sufficient. Then tell the user these items:

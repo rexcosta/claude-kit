@@ -596,6 +596,17 @@ class MainTest(unittest.TestCase):
         self.assertIn("text2.md: 0 errors, 0 items to review", out)
         self.assertEqual(out.splitlines()[-1], "STE check: 1 error, 0 items to review.")
 
+    def test_errors_option_shows_only_the_errors(self):
+        code, out = self.run_texts(["Frobnicate it. Blip the valve.\n"], "--errors")
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR Rule 1.1", out)
+        self.assertNotIn("REVIEW", out)
+        self.assertEqual(out.splitlines()[-1], "STE check: 1 error, 1 item to review.")
+
+    def test_without_the_errors_option_the_review_items_show(self):
+        _, out = self.run_texts(["Frobnicate it. Blip the valve.\n"])
+        self.assertIn("REVIEW Rule 1.2", out)
+
     def test_lookup_of_a_restricted_word_without_alternatives_gives_the_dictionary_page(self):
         _, out = self.run_main("", "--lookup", "zerb")
         self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", out)

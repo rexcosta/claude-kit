@@ -1,7 +1,7 @@
 """Check a text against ASD-STE100 Simplified Technical English (STE).
 
 Usage:
-    python3 ste_check.py [--data FOLDER] [--words FILE] [--dictionary FILE] FILE...
+    python3 ste_check.py [--data FOLDER] [--errors] [--words FILE] [--dictionary FILE] FILE...
     python3 ste_check.py [--data FOLDER] --lookup WORD...
     python3 ste_check.py [--data FOLDER] --status
 
@@ -20,9 +20,9 @@ only for the word list of the user: the tests of the plugin examine the general 
 
 Each finding is an ERROR (the text does not obey a rule) or a REVIEW item (a
 person must examine the word: its part of speech or its meaning). The output
-has one line for each file with its totals, then the findings of the file. The
-exit code is 1 if there are errors, 0 if there are none, and 2 for a usage
-error.
+has one line for each file with its totals, then the findings of the file. With
+--errors, the REVIEW items do not show, but the totals include them. The exit
+code is 1 if there are errors, 0 if there are none, and 2 for a usage error.
 """
 import argparse
 import json
@@ -793,6 +793,8 @@ def main(argv=None):
                         help="word list of the user (default: FOLDER/%s)" % WORDS_FILE)
     parser.add_argument("--lookup", nargs="+", metavar="WORD",
                         help="show the status, meaning, and alternatives of words")
+    parser.add_argument("--errors", action="store_true",
+                        help="show only the errors, not the items to review")
     args = parser.parse_args(argv)
     data = Path(args.data) if args.data else default_data_folder()
     if args.status:
@@ -836,7 +838,8 @@ def main(argv=None):
         if always or findings:
             print("%s: %s" % (path, totals(file_errors, len(findings) - file_errors)))
         for f in findings:
-            print("  %s: %s Rule %s: %s" % (f.line, f.level, f.rule, f.message))
+            if f.level == "ERROR" or not args.errors:
+                print("  %s: %s Rule %s: %s" % (f.line, f.level, f.rule, f.message))
             unknown = unknown or UNKNOWN in f.message
         errors += file_errors
         reviews += len(findings) - file_errors

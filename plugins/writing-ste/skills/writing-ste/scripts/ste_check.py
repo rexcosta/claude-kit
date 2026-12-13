@@ -66,6 +66,10 @@ SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+(?=[\"“(\[]?[A-Z0-9" + OPAQUE + r"
 UNITS = {"mm", "cm", "m", "km", "in", "ft", "kg", "g", "mg", "lb", "l", "ml", "s",
          "ms", "min", "h", "kb", "mb", "gb", "tb", "hz", "khz", "mhz", "ghz", "v",
          "a", "w", "kw", "psi", "kpa", "bar", "ohms", "%"}
+# A note of the dictionary that tells how to use the word, or which word to use, gives a
+# REVIEW item. A note that only refers to a different text ("Refer to ...") or that gives a
+# permission ("You can also ...") shows only with --lookup: such a note is on frequent words.
+NOTE_REVIEW_RE = re.compile(r"(?:Do not|Use |For |Be accurate|This word)")
 # A modal verb has only one form: there is no "musts" and no "willed".
 MODAL_VERBS = {"can", "cannot", "could", "may", "might", "must", "shall", "should",
                "will", "would"}
@@ -185,7 +189,7 @@ class Dictionary:
             if e.get("restricted"):
                 found.append(("1.3", '"%s" (%s) is approved only with the meaning "%s". %s' % (
                     word, e["pos"], e["meaning"], other_meanings(e))))
-            if e.get("note"):
+            if e.get("note") and NOTE_REVIEW_RE.match(e["note"]):
                 found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], note_text(e))))
         return found
 

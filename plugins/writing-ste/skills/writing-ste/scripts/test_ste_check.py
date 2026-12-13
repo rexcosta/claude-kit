@@ -33,6 +33,7 @@ DATA = {
                  other_meanings=["GLOM (adv)", "GLUM (prep)"]),
         approved("zerb", "prep", meaning="Near a green box", restricted=True, page="2-1-Z9"),
         approved("plim", "n", note="Do not use this \ufffc word for the cap."),
+        approved("quib", "n", meaning="A small green box", note="Refer to part 9 for this word."),
         approved("zobe", "v", ["zobes", "zobed"], note="For a red valve, use:", page="2-1-Z7"),
         approved("be", "v", ["is", "was", "are", "were"]),
         approved("close", "v", ["closes", "closed"]),
@@ -311,6 +312,9 @@ class WordTest(unittest.TestCase):
         [r] = check("Remove the plim.")
         self.assertIn("Do not use this word for the cap.", r.message)
 
+    def test_note_that_gives_only_information_is_not_a_review_item(self):
+        self.assertEqual(check("Remove the quib."), [])
+
     def test_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
         [r] = check("If you zobe the cap, do not remove it.")
         self.assertEqual((r.level, r.rule), ("REVIEW", "1.3"))
@@ -569,6 +573,10 @@ class MainTest(unittest.TestCase):
         _, out = self.run_main("", "--lookup", "zerb")
         self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", out)
         self.assertNotIn("use: .", out)
+
+    def test_lookup_gives_a_note_that_gives_only_information(self):
+        _, out = self.run_main("", "--lookup", "quib")
+        self.assertIn("A small green box. Refer to part 9 for this word.", out)
 
     def test_lookup_of_a_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
         _, out = self.run_main("", "--lookup", "zobe")

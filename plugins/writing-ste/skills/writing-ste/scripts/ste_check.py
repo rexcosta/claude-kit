@@ -348,6 +348,7 @@ class ProjectWords:
                 entries.append({
                     "word": word, "type": cell("type").upper(), "category": cell("category"),
                     "forms": [f.strip().lower() for f in cell("forms").split(",") if f.strip()],
+                    "information": cell("information") or cell("note"),
                     "line": number, "own": own})
         return cls(entries)
 
@@ -362,10 +363,13 @@ class ProjectWords:
         can also give a word of the user only with a different part of speech. Then
         the text must use the word only as a noun (TN) or only as a verb (TV).
         """
-        found, rows = [], {}
+        found, rows, meanings = [], {}, {}
         for e in self.single[word]:
             key = (e["word"].lower(), e["type"])
             rows[key] = rows.get(key, False) or e.get("own", False)
+            text = (e.get("information") or "").rstrip(". ")
+            if text and text not in meanings.setdefault(key, []):
+                meanings[key].append(text)
         for (base, kind), own in sorted(rows.items()):
             if kind not in TECHNICAL:
                 continue
@@ -373,8 +377,10 @@ class ProjectWords:
             entries = dictionary.not_approved.get(base, [])
             listed = [n for n in entries if n["pos"] == pos]
             if listed:
+                # The information of the word list tells which meaning is the technical one.
+                meaning = " (%s)" % "; ".join(meanings[(base, kind)]) if meanings.get((base, kind)) else ""
                 found.append((rule, '"%s" is a technical %s in a word list. Use it only with'
-                              ' its technical meaning. %s' % (word, name, " ".join(
+                              ' its technical meaning%s. %s' % (word, name, meaning, " ".join(
                                   "As %s (%s) with a different meaning, %s" % (
                                       base, pos, replacement(n)) for n in listed))))
             elif own and entries:
@@ -600,8 +606,11 @@ def describe(key, dictionary, words):
     parts = []
     if words.knows(key):
         # A word can have more than one row, one for each meaning.
-        rows = {(e["word"], e["type"], e["category"]): None for e in words.single[key]}
-        parts += ["%s (%s, category %s) is in a word list." % row for row in rows]
+        rows = {(e["word"], e["type"], e["category"], (e.get("information") or "").rstrip(". ")): None
+                for e in words.single[key]}
+        parts += ["%s (%s, category %s) is in a word list.%s" % (
+            word, kind, category, " Information: %s." % text if text else "")
+            for word, kind, category, text in rows]
     if dictionary.is_approved(key):
         for e in {id(e): e for e in dictionary.approved[key]}.values():
             text = "%s (%s) is approved: %s." % (e["word"].upper(), e["pos"], e["meaning"])

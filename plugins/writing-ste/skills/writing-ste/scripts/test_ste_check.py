@@ -353,6 +353,15 @@ class ProjectWordsTest(unittest.TestCase):
                 self.assertEqual(r.rule, "1.12")
                 self.assertIn("ZORP (v)", r.message)
 
+    def test_review_of_a_technical_word_gives_its_information(self):
+        words = WORDS + "| flarn | TV | 2c | | To move a file to a server |\n"
+        [r] = reviews(check("Flarn the valve.", words))
+        self.assertIn("(To move a file to a server)", r.message)
+
+    def test_review_of_a_technical_word_without_information_has_no_empty_parentheses(self):
+        [r] = reviews(check("Flarn the valve.", WORDS + "| flarn | TV | 2c | | |\n"))
+        self.assertNotIn("()", r.message)
+
     def test_noun_of_the_general_list_that_the_dictionary_gives_as_an_adjective_has_no_finding(self):
         self.assertEqual(check("Remove the trel.", WORDS + "| trel | TN | 19 | | |\n"), [])
 
@@ -745,6 +754,19 @@ class WordListsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("subject (TN, category 15) is in a word list.", out)
         self.assertIn("subject (TN, category 19) is in a word list.", out)
+
+    def test_lookup_gives_the_information_of_a_word_of_a_list(self):
+        _, out = self.run_lists("", HEADER, HEADER + "| token | TN | 19 | | A secret of an API |\n",
+                                "--lookup", "token")
+        self.assertIn("token (TN, category 19) is in a word list. Information: A secret of an API.",
+                      out)
+
+    def test_lookup_gives_the_information_of_each_row_of_a_word(self):
+        rows = "| corv | TN | 19 | | A blue tool |\n| corv | TN | 19 | | A red box. |\n"
+        _, out = self.run_lists("", HEADER, HEADER + rows, "--lookup", "corv")
+        self.assertIn("Information: A blue tool.", out)
+        self.assertIn("Information: A red box.", out)
+        self.assertNotIn("box..", out)
 
     def test_lookup_gives_a_row_that_is_in_the_two_lists_one_time(self):
         row = "| token | TN | 19 | | |\n"

@@ -116,6 +116,8 @@ The checker reads two word lists. Each word list gives technical nouns (TN) and 
 - The general word list is `${CLAUDE_SKILL_DIR}/data/ste-word-list.md`. This list is a part of the plugin. Do not change it.
 - The word list of the user is `${CLAUDE_PLUGIN_DATA}/ste-word-list.md`. Add the new words to this list. Obey the instructions at the start of the general word list.
 
+The general word list has more than 400 words. Do not read all of it. To find if a word is in a word list, use `--lookup`. The output gives the type, the category, and the meaning of the word.
+
 If the word list of the user is not there, make it with this text:
 
 ```markdown

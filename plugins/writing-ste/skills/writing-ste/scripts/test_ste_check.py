@@ -612,6 +612,13 @@ class MainTest(unittest.TestCase):
         self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", out)
         self.assertNotIn("use: .", out)
 
+    def test_hyphen_reads_the_text_from_standard_input(self):
+        with mock.patch("sys.stdin", io.StringIO("Remove the cap.\n\nFrobnicate it.\n")):
+            code, out = self.run_main("", "-")
+        self.assertEqual(code, 1)
+        self.assertIn("(standard input): 1 error, 0 items to review", out)
+        self.assertIn("  3: ERROR Rule 1.1", out)
+
     def test_lookup_gives_a_note_that_gives_only_information(self):
         _, out = self.run_main("", "--lookup", "quib")
         self.assertIn("A small green box. Refer to part 9 for this word.", out)

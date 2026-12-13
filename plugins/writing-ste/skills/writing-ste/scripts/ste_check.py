@@ -10,13 +10,14 @@ The data folder of the plugin (default: $CLAUDE_PLUGIN_DATA, or
 ste100-dictionary.json. With --status, the checker does only the dictionary
 check: the output starts with OK or ERROR, and the exit code is always 0.
 
-The checker reads Markdown or plain text. It does not check front matter, code
-blocks, inline code, URLs, or text in quotation marks (rule 8.6: quoted text
-counts as one word). The checker reads two word lists of technical nouns (TN)
-and technical verbs (TV): the general word list of the plugin
-(data/ste-word-list.md) and the word list of the user (ste-word-list.md in the
-data folder). All projects use the same two word lists. The checker gives findings
-only for the word list of the user: the tests of the plugin examine the general list.
+The checker reads Markdown or plain text. If FILE is "-", it reads the text from
+standard input. It does not check front matter, code blocks, inline code, URLs,
+or text in quotation marks (rule 8.6: quoted text counts as one word). The
+checker reads two word lists of technical nouns (TN) and technical verbs (TV):
+the general word list of the plugin (data/ste-word-list.md) and the word list of
+the user (ste-word-list.md in the data folder). All projects use the same two
+word lists. Only the word list of the user gives findings: the tests of the plugin
+examine the general list.
 
 Each finding is an ERROR (the text does not obey a rule) or a REVIEW item (a
 person must examine the word: its part of speech or its meaning). The output
@@ -41,6 +42,7 @@ BUILDER_VERSION = 3
 WORDS_FILE = "ste-word-list.md"
 GENERAL_WORDS = HERE.parent / "data" / WORDS_FILE
 ASD_URL = "https://www.asd-ste100.org"
+STDIN_NAME = "(standard input)"  # the name of the text that "-" reads
 
 INSTRUCTION_LIMIT = 20  # rule 5.1
 DESCRIPTION_LIMIT = 25  # rule 6.3
@@ -823,7 +825,8 @@ def main(argv=None):
             for word in args.lookup:
                 print(lookup(word, dictionary, words))
             return 0
-        texts = [(path, read_file(path)) for path in args.files]
+        texts = [(STDIN_NAME, sys.stdin.read()) if path == "-" else (path, read_file(path))
+                 for path in args.files]
     except ReadError as e:
         print(e)
         return 2

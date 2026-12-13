@@ -60,6 +60,14 @@ STE check: 1 error, 14 items to review.
 
 If a text has errors, the exit code of the checker is 1.
 
+To do the STE check of a text that is not in a file, replace `FILE` with `-`. Then the checker reads the text from the input of the command. Use this for a commit message, a PR text, or a message in the chat:
+
+```bash
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" - <<'EOF'
+Add the status command to the checker.
+EOF
+```
+
 ## How to Correct an Error
 
 | Error | Correction |

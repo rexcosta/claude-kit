@@ -101,13 +101,14 @@ Do not add a word to a word list only to remove an error. All the projects of th
 
 ## How to Examine a `REVIEW` Item
 
-A `REVIEW` item is a word that can be correct or incorrect. The checker cannot find which. Most `REVIEW` items are correct text. Thus, the result that you must get is 0 errors, not 0 `REVIEW` items. If the text is correct, do not change it: the `REVIEW` item stays in the output of the subsequent checks.
+A `REVIEW` item is a word or a sentence that can be correct or incorrect. The checker cannot find which. Most `REVIEW` items are correct text. Thus, the result that you must get is 0 errors, not 0 `REVIEW` items. If the text is correct, do not change it: the `REVIEW` item stays in the output of the subsequent checks.
 
 | Rule in the item | Instruction |
 |---|---|
 | 1.2 | The word has only one approved part of speech. Make sure that each line in the item uses the word as that part of speech. For example, "test" is only a noun: write "Do a test of the script", not "Test the script". |
 | 1.3 | The word has only one approved meaning, or the dictionary has a note about it. Make sure that the word has this meaning in each line. If not, use the word that the item gives. |
 | 1.5, 1.12 | The word is in a word list, and the dictionary also gives the word. Use it only with the meaning that it has in the word list. Use a technical noun only as a noun, and a technical verb only as a verb. |
+| 5.2 | The sentence can have two instructions. Make one sentence for each instruction. One sentence is correct only if the person does the two steps at the same time. |
 
 ## Word Lists
 

@@ -21,10 +21,11 @@ word lists. Only the word list of the user gives findings: the tests of the plug
 examine the general list.
 
 Each finding is an ERROR (the text does not obey a rule) or a REVIEW item (a
-person must examine the word: its part of speech or its meaning). The output
-has one line for each file with its totals, then the findings of the file. With
---errors, the REVIEW items do not show, but the totals include them. The exit
-code is 1 if there are errors, 0 if there are none, and 2 for a usage error.
+person must examine the word or the sentence: the checker cannot find if it is
+correct). The output has one line for each file with its totals, then the
+findings of the file. With --errors, the REVIEW items do not show, but the totals
+include them. The exit code is 1 if there are errors, 0 if there are none, and 2
+for a usage error.
 
 With --add, the checker adds rows to the word list of the user. Each ROW is
 "WORD | TYPE | CATEGORY | FORMS | INFORMATION": the type is TN or TV, and the
@@ -863,6 +864,11 @@ def is_instruction(sentence, verbs):
     return False
 
 
+def preview(sentence):
+    """Return the start of a sentence, to show it in a finding."""
+    return " ".join(sentence.replace(OPAQUE, "`…`").replace(PAREN, "(…)").split())[:70]
+
+
 def check_length(sentence, line, verbs, findings):
     count = count_words(sentence)
     if is_instruction(sentence, verbs):
@@ -870,9 +876,27 @@ def check_length(sentence, line, verbs, findings):
     else:
         limit, rule, name = DESCRIPTION_LIMIT, "6.3", "description"
     if count > limit:
-        preview = " ".join(sentence.replace(OPAQUE, "`…`").replace(PAREN, "(…)").split())
         findings.append(Finding("ERROR", rule, line, 'This %s has %d words. The limit is %d.'
-                                ' "%s"' % (name, count, limit, preview[:70])))
+                                ' "%s"' % (name, count, limit, preview(sentence))))
+
+
+def second_instruction(sentence, verbs):
+    """Return the words that start a second instruction in an instruction, or "".
+
+    An example is "and remove" in "Open the valve and remove the cap." The verb must
+    have a word after it: in "Examine the cap and seal.", "seal" is a noun. The words
+    before the first comma of "If ..., do ..." are the condition, not an instruction.
+    """
+    if not is_instruction(sentence, verbs):
+        return ""
+    words = [w.lower() for w in WORD_RE.findall(sentence)]
+    if words[0] not in verbs:
+        words = [w.lower() for w in WORD_RE.findall(sentence.split(",", 1)[1])]
+    for i in range(1, len(words) - 2):
+        if (words[i] in ("and", "then") and words[i + 1] in verbs
+                and words[i + 1] not in MODAL_VERBS):
+            return "%s %s" % (words[i], words[i + 1])
+    return ""
 
 
 def check_text(text, dictionary, words):
@@ -908,6 +932,13 @@ def check_text(text, dictionary, words):
             outer, inner = without_parentheses(sentence)
             for part in [outer] + inner:
                 check_length(part, line, verbs, findings)
+            second = second_instruction(outer, verbs)
+            if second:
+                findings.append(Finding("REVIEW", "5.2", line, 'This sentence can have two'
+                                        ' instructions ("%s"). Write one instruction in each'
+                                        ' sentence. One sentence is correct only if the person'
+                                        ' does the steps at the same time. "%s"'
+                                        % (second, preview(outer))))
             count += 1
         if block.kind == "paragraph" and count > PARAGRAPH_LIMIT:
             findings.append(Finding("ERROR", "6.6", block.lines[0][0], "This paragraph has %d"

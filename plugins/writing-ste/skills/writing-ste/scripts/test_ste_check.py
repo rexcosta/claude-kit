@@ -28,6 +28,7 @@ DATA = {
         approved("a", "art"), approved("the", "art"), approved("and", "conj"),
         approved("if", "conj"), approved("in", "prep"), approved("not", "adv"),
         approved("only", "adv"), approved("it", "pron"), approved("this", "pron"),
+        approved("then", "adv"),
         approved("you", "pron"), approved("can", "v"),
         approved("glim", "prep", meaning="Near a blue valve", restricted=True,
                  other_meanings=["GLOM (adv)", "GLUM (prep)"]),
@@ -444,6 +445,40 @@ class SentenceTest(unittest.TestCase):
     def test_table_cells_are_checked(self):
         [f] = check("| Valve | Cap |\n|---|---|\n| Frobnicate the valve. | Open it. |\n")
         self.assertEqual((f.rule, f.line), ("1.1", 3))
+
+
+class TwoInstructionsTest(unittest.TestCase):
+    def test_instruction_with_and_before_a_second_verb_needs_review(self):
+        [r] = check("Remove the cap.\n\nOpen the valve and remove the cap.")
+        self.assertEqual((r.level, r.rule, r.line), ("REVIEW", "5.2", 3))
+        self.assertIn('"and remove"', r.message)
+
+    def test_instruction_with_then_before_a_second_verb_needs_review(self):
+        [r] = check("Open the valve, then close it.")
+        self.assertEqual((r.level, r.rule), ("REVIEW", "5.2"))
+        self.assertIn('"then close"', r.message)
+
+    def test_second_verb_after_a_condition_needs_review(self):
+        [r] = check("If the light is open, remove the cap and close the valve.")
+        self.assertEqual((r.level, r.rule), ("REVIEW", "5.2"))
+
+    def test_and_between_two_nouns_has_no_finding(self):
+        self.assertEqual(check("Remove the cap and the valve."), [])
+
+    def test_and_in_the_condition_has_no_finding(self):
+        self.assertEqual(check("If you open the valve and remove the cap, close the box."), [])
+
+    def test_description_with_two_verbs_has_no_finding(self):
+        self.assertEqual(check("You can open the valve and remove the cap."), [])
+
+    def test_and_before_a_modal_verb_has_no_finding(self):
+        self.assertEqual(check("Remove the cap and can the valve."), [])
+
+    def test_and_before_the_last_word_has_no_finding(self):
+        self.assertEqual(check("Remove the cap and open."), [])
+
+    def test_text_in_parentheses_is_not_a_second_instruction(self):
+        self.assertEqual(check("Remove the cap (open and close it)."), [])
 
 
 class PunctuationTest(unittest.TestCase):

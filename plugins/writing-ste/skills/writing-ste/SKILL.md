@@ -106,32 +106,46 @@ This list gives the technical nouns (TN) and the technical verbs (TV) of the use
 |---|---|
 | 1.1 to 1.4 | Use only approved words. Use each approved word only with its approved meaning and part of speech. |
 | 1.5, 1.12 | You can use the technical nouns and the technical verbs in the word lists. |
+| 1.7, 1.13 | Use a technical noun only as a noun. Use a technical verb only as a verb. |
 | 1.11 | Use the same technical noun for the same item. |
+| 1.14 | Use US English. |
 | 2.1 | A multi-word noun can have a maximum of three words. |
-| 3.1 to 3.5 | Use only the verb forms that the dictionary gives. Do not use the "-ing" form of a verb. |
-| 3.6 | Use the active voice. |
+| 3.1 to 3.4 | Use only the verb forms that the dictionary gives. Write "changes", "changed", or "will change". Do not write "has changed" or "is changing". |
+| 3.5 | Do not use the "-ing" form of a verb. |
+| 3.6 | Use the active voice. Write "The script changes the file", not "The file is changed by the script". |
 | 4.2 | Write all the words of a sentence. For example, write "do not", not "don't". |
 | 4.3 | If a sentence has many items, use a vertical list. |
 | 4.5 | When possible, put "a", "an", "the", "this", or "these" before a noun. |
 | 5.1 | An instruction can have a maximum of 20 words. |
 | 5.2, 5.3 | Write one instruction in each sentence. Start the instruction with the verb. |
 | 5.4 | Put a condition before the instruction. Put "," after the condition. |
+| 5.5 | A note gives only information. Do not put an instruction in a note. |
 | 6.3 | A sentence that gives information can have a maximum of 25 words. |
 | 6.5, 6.6 | A paragraph can have only one subject and a maximum of six sentences. |
-| 7.1 to 7.3 | Start a "WARNING" or a "CAUTION" with a short instruction. Then give the risk. |
+| 7.1 to 7.3 | Use "WARNING" for a risk of injury to persons. Use "CAUTION" for a risk of damage to equipment or data. Put it before the instruction that it is for. Start it with a short instruction. Then give the risk. |
 | 8.1 | Do not use ";". |
+| 9.3 | Do not make a verb from two words, for example "find out". Use one approved verb. |
 | GR-6 | Do not use "e.g.", "i.e.", or "etc.". |
 
 ## Checks that the Checker Cannot Do
 
-Examine the text for these errors:
+Read each sentence of the text again. Examine it for these errors. The checker shows some of them as `REVIEW` items, but it cannot find most of them.
 
-- A word with a meaning or a part of speech that is not approved (rules 1.2 and 1.3).
-- A multi-word noun of more than three words (rule 2.1).
-- An instruction that does not use the active voice (rule 3.6).
-- Two instructions in one sentence (rule 5.2).
-- A paragraph about more than one subject (rule 6.5).
-- Different technical nouns for the same item (rule 1.11).
+| Error | Not STE | STE |
+|---|---|---|
+| A word with a part of speech that is not approved (rule 1.2) | "Test the script." | "Do a test of the script." |
+| A word with a meaning that is not approved (rule 1.3) | "The test continues for about 5 minutes." | "The test continues for approximately 5 minutes." |
+| A technical noun as a verb, or a technical verb as a noun (rules 1.7 and 1.13) | "Email the file to the user." | "Send the file to the user in an email." |
+| A verb form after "has", "have", or "had" (rules 3.2 and 3.4) | "The script has changed the file." | "The script changed the file." |
+| A sentence that does not use the active voice (rule 3.6) | "The file is changed by the script." | "The script changes the file." |
+| A verb of two words (rule 9.3) | "Find out the cause of the error." | "Find the cause of the error." |
+| Two instructions in one sentence (rule 5.2) | "Open the file and remove the line." | "Open the file. Remove the line." |
+| An instruction in a note (rule 5.5) | "NOTE: Close the file before you start the script." | "NOTE: The script cannot change a file that is open." |
+| A multi-word noun of more than three words (rule 2.1) | "the user word list file" | "the file of the word list of the user" |
+| A noun without "a", "an", or "the" (rule 4.5) | "Remove line from file." | "Remove the line from the file." |
+| A condition after the instruction (rule 5.4) | "Stop the script if the server shows an error." | "If the server shows an error, stop the script." |
+| Different technical nouns for the same item (rule 1.11) | "folder" in one sentence and "directory" in a different sentence | "folder" in all the sentences |
+| A paragraph about more than one subject (rule 6.5) | | |
 
 ## Data
 

@@ -186,7 +186,7 @@ class Dictionary:
                 found.append(("1.3", '"%s" (%s) is approved only with the meaning "%s". %s' % (
                     word, e["pos"], e["meaning"], other_meanings(e))))
             if e.get("note"):
-                found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], e["note"])))
+                found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], note_text(e))))
         return found
 
     def not_approved_message(self, word):
@@ -198,6 +198,14 @@ class Dictionary:
 def clean(text):
     """Return a text of the dictionary without the object characters of the PDF file."""
     return " ".join((text or "").replace("\ufffc", " ").split())
+
+
+def note_text(entry):
+    """Return the note of a dictionary entry. If it stops at a colon, add the dictionary page."""
+    note = entry["note"]
+    if note.endswith(":"):  # the words after the colon are not in the file
+        note += " refer to dictionary page %s." % entry["page"]
+    return note
 
 
 def other_meanings(entry):
@@ -586,7 +594,7 @@ def describe(key, dictionary, words):
             if e.get("restricted"):
                 text += " " + other_meanings(e)
             if e.get("note"):
-                text += " " + e["note"]
+                text += " " + note_text(e)
             parts.append(text)
     if key in dictionary.not_approved:
         parts.append(dictionary.not_approved_message(key))

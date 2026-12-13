@@ -33,6 +33,7 @@ DATA = {
                  other_meanings=["GLOM (adv)", "GLUM (prep)"]),
         approved("zerb", "prep", meaning="Near a green box", restricted=True, page="2-1-Z9"),
         approved("plim", "n", note="Do not use this \ufffc word for the cap."),
+        approved("zobe", "v", ["zobes", "zobed"], note="For a red valve, use:", page="2-1-Z7"),
         approved("be", "v", ["is", "was", "are", "were"]),
         approved("close", "v", ["closes", "closed"]),
         approved("blip", "v", ["blips", "blipped"]),
@@ -306,6 +307,11 @@ class WordTest(unittest.TestCase):
         [r] = check("Remove the plim.")
         self.assertIn("Do not use this word for the cap.", r.message)
 
+    def test_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
+        [r] = check("If you zobe the cap, do not remove it.")
+        self.assertEqual((r.level, r.rule), ("REVIEW", "1.3"))
+        self.assertIn("For a red valve, use: refer to dictionary page 2-1-Z7.", r.message)
+
     def test_word_with_a_help_note_needs_review(self):
         [r] = check("If you vosk the cap, do not remove it.")
         self.assertEqual(r.level, "REVIEW")
@@ -559,6 +565,10 @@ class MainTest(unittest.TestCase):
         _, out = self.run_main("", "--lookup", "zerb")
         self.assertIn("For other meanings, refer to dictionary page 2-1-Z9.", out)
         self.assertNotIn("use: .", out)
+
+    def test_lookup_of_a_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
+        _, out = self.run_main("", "--lookup", "zobe")
+        self.assertIn("For a red valve, use: refer to dictionary page 2-1-Z7.", out)
 
     def test_file_that_the_checker_cannot_read_gives_exit_code_2(self):
         with tempfile.TemporaryDirectory() as tmp:

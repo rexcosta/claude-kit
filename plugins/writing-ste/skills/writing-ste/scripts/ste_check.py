@@ -189,9 +189,9 @@ class Dictionary:
                 found.append(("1.3", '"%s" (%s): %s' % (word, e["pos"], note_text(e))))
         return found
 
-    def not_approved_message(self, word):
+    def not_approved_message(self, word, page=False):
         return '"%s" is not approved. %s' % (word, " ".join(
-            "As %s (%s), %s" % (word, n["pos"], replacement(n))
+            "As %s (%s), %s" % (word, n["pos"], replacement(n, page))
             for n in self.not_approved[word]))
 
 
@@ -215,15 +215,19 @@ def other_meanings(entry):
     return "For other meanings, refer to dictionary page %s." % entry["page"]
 
 
-def replacement(entry):
-    """Tell how to replace a word that is not approved."""
+def replacement(entry, page=False):
+    """Tell how to replace a word that is not approved.
+
+    page: also give the page of the dictionary. Only --lookup gives it, because a
+    finding of a check must be short.
+    """
     if entry["alternatives"]:
         text = "use: %s." % ", ".join(entry["alternatives"])
     elif entry.get("note"):
         text = entry["note"]
     else:
         text = "use a different word or construction."
-    return "%s See dictionary page %s." % (text, entry["page"])
+    return "%s See dictionary page %s." % (text, entry["page"]) if page else text
 
 
 def default_data_folder():
@@ -597,7 +601,7 @@ def describe(key, dictionary, words):
                 text += " " + note_text(e)
             parts.append(text)
     if key in dictionary.not_approved:
-        parts.append(dictionary.not_approved_message(key))
+        parts.append(dictionary.not_approved_message(key, page=True))
     if key in NUMBER_WORDS:
         parts.append('"%s" is a number: a technical noun of category 9 (rule 1.5).' % key)
     if parts:

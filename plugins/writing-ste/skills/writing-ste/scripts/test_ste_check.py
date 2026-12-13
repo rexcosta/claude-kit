@@ -222,6 +222,10 @@ class WordTest(unittest.TestCase):
         self.assertEqual((f.level, f.rule, f.line), ("ERROR", "1.1", 1))
         self.assertIn("ZORP (v)", f.message)
 
+    def test_finding_does_not_give_the_dictionary_page(self):
+        [f] = check("Flarn the valve.")
+        self.assertNotIn("dictionary page", f.message)
+
     def test_word_that_is_not_in_the_dictionary_is_an_error(self):
         [f] = check("Frobnicate the valve.")
         self.assertEqual((f.level, f.rule), ("ERROR", "1.1"))
@@ -569,6 +573,10 @@ class MainTest(unittest.TestCase):
     def test_lookup_of_a_note_that_stops_at_a_colon_gives_the_dictionary_page(self):
         _, out = self.run_main("", "--lookup", "zobe")
         self.assertIn("For a red valve, use: refer to dictionary page 2-1-Z7.", out)
+
+    def test_lookup_gives_the_dictionary_page(self):
+        _, out = self.run_main("", "--lookup", "flarn")
+        self.assertIn("dictionary page 2-1-X1", out)
 
     def test_file_that_the_checker_cannot_read_gives_exit_code_2(self):
         with tempfile.TemporaryDirectory() as tmp:

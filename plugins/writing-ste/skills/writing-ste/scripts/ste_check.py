@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 PLUGIN_ID = "writing-ste-claude-kit"
 DICTIONARY_FILE = "ste100-dictionary.json"
 # Increase this number when a change of build_dictionary.py changes the dictionary file.
-BUILDER_VERSION = 2
+BUILDER_VERSION = 3
 WORDS_FILE = "ste-word-list.md"
 GENERAL_WORDS = HERE.parent / "data" / WORDS_FILE
 ASD_URL = "https://www.asd-ste100.org"

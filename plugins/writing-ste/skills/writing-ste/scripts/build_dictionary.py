@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 PLUGIN_ID = "writing-ste-claude-kit"
 DICTIONARY_FILE = "ste100-dictionary.json"
 # Increase this number when a change of build_dictionary.py changes the dictionary file.
-BUILDER_VERSION = 2
+BUILDER_VERSION = 3
 NOTICE = ("Extracted from the ASD-STE100 PDF for local checks only. "
           "Copyright ASD. Do not publish or share this file.")
 
@@ -156,7 +156,12 @@ def read_forms(m, rest, col1):
                 break
             forms += split_forms(col1[i])
             i += 1
-            if (comma and not col1[i - 1].endswith(",")) or (not comma and i == 3):
+            if comma and not col1[i - 1].endswith(","):
+                # One entry has no comma between its forms: "GLORP (v)," "GLORPS" "GLORPED".
+                # Thus, one uppercase word on the next line is also a form.
+                if not (i < 3 and i < len(col1) and SINGLE_FORM_RE.match(col1[i])):
+                    break
+            elif not comma and i == 3:
                 break
         if i < len(col1) and ALSO_RE.match(col1[i]):
             forms += split_forms(ALSO_RE.match(col1[i]).group(1))

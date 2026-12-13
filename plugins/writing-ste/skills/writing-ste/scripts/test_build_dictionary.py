@@ -202,6 +202,24 @@ class ParseDictionaryTest(unittest.TestCase):
         self.assertEqual(e["meaning"],
                          "To push air out of a tube or a long hose")
 
+    def test_verb_forms_after_a_comma_with_no_comma_between_them_are_read(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X16",
+            (1, 686, "GLORP (v),"), (1, 674, "GLORPS"), (1, 662, "GLORPED"),
+            (2, 685, "To make a soft"), (2, 673, "sound"),
+            (3, 685, "A QUICK"), (3, 673, "GLORP OF THE")))
+        e = self.entry(data, "approved", "glorp", "v")
+        self.assertEqual(e["forms"], ["glorps", "glorped"])
+        self.assertEqual(e["meaning"], "To make a soft sound")
+
+    def test_text_that_is_not_a_form_after_the_last_form_is_not_a_form(self):
+        data = parse_dictionary_text(page(
+            301, "2-1-X16",
+            (1, 686, "GLORP (v),"), (1, 674, "GLORPS,"), (1, 662, "GLORPED"),
+            (1, 643, "No other forms"), (1, 631, "of this verb."),
+            (2, 685, "To make a soft sound")))
+        self.assertEqual(self.entry(data, "approved", "glorp", "v")["forms"], ["glorps", "glorped"])
+
     def test_header_with_the_part_of_speech_on_the_next_line(self):
         data = parse_dictionary_text(page(
             153, "2-1-X9",

@@ -114,20 +114,30 @@ A `REVIEW` item is a word that can be correct or incorrect. The checker cannot f
 The checker reads two word lists. Each word list gives technical nouns (TN) and technical verbs (TV) for all the projects.
 
 - The general word list is `${CLAUDE_SKILL_DIR}/data/ste-word-list.md`. This list is a part of the plugin. Do not change it.
-- The word list of the user is `${CLAUDE_PLUGIN_DATA}/ste-word-list.md`. Add the new words to this list. Obey the instructions at the start of the general word list.
+- The word list of the user is `${CLAUDE_PLUGIN_DATA}/ste-word-list.md`. Add the new words to this list.
 
 The general word list has more than 400 words. Do not read all of it. To find if a word is in a word list, use `--lookup`. The output gives the type, the category, and the meaning of the word.
 
-If the word list of the user is not there, make it with this text:
+If the user tells you to add a word, do the steps in the section "How to Correct an Error" for that word first. If the word is not a technical noun or a technical verb, do not add it. Tell the user the cause. Give the approved word to the user.
 
-```markdown
-# STE Word List of the User
+To add words, use this command. Each row is one parameter between `"` characters. One command can have many rows:
 
-This list gives the technical nouns (TN) and the technical verbs (TV) of the user. The STE checker reads this list and the general word list of the plugin.
-
-| Word | Type | Category | Forms | Information |
-|---|---|---|---|---|
+```bash
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/ste_check.py" --data "${CLAUDE_PLUGIN_DATA}" --add "WORD | TYPE | CATEGORY | FORMS | INFORMATION" "WORD | TYPE | CATEGORY"
 ```
+
+- `TYPE` is `TN` or `TV`.
+- `CATEGORY` is the category of rule 1.5 or rule 1.12. The file `references/categories.md` gives the categories. Read it before you add a word.
+- `FORMS` is optional. Write only the forms that the checker cannot make. The checker adds "s" or "es" to a technical noun. It adds "s", "es", "d", or "ed" to a technical verb.
+- `INFORMATION` is optional. Write a short meaning in STE if the word can have more than one meaning. Do not put backticks in a row: the shell does the text between backticks as a command.
+
+The checker makes the word list if it is not there. If one row is not correct, the checker shows the error and does not change the list. A `NOTE` in the output tells you how to use a word that the dictionary also gives. The command does not change a row that is in the list. To change or to remove a row, change the file.
+
+Obey these rules for each new word:
+
+- Use the name that most persons use for the item (rule 1.8). Do not use a name that only some persons know (rule 1.10).
+- If two names are possible, use the short name that is easy to read (rule 1.9).
+- Use one technical noun for one item (rule 1.11). Before you add a word, use `--lookup` for the other names that the item can have. If a word list has one of these names, use that name.
 
 ## Rules
 

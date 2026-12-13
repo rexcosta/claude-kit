@@ -68,7 +68,9 @@ claude plugin install writing-ste --marketplace rexcosta/claude-kit
 
 Claude adds the technical nouns and the technical verbs to the word list of the user. This list is `~/.claude/plugins/data/writing-ste-claude-kit/ste-word-list.md`. All your projects use this list.
 
-To add a word, write `Add WORD to my STE word list` in the session.
+To add a word, write `Add WORD to my STE word list` in the session. Claude adds the word only if it is a technical noun or a technical verb. If STE has an approved word with the same meaning, Claude gives you that word.
+
+To change or to remove a word, change the file.
 
 ## Get a New Version of the Plugin
 

@@ -774,6 +774,140 @@ class WordListsTest(unittest.TestCase):
         self.assertEqual(out.count("is in a word list"), 1, out)
 
 
+class AddTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        (self.data / "ste100-dictionary.json").write_text(json.dumps(DATA), encoding="utf-8")
+        (self.data / "general.md").write_text(HEADER + "| Slack | TN | 11 | | |\n",
+                                              encoding="utf-8")
+        self.list = self.data / "ste-word-list.md"
+
+    def add(self, *rows):
+        return run("--data", str(self.data), "--general-words", str(self.data / "general.md"),
+                   "--add", *rows)
+
+    def check(self, text):
+        (self.data / "text.md").write_text(text, encoding="utf-8")
+        return run("--data", str(self.data), "--general-words", str(self.data / "general.md"),
+                   str(self.data / "text.md"))
+
+    def rows(self):
+        """Return the rows of the list, without the two header lines of each table."""
+        lines = self.list.read_text(encoding="utf-8").splitlines()
+        return [line for line in lines if line.startswith("|")
+                and not line.startswith(("| Word", "|---", "| Type"))]
+
+    def test_add_makes_the_word_list_of_the_user(self):
+        code, out = self.add("token | TN | 19 | | A secret of an API")
+        self.assertEqual(code, 0, out)
+        text = self.list.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# STE Word List of the User\n"), text)
+        self.assertIn(HEADER + "| token | TN | 19 | | A secret of an API |\n", text)
+
+    def test_add_shows_the_file_and_the_row(self):
+        _, out = self.add("token | TN | 19")
+        self.assertIn(str(self.list), out)
+        self.assertIn("| token | TN | 19 | | |", out)
+
+    def test_added_word_is_permitted_in_a_text(self):
+        self.add("token | TN | 19", "frob | TV | 2c")
+        code, out = self.check("Frob the tokens.\n")
+        self.assertEqual(code, 0, out)
+
+    def test_add_accepts_a_row_with_pipes_at_the_start_and_the_end(self):
+        self.add("| corv | TN | 19 | corvi | The tool |")
+        self.assertEqual(self.rows(), ["| corv | TN | 19 | corvi | The tool |"])
+
+    def test_add_keeps_a_sorted_list_in_alphabetical_order(self):
+        self.list.write_text(HEADER + "| bazz | TN | 19 | | |\n| Dorp | TN | 19 | | |\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19", "Azz | TN | 19", "zub | TN | 19")
+        self.assertEqual([row.split("|")[1].strip() for row in self.rows()],
+                         ["Azz", "bazz", "corv", "Dorp", "zub"])
+
+    def test_add_puts_the_row_at_the_end_of_a_list_that_is_not_sorted(self):
+        self.list.write_text(HEADER + "| dorp | TN | 19 | | |\n| bazz | TN | 19 | | |\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19")
+        self.assertEqual([row.split("|")[1].strip() for row in self.rows()],
+                         ["dorp", "bazz", "corv"])
+
+    def test_add_keeps_the_text_before_and_after_the_table(self):
+        self.list.write_text("# Words\n\n" + HEADER + "| bazz | TN | 19 | | |\n\nThe end.\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19")
+        self.assertEqual(self.list.read_text(encoding="utf-8"),
+                         "# Words\n\n" + HEADER + "| bazz | TN | 19 | | |\n"
+                         "| corv | TN | 19 | | |\n\nThe end.\n")
+
+    def test_add_to_a_list_without_a_table_adds_the_table(self):
+        self.list.write_text("# Words\n\nNo words.\n", encoding="utf-8")
+        self.add("corv | TN | 19")
+        self.assertEqual(self.list.read_text(encoding="utf-8"),
+                         "# Words\n\nNo words.\n\n" + HEADER + "| corv | TN | 19 | | |\n")
+
+    def test_add_uses_the_columns_of_the_list(self):
+        self.list.write_text("| Type | Word | Note | Category |\n|---|---|---|---|\n",
+                             encoding="utf-8")
+        self.add("corv | TN | 19 | corvi | The tool")
+        self.assertEqual(self.rows(), ["| TN | corv | The tool | 19 |"])
+
+    def test_add_with_a_wrong_category_changes_nothing(self):
+        code, out = self.add("token | TN | 19", "corv | TN | 23")
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR Rule 1.5", out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_of_an_approved_word_is_an_error(self):
+        code, out = self.add("valve | TN | 6")
+        self.assertEqual(code, 1)
+        self.assertIn("approved noun", out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_without_a_category_is_an_error(self):
+        code, out = self.add("corv | TN")
+        self.assertEqual(code, 1)
+        self.assertIn("WORD | TYPE | CATEGORY", out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_of_a_word_that_is_in_a_list_changes_nothing(self):
+        code, out = self.add("slack | TN | 11")
+        self.assertEqual(code, 0, out)
+        self.assertIn('"slack" (TN) is in a word list', out)
+        self.assertFalse(self.list.exists())
+
+    def test_add_of_the_same_word_two_times_adds_one_row(self):
+        self.add("corv | TN | 19", "Corv | TN | 19")
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_add_of_a_noun_and_a_verb_with_the_same_word_adds_two_rows(self):
+        self.add("corv | TN | 19", "corv | TV | 2c")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_add_gives_a_note_for_a_different_part_of_speech_in_the_dictionary(self):
+        code, out = self.add("trel | TN | 19")
+        self.assertEqual(code, 0, out)
+        self.assertIn('NOTE: "trel"', out)
+        self.assertIn("(adj)", out)
+        self.assertIn("only as a noun", out)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_add_gives_a_note_for_a_word_that_the_dictionary_does_not_approve(self):
+        code, out = self.add("flarn | TV | 2c")
+        self.assertEqual(code, 0, out)
+        self.assertIn('NOTE: "flarn"', out)
+        self.assertIn("ZORP (v)", out)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_add_to_a_file_that_the_checker_cannot_read_gives_exit_code_2(self):
+        self.list.write_bytes(b"\xff" + HEADER.encode())
+        code, out = self.add("corv | TN | 19")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", out)
+
+
 class GeneralWordListTest(unittest.TestCase):
     def test_forms_column_gives_only_the_forms_that_the_checker_cannot_make(self):
         words = ProjectWords.parse(GENERAL_WORDS.read_text(encoding="utf-8"))

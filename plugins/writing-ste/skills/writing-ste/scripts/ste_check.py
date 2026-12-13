@@ -3,6 +3,7 @@
 Usage:
     python3 ste_check.py [--data FOLDER] [--errors] [--words FILE] [--dictionary FILE] FILE...
     python3 ste_check.py [--data FOLDER] --lookup WORD...
+    python3 ste_check.py [--data FOLDER] --add ROW...
     python3 ste_check.py [--data FOLDER] --status
 
 The data folder of the plugin (default: $CLAUDE_PLUGIN_DATA, or
@@ -24,8 +25,13 @@ person must examine the word: its part of speech or its meaning). The output
 has one line for each file with its totals, then the findings of the file. With
 --errors, the REVIEW items do not show, but the totals include them. The exit
 code is 1 if there are errors, 0 if there are none, and 2 for a usage error.
+
+With --add, the checker adds rows to the word list of the user. Each ROW is
+"WORD | TYPE | CATEGORY | FORMS | INFORMATION": the type is TN or TV, and the
+last two cells are optional. If one row is not correct, the list does not change.
 """
 import argparse
+import bisect
 import json
 import os
 import re
@@ -43,6 +49,15 @@ WORDS_FILE = "ste-word-list.md"
 GENERAL_WORDS = HERE.parent / "data" / WORDS_FILE
 ASD_URL = "https://www.asd-ste100.org"
 STDIN_NAME = "(standard input)"  # the name of the text that "-" reads
+# The text of a new word list of the user, and the table that --add makes in a list.
+USER_LIST_START = """\
+# STE Word List of the User
+
+This list gives the technical nouns (TN) and the technical verbs (TV) of the user. \
+The STE checker reads this list and the general word list of the plugin.
+"""
+TABLE_HEADER = ["| Word | Type | Category | Forms | Information |", "|---|---|---|---|---|"]
+ROW_FORMAT = "WORD | TYPE | CATEGORY | FORMS | INFORMATION"
 
 INSTRUCTION_LIMIT = 20  # rule 5.1
 DESCRIPTION_LIMIT = 25  # rule 6.3
@@ -411,8 +426,141 @@ class ProjectWords:
             if any(a["word"] == word and a["pos"] == pos
                    for a in dictionary.approved.get(word, [])):
                 findings.append(Finding("ERROR", rule, line, '"%s" is an approved %s in the'
-                                        ' dictionary. Remove it from this list.' % (word, name)))
+                                        ' dictionary. Thus, it cannot be in a word list.'
+                                        % (word, name)))
         return findings
+
+    def has(self, word, kind):
+        """Tell if the lists have this word, or a form of it, with this type."""
+        key = " ".join(word.lower().split())
+        return any(e["type"] == kind for e in self.single.get(key, []))
+
+
+def table_cells(line):
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_row(row):
+    """Return the entry for a row that --add got, or None if it is not a row."""
+    cells = table_cells(row)
+    if not 3 <= len(cells) <= 5 or not all(cells[:3]):
+        return None
+    cells += [""] * (5 - len(cells))
+    return {"word": cells[0].strip("`* "), "type": cells[1].upper(), "category": cells[2],
+            "forms": [f.strip().lower() for f in cells[3].split(",") if f.strip()],
+            "information": cells[4], "line": None, "own": True}
+
+
+def find_table(lines):
+    """Return (column names, index of the first row, index after the last row), or None.
+
+    The table is the first one with the columns "Word" and "Type", as in ProjectWords.parse.
+    """
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            continue
+        names = [c.lower() for c in table_cells(line)]
+        if "word" in names and "type" in names:
+            first = i + 1
+            if first < len(lines) and all(SEPARATOR_CELL_RE.match(c)
+                                          for c in table_cells(lines[first]) if c):
+                first += 1
+            end = first
+            while end < len(lines) and lines[end].strip().startswith("|"):
+                end += 1
+            return names, first, end
+    return None
+
+
+def add_rows(text, entries):
+    """Return the text of a word list with a row for each entry, and the rows.
+
+    A list in alphabetical order stays in that order. If the list has a different
+    order, the rows go to the end of the table. A list without a table gets one.
+    """
+    lines = text.splitlines()
+    table = find_table(lines)
+    if table is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([""] if lines else []) + TABLE_HEADER
+        table = [c.lower() for c in table_cells(TABLE_HEADER[0])], len(lines), len(lines)
+    columns, first, end = table
+    column = columns.index("word")
+    keys = [(table_cells(line) + [""] * len(columns))[column].strip("`* ").casefold()
+            for line in lines[first:end]]
+    in_order = keys == sorted(keys)
+    rows = []
+    for e in entries:
+        values = {"word": e["word"], "type": e["type"], "category": e["category"],
+                  "forms": ", ".join(e["forms"]), "information": e["information"],
+                  "note": e["information"]}
+        cells = [values.get(name, "") for name in columns]
+        rows.append("|" + "|".join(" %s " % c if c else " " for c in cells) + "|")
+        key = e["word"].casefold()
+        k = bisect.bisect_right(keys, key) if in_order else len(keys)
+        keys.insert(k, key)
+        lines.insert(first + k, rows[-1])
+    return "\n".join(lines) + "\n", rows
+
+
+def add_notes(entry, dictionary):
+    """Return the NOTE lines for a new word that the dictionary also gives."""
+    pos, name, _ = TECHNICAL[entry["type"]]
+    word = entry["word"].lower()
+    listed = dictionary.not_approved.get(word, [])
+    same = [n for n in listed if n["pos"] == pos]
+    if same:
+        return ['NOTE: "%s": the dictionary gives this word as a %s that is not approved. %s'
+                ' Use the word only with the meaning that it has in the word list.' % (
+                    entry["word"], name, " ".join(
+                        "As %s (%s), %s" % (word, n["pos"], replacement(n)) for n in same))]
+    if listed:
+        return ['NOTE: "%s": the dictionary gives this word only as %s. Use it only as a %s.' % (
+            entry["word"], ", ".join("(%s)" % n["pos"] for n in listed), name)]
+    return []
+
+
+def add_words(rows, dictionary, words, path):
+    """Add the rows to the word list of the user at path. Return the exit code.
+
+    If one row is not correct, the list does not change.
+    """
+    entries, errors = [], []
+    for row in rows:
+        entry = parse_row(row)
+        if entry is None:
+            errors.append('ERROR: "%s" is not a row. Write each row as "%s".' % (row, ROW_FORMAT))
+        else:
+            entries.append(entry)
+    errors += ["ERROR Rule %s: %s" % (f.rule, f.message)
+               for f in ProjectWords(entries).validate(dictionary) if f.level == "ERROR"]
+    if errors:
+        print("\n".join(errors + ["The word list did not change."]))
+        return 1
+    new, notes, seen = [], [], set()
+    for e in entries:
+        key = (e["word"].casefold(), e["type"])
+        if key in seen:
+            continue
+        seen.add(key)
+        if words.has(e["word"], e["type"]):
+            notes.append('NOTE: "%s" (%s) is in a word list. The word list did not change for'
+                         ' this word.' % (e["word"], e["type"]))
+            continue
+        new.append(e)
+        notes += add_notes(e, dictionary)
+    if new:
+        text, added = add_rows(read_file(path) if path.exists() else USER_LIST_START, new)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError as e:
+            raise ReadError("The checker cannot write %s: %s." % (path, e.strerror)) from None
+        print("Added %s to %s:" % (count_text(len(added), "row"), path))
+        print("\n".join("  " + row for row in added))
+    print("\n".join(notes), end="\n" if notes else "")
+    return 0
 
 
 class Block:
@@ -810,30 +958,35 @@ def main(argv=None):
                         help="show the status, meaning, and alternatives of words")
     parser.add_argument("--errors", action="store_true",
                         help="show only the errors, not the items to review")
+    parser.add_argument("--add", nargs="+", metavar="ROW",
+                        help='add rows to the word list of the user: "%s"' % ROW_FORMAT)
     args = parser.parse_args(argv)
     data = Path(args.data) if args.data else default_data_folder()
     if args.status:
         print(status(data))
         return 0
-    if not args.files and not args.lookup:
-        parser.error("give one or more files, or --lookup WORD")
+    if not args.files and not args.lookup and not args.add:
+        parser.error("give one or more files, --lookup WORD, or --add ROW")
     try:
         dictionary = load_dictionary(Path(args.dictionary) if args.dictionary
                                      else data / DICTIONARY_FILE)
     except DictionaryError as e:
         print(e)
         return 2
+    user_list = Path(args.words) if args.words else data / WORDS_FILE
     try:
         lists = []
         for given, default, own in ((args.general_words, GENERAL_WORDS, False),
-                                    (args.words, data / WORDS_FILE, True)):
+                                    (args.words, user_list, True)):
             path = Path(given) if given else default
-            if given and not path.exists():
+            if given and not path.exists() and not (own and args.add):
                 print("No word list at %s." % path)
                 return 2
             if path.exists():
                 lists.append((path, ProjectWords.parse(read_file(path), own), own))
         words = ProjectWords([e for _, part, _ in lists for e in part.entries])
+        if args.add:
+            return add_words(args.add, dictionary, words, user_list)
         if args.lookup:
             for word in args.lookup:
                 print(lookup(word, dictionary, words))

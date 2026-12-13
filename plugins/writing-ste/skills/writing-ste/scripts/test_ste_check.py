@@ -944,6 +944,11 @@ class AddTest(unittest.TestCase):
 
 
 class GeneralWordListTest(unittest.TestCase):
+    def test_words_are_in_alphabetical_order(self):
+        words = ProjectWords.parse(GENERAL_WORDS.read_text(encoding="utf-8"))
+        names = [e["word"].casefold() for e in words.entries]
+        self.assertEqual(names, sorted(names))
+
     def test_forms_column_gives_only_the_forms_that_the_checker_cannot_make(self):
         words = ProjectWords.parse(GENERAL_WORDS.read_text(encoding="utf-8"))
         made = {"TN": plural_forms, "TV": regular_verb_forms}

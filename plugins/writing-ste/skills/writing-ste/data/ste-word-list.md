@@ -43,6 +43,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | API scope | TN | 19 | | A permission that a token gives for an API |
 | app | TN | 19 | | A program that connects to Slack or to Google |
 | Apple Pay | TN | 19 | | A system of `Apple` that lets a person use a card on an `iPhone` |
+| April | TN | 9 | | |
 | artifact | TN | 19 | | A page that Claude publishes on `claude.ai` |
 | ASD | TN | 11 | | "Aerospace, Security and Defence Industries Association of Europe" |
 | assertion | TN | 19 | | A check in the source code that stops a Debug build if its condition is `false` |
@@ -51,6 +52,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | atom | TN | 19 | | A value with a name in `$.state` of a Claude Code mod |
 | attachment | TN | 19 | | A file in an email |
 | attendee | TN | 11 | | A person in a calendar event |
+| August | TN | 9 | | |
 | authentication | TN | 19 | | |
 | author | TN | 11 | | The person who wrote a Slack message, or the person who opened a GitHub PR |
 | autofill | TN | 19 | | A function of a system that puts saved data into a field, for example the email of the user |
@@ -119,6 +121,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | day | TN | 9 | | |
 | deadline | TN | 9 | | |
 | debug | TV | 2c | | To find and remove the errors in a program |
+| December | TN | 9 | | |
 | decimal | TN | 7 | | |
 | decode | TV | 2a | | To change JSON or a different text format into the data of a program |
 | default | TN | 19 | | The value of a setting if the user does not change it |
@@ -163,6 +166,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Fable | TN | 19 | | A group of Claude models |
 | failed state | TN | 19 | | The state of a UI component after an operation that gave no result |
 | fallback | TN | 19 | | A different model that the Claude API uses after a refusal |
+| February | TN | 9 | | |
 | field | TN | 19 | | |
 | Figma | TN | 19 | | A system for the design of user interfaces |
 | file | TN | 19 | | |
@@ -215,6 +219,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | ISO | TN | 15 | | ISO 8601, the standard for dates and times |
 | issue | TN | 15 | | An issue of a standard, for example issue 9 |
 | issue type | TN | 19 | | The type of a Jira task, for example `Bug` |
+| January | TN | 9 | | |
 | Java | TN | 19 | | A programming language |
 | JavaScript | TN | 19 | | A programming language for web pages |
 | Jetpack Compose | TN | 19 | | A library for the UI of Android apps |
@@ -223,6 +228,8 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Jira project | TN | 19 | | A project in Jira |
 | JQL | TN | 19 | | A text format that selects Jira tasks |
 | JSON | TN | 19 | | |
+| July | TN | 9 | | |
+| June | TN | 9 | | |
 | key | TN | 19 | | A database key, an API key, or the key of a Jira task |
 | key | TN | 19 | | The name of an item in a JSON object, for example the name of a screen in `screens` |
 | keyboard | TN | 19 | | |
@@ -250,6 +257,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | Mac | TN | 19 | | |
 | macOS | TN | 19 | | |
 | mapper | TN | 19 | | A program part that changes the data of one model into a different model |
+| March | TN | 9 | | |
 | Markdown | TN | 19 | | |
 | marketplace | TN | 19 | | A list of Claude Code plugins in a git repository, from which you can install the plugins |
 | meaning | TN | 15 | | |
@@ -281,9 +289,11 @@ The texts in the column "Words for" are short. For the full names of the categor
 | note | TN | 15 | | A NOTE in a text |
 | notification | TN | 19 | | |
 | noun | TN | 15 | | |
+| November | TN | 9 | | |
 | npm | TN | 19 | | The package manager of `Node.js` |
 | null | TN | 19 | | A value that shows that a column is empty |
 | OAuth | TN | 19 | | |
+| October | TN | 9 | | |
 | operating system | TN | 19 | | |
 | organization | TN | 11 | | A GitHub organization |
 | organizer | TN | 11 | | The person who made a calendar event |
@@ -390,6 +400,7 @@ The texts in the column "Words for" are short. For the full names of the categor
 | sender | TN | 11 | | |
 | senior software engineer | TN | 11 | | |
 | sentence | TN | 15 | | |
+| September | TN | 9 | | |
 | server | TN | 19 | | |
 | session | TN | 19 | | One conversation in Claude Code |
 | setting | TN | 19 | | A value in the settings file |

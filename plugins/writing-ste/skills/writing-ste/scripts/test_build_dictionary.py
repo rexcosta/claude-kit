@@ -288,6 +288,19 @@ class ParseDictionaryTest(unittest.TestCase):
         self.assertEqual((e["meaning"], e["note"]),
                          ("1. To complete a task 2. As a helper word in a negative command", ""))
 
+    def test_header_of_a_prefix_is_an_entry_with_its_help_note(self):
+        data = parse_dictionary_text(
+            page(300, "2-1-X18", (1, 206, "ZATE (n)"), (2, 206, "A count of zibs")) + "\n"
+            + page(301, "2-1-X19", (1, 685, "zo- (prefix) In general, use"), (2, 673, ICON),
+                   ("help", 673, "the word ZAGAIN"), ("help", 661, "(adv) for words"),
+                   ("help", 649, "with this prefix."),
+                   (1, 583, "zeach (v) GLET (v) WHEN YOU GLET THE")))
+        zate = self.entry(data, "approved", "zate", "n")
+        self.assertEqual((zate["meaning"], zate["note"]), ("A count of zibs", ""))
+        prefix = self.entry(data, "not_approved", "zo-", "prefix")
+        self.assertEqual(prefix["note"],
+                         "In general, use the word ZAGAIN (adv) for words with this prefix.")
+
     def test_each_numbered_meaning_is_in_the_meaning(self):
         data = parse_dictionary_text(page(
             301, "2-1-X17",

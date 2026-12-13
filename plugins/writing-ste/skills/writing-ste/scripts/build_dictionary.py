@@ -36,9 +36,10 @@ NOISE_RE = re.compile(
     r"|\(part of speech\).*|Approved meaning/|ALTERNATIVES"
     r"|STE EXAMPLE Non-STE example|\d{4}-\d{2}-\d{2}|Blank Page"
     r"|.*Part 2 - Dictionary.*)$")
+# One header is for a prefix and not for a word: "zo- (prefix)".
 HEADER_RE = re.compile(
     r"^(?P<word>[A-Za-z][A-Za-z'’\-]*(?: (?:[A-Za-z][A-Za-z'’\-]*|\.\.\.|…\.?))*)"
-    r"(?: \([A-Za-z ]+\))? \((?P<pos>" + POS + r")\)(?P<comma>,?)(?: (?P<rest>.*))?$")
+    r"(?: \([A-Za-z ]+\))? \((?P<pos>" + POS + r"|prefix)\)(?P<comma>,?)(?: (?P<rest>.*))?$")
 # The first line of a header that continues on the next line of column 1.
 HEADER_START_RE = re.compile(r"^[A-Za-z][A-Za-z'’\- ]*(?: \([A-Za-z ]+\))?$|-$")
 ALT_RE = re.compile(

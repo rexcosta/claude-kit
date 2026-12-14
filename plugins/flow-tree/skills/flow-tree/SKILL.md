@@ -1,6 +1,8 @@
 ---
 name: flow-tree
-description: Use when the user tells you to make, change, "extend", "version", or correct a flow tree. A flow tree is an HTML page that shows a user flow for iOS, Android, macOS, or the web as a tree of screens. It gives the API requests, events, accessibility IDs, and Gherkin test cases of each screen. Use it when the user tells you to "map", "spec", "document", or "visualize" a "user flow", "screen flow", "journey", or "funnel". Examples are "checkout", "signup", "onboarding", and "booking" flows, flows that must be "interactive" or "like a skill tree", and the events or endpoints of each screen. Use it also when the user does not write "flow tree".
+description: Make or change a flow tree. A flow tree is an HTML page that shows a user flow for iOS, Android, macOS, or the web as a tree of screens. It gives the API requests, events, accessibility IDs, and Gherkin test cases of each screen. Only the user can start this skill.
+argument-hint: "[a user flow | a flow tree file or link, and the change]"
+disable-model-invocation: true
 ---
 
 # Flow Tree
@@ -14,6 +16,17 @@ A flow tree is one HTML page that contains all its data. It shows the specificat
 - The page makes the test cases in Gherkin from the data. It also makes tables of the accessibility IDs, the events, and the endpoints.
 
 All the specification is in one JSON section in the page. The template gives the layout and the functions of the page. Thus, to make or change a flow tree, you write data. You do not write code.
+
+## How the User Starts This Skill
+
+Only the user can start this skill, with the command `/flow-tree:flow-tree`. Claude Code does not let you start it. If the user types text after the command, Claude Code puts this text at the end of this skill, after `ARGUMENTS:`.
+
+- **A user flow** (for example `the signup flow of our web app`), with notes, files, or links: do the procedure in "Make a New Flow Tree".
+- **A flow tree and a change** (a file, a link, or the title of a published flow tree): do the procedure in "Change a Flow Tree".
+- **A written specification:** obey "A Written Specification".
+- **No text:** use the user flow or the flow tree that the user gave in the session before the command. If the session does not have one, tell the user to give a user flow or a flow tree. Then wait until the user gives it.
+
+The last section of this skill is "Before You Give the Page to the User". A summary of the session can remove a part of this skill. If you cannot find that section, read `SKILL.md` in the `Base directory` of this skill again.
 
 ## The Files of This Skill
 

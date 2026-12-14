@@ -69,7 +69,7 @@ export const LENSES: readonly Lens[] = [
     source: 'Awa K. Penn',
     isChanged: true,
     prompt:
-      "I'm choosing between [options]. My priorities, most important first: [list]. Score each option 1–10 on every priority, weight the priorities in that order, and show the math before you name the winner. Then tell me what would have to change for the runner-up to win.",
+      "I'm choosing between [options]. My priorities, most important first: [list]. Score each option 1–10 on every priority, weight the priorities in that order and show the math. Only then name the winner, and tell me what would have to change for the runner-up to win.",
   },
   {
     name: 'reverse-engineer',

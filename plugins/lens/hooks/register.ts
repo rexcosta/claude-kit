@@ -22,8 +22,11 @@ Examples:
 /lens pm my app launch  runs it on your topic
 \`\`\``
 
-// The topic comes last: it can be a draft of many lines, and it ends where the prompt ends.
-const fill = (lens: Lens, topic: string) => `Fill in the [blanks] in this prompt from my topic and our conversation. Ask me for anything still missing that a good answer needs and only I know. Choose the rest yourself. Then run the prompt.
+// The topic comes last: it can be a draft of many lines, and it ends where the prompt ends. Each sentence before
+// it answers what Claude did without it, in test conversations at the terminal: it asked in a multiple-choice
+// dialog, whose options are guesses; it named the result before the steps of the prompt; and it began most answers
+// with the prompt again, or with how it had filled the blanks.
+const fill = (lens: Lens, topic: string) => `Run this prompt on my topic. Fill the [blanks] from my topic, our conversation and any file my topic points to, and choose the rest yourself. If the answer would be generic without a fact that only I know, ask me for it first, in one short plain message and not in a multiple-choice dialog. Otherwise run it straight away, in the order it asks for. Don't repeat the prompt or say how you filled it in; if you assumed something that matters, say so in one line.
 
 Prompt: ${lens.prompt}
 

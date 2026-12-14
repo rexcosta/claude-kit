@@ -56,7 +56,14 @@ claude plugin install lens --marketplace rexcosta/claude-kit
 - To show a full prompt, type `/lens` and the name of the prompt. For example, type `/lens pre-mortem`. Then you can make a copy of the prompt.
 - To use a prompt for your subject, type the subject after the name. For example, type `/lens pm my app launch`.
 
-  NOTE: Each prompt has parts between `[` and `]`, for example `[project]`. Claude finds the data for these parts in your subject and in the session. If only you know some necessary data, Claude tells you to give the data. Claude selects the other data. Then Claude obeys the prompt.
+  NOTE: Each prompt has parts between `[` and `]`, for example `[project]`. Claude finds the data for these parts in your subject and in the session. If your subject gives the name of a file, Claude also reads the file. If only you know some necessary data, Claude tells you in one short message to give the data. Claude selects the other data. Then Claude obeys the prompt.
+
+- The subject can be a long text, the name of a file, or a part of the session. For example:
+
+  ```text
+  /lens ed docs/announcement.md for customers
+  /lens da the plan above
+  ```
 
 You can type the full name, the short name, or the number of the prompt. For example, `/lens pre-mortem`, `/lens pm`, and `/lens 9` are the same.
 

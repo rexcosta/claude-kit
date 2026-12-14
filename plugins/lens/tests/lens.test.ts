@@ -129,6 +129,33 @@ test('/lens with a topic submits that prompt once, with the topic, and answers w
   expect(prompts[0]).toEndWith('My topic: my app launch')
 })
 
+test('the submitted prompt is the instruction, then the prompt, then the topic', async ($, on) => {
+  const { prompts, lens } = setup($, on)
+
+  await lens('pm my app launch')
+
+  const [instruction, prompt, topic, ...more] = (prompts[0] ?? '').split('\n\n')
+
+  expect(instruction).toStartWith('Run this prompt on my topic.')
+  expect(prompt).toStartWith("Prompt: It's 6 months from now")
+  expect(topic).toBe('My topic: my app launch')
+  expect(more).toEqual([])
+})
+
+// The test conversations measured these four parts: change the words only with a new round of them.
+test('the instruction says where the blanks come from, how to ask, to keep the order, and not to repeat', async ($, on) => {
+  const { prompts, lens } = setup($, on)
+
+  await lens('pm my app launch')
+
+  const [instruction] = (prompts[0] ?? '').split('\n\n')
+
+  expect(instruction).toContain('from my topic, our conversation and any file my topic points to')
+  expect(instruction).toContain('in one short plain message and not in a multiple-choice dialog')
+  expect(instruction).toContain('run it straight away, in the order it asks for')
+  expect(instruction).toContain("Don't repeat the prompt or say how you filled it in")
+})
+
 test('a pasted topic keeps its line breaks', async ($, on) => {
   const { prompts, lens } = setup($, on)
   const draft = 'for investors:\n\nHi all,\n\n  - we grew 20%\n  - we hired Ana'

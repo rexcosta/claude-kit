@@ -27,20 +27,24 @@ The last section of this skill is "The Commands". A summary of the session can r
 
 ## The Page
 
-- **The header** gives the name of the review, `Branch review`, the version (`Version 2`), and the number of items in each state. It also has the `Send` button.
+- **The header** gives the name of the review, `Branch review`, the version (`Version 2`), the list of the items, and the number of items in each state. It also has the `Send` button.
+- **The list at the top of the page** gives all the items in their sequence, with the state of each item. When the user selects an item in the list, the page shows that item.
 - **The items**, in this sequence:
   - The branch item: the name of the branch, the commit where the review starts, and the PR number.
   - One section for each commit that is not a merge commit, from the first commit to the last commit. A section has the steps of the commit, and then the commit item with the full message.
+- **One item at a time.** The page shows only one item: the title of its commit, and then the item. For the branch item, the page shows no title. The code panel is adjacent to the item.
 - **A step** shows its text and its file. The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. When the user selects the mark, the panel shows the removed lines.
 - **The commit item** shows the full message of the commit. The code panel shows the files of the commit, with the number of added lines and removed lines. For the branch item, the code panel shows the commits.
-- **The buttons.** Each item has an `Approve` button and a `Disapprove` button. `Disapprove` shows a text box for a note. A `Disapprove` mark counts only when its note has text. The `j` and `k` keys go to the next item and to the previous item. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
-- **The marks** are only for the version of the page that shows them. The browser keeps the marks until the user selects `Send`, also when the user refreshes the page. If the browser cannot keep them, the page shows a warning.
+- **The buttons.** Each item has an `Approve` button and a `Disapprove` button. `Approve` gives the mark, and then the page shows the next item in the sequence, also when that item is approved. `Disapprove` shows a text box for a note, and the page keeps the item. A `Disapprove` mark counts only when its note has text.
+- **`Back` and `Next`** are on each item. `Next` shows the item after it, and `Back` shows the item before it. The first item has no `Back` button. The last item has no `Next` button, but it has a line that tells the user to select `Send`.
+- **The keys.** The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`. When the list at the top of the page has the focus, the page ignores these keys.
+- **The marks** are only for the version of the page that shows them. The browser keeps the marks until the user selects `Send`, also when the user refreshes the page. If the browser cannot keep them, the page shows a warning. After a refresh, the page shows the same item.
 - **`Send`** shows the text of the marks, and makes a copy of it. The user puts this text into the session. The first line of the text is `walkthrough-answers <name> branch v<N> <build>`. `<build>` identifies the build of the page.
 - **The label** of each item shows its state: `Open`, `Approved`, `Approved: option N`, `Approved: option N (in cK)`, `Approved: you picked this code`, `Disapproved`, or `Changed since you approved: look again`. An approval stays in the subsequent versions while the code of the item does not change. Thus, in each version, the user gives marks only to the items that are not approved.
-- **Below an item**, the thread shows the notes of the user, your `reply` texts, and the number of each selected alternative, with their versions. Then the page shows your alternatives for this version, each with a `Pick option N` button. A selected alternative replaces `Approve` and `Disapprove`, and it counts as an approval.
+- **Below an item**, the thread shows the notes of the user, your `reply` texts, and the number of each selected alternative, with their versions. Then the page shows your alternatives for this version, each with a `Pick option N` button. A selected alternative replaces `Approve` and `Disapprove`. It counts as an approval. Thus, the page then shows the next item.
 - **The texts.** The page shows each text of a step, of a `reply`, and of an alternative as plain text. It does not change Markdown into format, and it keeps each new line.
 - **The steps of an alternative.** When the user selects a step of an alternative, the code panel shows that step. It shows the file at the last commit of the branch, with the change of the step.
-- **The versions.** When `answers` records the marks of a version, the review goes to the next version. Each version has a new page, which starts with no marks.
+- **The versions.** When `answers` records the marks of a version, the review goes to the next version. Each version has a new page, which starts with no marks. A new page opens at the first item that is not approved.
 
 ## The Files of This Skill
 
@@ -129,7 +133,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    - If `check_page.py` shows a difference (exit code 1), stop. Do not give the page to the user. Tell the user about the difference.
    - If `check_page.py` stops because `Playwright` is not installed (exit code 2), continue without this check. Do not install `Playwright` if the user did not tell you to install it.
 5. **Open the page:** `open FOLDER/review.html` on macOS, or `xdg-open FOLDER/review.html` on Linux. If the session cannot open a page, give only the path. Tell the user the path of the page, and the number of commits, steps, and items (the last line of `build`). Tell the user each commit that has more than 20 steps. Then tell the user these steps:
-   1. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note.
+   1. Select `Approve` or `Disapprove` on each item. After `Approve`, the page shows the next item. For each `Disapprove`, write a note. Then select `Next`.
    2. Select `Send`.
    3. Put the text into this session. In a new session, type `/walkthrough:walkthrough` before the text.
 
@@ -225,7 +229,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
     1. Build the page again as in step 4, and open it again. The page has the same path. Thus, tell the user to refresh the page if it is open.
     2. Tell the user that the page has a new version, and the number of items in each state. The last line of `build` gives the numbers.
     3. If you made a commit in step 7, tell the user its hash and its files. Also tell the result of the tests.
-    4. Tell the user which items must get a mark: only the items that are not approved. On an item with alternatives, the user can also select `Pick option N`.
+    4. Tell the user which items must get a mark: only the items that are not approved. On an item with alternatives, the user can also select `Pick option N`. The list at the top of the page shows the state of each item.
     5. If the version has alternatives for a step, tell the user the result of a selection. You put the selected alternative on the branch as a new commit, and you do not use `git push`.
     6. If the version has alternatives for a commit message or for a branch name, tell the user about `reword`. Do this also if `status` has a `Picked, not reworded` line. `reword` makes the selection at the end of the review, after an approval.
     7. If `status` has an `Applied, but the commit is different` line, tell the user to examine the new section of that commit.

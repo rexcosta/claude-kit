@@ -85,10 +85,15 @@ button { font: inherit; color: inherit; }
 }
 #send:disabled { background: var(--chip); color: var(--muted); cursor: default; }
 #store-warning { flex-basis: 100%; margin: 0; font-size: 0.8125rem; font-weight: 500; color: var(--warn); }
+#jump {   /* the dropdown of all the items */
+  min-width: 0; max-width: min(26rem, 100%); padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg);
+  font: inherit; font-size: 0.875rem; cursor: pointer;
+}
 
-/* The steps */
+/* The steps. The page shows one item at a time: the current item, and the title of its commit. */
 #steps { min-width: 0; padding: 1.25rem 1rem 2.5rem; }
-section.commit { margin-top: 2.5rem; }
+#steps .item:not(.current), #steps > section.commit:not(.current) { display: none; }
 section.commit h2 { margin: 0 0 1rem; font-size: 1.3125rem; line-height: 1.3; overflow-wrap: anywhere; }
 section.commit h2 .n { color: var(--muted); }
 .item {
@@ -100,6 +105,7 @@ section.commit h2 .n { color: var(--muted); }
 .item, .item > :not(#code), .item > :not(#code) * { scroll-margin-top: calc(var(--head) + 1rem); }
 /* Each rule names the item's own parts (">"): below 900 px the code panel is inside the item, and must keep its own styles. */
 .item.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.06); cursor: auto; }
+.item:focus { outline: none; }   /* after a move the focus can be on the item, which has the accent border */
 .item > .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin-bottom: 0.4rem; font-size: 0.8125rem; }
 .item > .head > .pos { font-weight: 600; color: var(--muted); }
 .item.current > .head > .pos { color: var(--accent); }
@@ -119,6 +125,8 @@ section.commit h2 .n { color: var(--muted); }
   background: transparent; font-size: 0.875rem; cursor: pointer;
 }
 .item > .actions > button:hover { border-color: var(--muted); }
+.item > .actions > .back { margin-left: auto; }   /* Back and Next at the right end of the row */
+.item > .end { margin: 0.75rem 0 0; font-size: 0.875rem; color: var(--muted); }   /* the line of the last item */
 .item > .actions > .approve[aria-pressed=true] { background: var(--ok); border-color: var(--ok); color: #fff; }
 .item > .actions > .disapprove[aria-pressed=true] { background: var(--no); border-color: var(--no); color: #fff; }
 .item > .note {
@@ -126,7 +134,7 @@ section.commit h2 .n { color: var(--muted); }
   border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; resize: vertical;
 }
 .item > .thread:empty, .item > .options:empty { display: none; }
-button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The thread: what the user and Claude said in the earlier versions */
 .item > .thread { display: grid; gap: 0.3rem; margin-top: 0.9rem; }
@@ -237,7 +245,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
 @media (min-width: 900px) {
   body { display: grid; grid-template-columns: minmax(0, min(46rem, 42%)) minmax(0, 1fr); align-items: start; }
   #top { grid-column: 1 / -1; }
-  #steps { padding: 1.75rem 1.75rem 65vh; }   /* the space at the end lets the last item come up to the 35 % line */
+  #steps { padding: 1.75rem 1.75rem 2.5rem; }
   #code {
     position: sticky; top: var(--head); height: calc(100vh - var(--head)); max-height: none; margin: 0;
     border: 0; border-left: 1px solid var(--line); border-radius: 0;
@@ -250,6 +258,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
   <h1 id="title"></h1>
   <span id="kind"></span>
   <span id="ver"></span>
+  <select id="jump" aria-label="Go to an item"></select>
   <p id="counts"><span><b data-count="approved">0</b> approved</span> <span><b data-count="disapproved">0</b> disapproved</span> <span><b data-count="open">0</b> open</span></p>
   <button type="button" id="send" disabled>Send</button>
   <p id="store-warning" role="alert" hidden>This browser does not keep your marks. Send them before you close the page.</p>
@@ -275,10 +284,10 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
   const data = JSON.parse(document.getElementById("review").textContent);
   if (!data.branch) return;  // the template itself, with no review in it
 
-  const LINE = 0.35;  // the current item is the last item whose top is at or above this part of the window height
   const KINDS = {branch: "Branch review"};
   const MINUS = "−";
   const STORE = `walkthrough:${data.name}:v${data.version}`;  // the localStorage key of the marks of this version
+  const PLACE = STORE + ":at";  // the localStorage key of the item that the reader looks at in this version
   // Only the user can start the skill. Thus, a new session knows the text only after the command of the skill.
   const NEW_SESSION = " In a new session, type /walkthrough:walkthrough before the text.";
   const COPIED = "Copied. Paste it into Claude Code." + NEW_SESSION;
@@ -289,6 +298,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
   const header = byId("top"), main = byId("steps"), code = byId("code");
   const codeFile = byId("code-file"), codeNext = byId("code-next"), codeLines = byId("code-lines");
   const sendButton = byId("send"), sent = byId("sent"), answers = byId("answers"), sentStatus = byId("sent-status");
+  const jump = byId("jump");
 
   // Every text from the review goes into the page with textContent, never as HTML.
   function make(tag, className, text) {
@@ -387,16 +397,17 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     const el = make("article", "item");
     el.dataset.id = item.id;
     el.dataset.state = item.state;
+    el.tabIndex = -1;  // the focus can go to the item after a move (focusAfterMove)
     const head = make("div", "head");
     head.append(make("span", "pos", pos));
     if (extra) head.append(extra);
     head.append(make("span", "label", item.label));
     const body = make(kind === "commit" ? "div" : "p", kind === "commit" ? "text message" : "text", text);
     const actions = make("div", "actions"), buttons = {};
-    for (const [name, word] of [["approve", "Approve"], ["disapprove", "Disapprove"]]) {
+    for (const [name, word] of [["approve", "Approve"], ["disapprove", "Disapprove"], ["back", "Back"], ["next", "Next"]]) {
       const button = make("button", name, word);
       button.type = "button";
-      button.setAttribute("aria-pressed", "false");
+      if (name === "approve" || name === "disapprove") button.setAttribute("aria-pressed", "false");  // the two toggles
       actions.append(button);
       buttons[name] = button;
     }
@@ -407,7 +418,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     const thread = make("div", "thread"), picks = new Map();
     thread.append(...item.thread.map(said));
     el.append(head, body, actions, note, thread, optionBoxes(kind, item, picks));
-    const entry = {id: item.id, kind, item, section, el, buttons, note, picks};
+    const option = make("option");  // its entry in the dropdown; showMark() writes its text
+    option.value = item.id;
+    const entry = {id: item.id, kind, item, section, el, buttons, note, picks, option};
     items.push(entry);
     itemById.set(item.id, entry);
     return el;
@@ -420,6 +433,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     const branch = data.branch;
     main.append(article("branch", branch, null, "Branch",
       branch.name + ", from " + branch.base.slice(0, 7) + (branch.pr != null ? ", PR #" + branch.pr : "")));
+    jump.append(itemById.get(branch.id).option);
     for (const section of data.sections) {
       const box = make("section", "commit");
       box.dataset.id = section.id;
@@ -433,7 +447,25 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
       box.append(article("commit", commit, section, `Commit ${commit.n} of ${commit.of}`, commit.message,
         make("span", "sha", commit.sha.slice(0, 7))));
       main.append(box);
+      const group = make("optgroup");  // the items of the commit in the dropdown, under its title
+      group.label = `Commit ${section.n} of ${section.of}: ${section.subject}`;
+      group.append(...items.filter(entry => entry.section === section).map(entry => entry.option));
+      jump.append(group);
     }
+    // The first item has no Back, and the last item has no Next, but a line about Send.
+    const last = items[items.length - 1];
+    items[0].buttons.back.hidden = true;
+    last.buttons.next.hidden = true;
+    last.el.querySelector(":scope > .actions").after(make("p", "end", "This is the last item. When you are ready, select Send."));
+  }
+
+  // The text of an item in the dropdown: its position, its file (or its commit, or the branch name), and its state.
+  function optionText(entry) {
+    const {kind, item} = entry;
+    const head = kind === "branch" ? ["Branch", item.name]
+      : kind === "step" ? [`Step ${item.n} of ${item.of}`, item.file]
+      : [`Commit ${item.n} of ${item.of}`, item.sha.slice(0, 7)];
+    return [...head, stateOf(entry)].join(" · ");
   }
 
   /* ---- The code panel ---- */
@@ -619,11 +651,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
 
   let current = null;  // an entry of items
   let shown = null;    // the button of the option step that the panel shows, or null when it shows the current item
-  let ownY = null;     // the scroll position that the page set, or that a click claimed: a scroll event at it does not change the current item
 
   function scrollPage(y) {
     window.scrollTo({top: Math.max(0, y), behavior: "instant"});
-    ownY = window.scrollY;
   }
 
   function setShown(button) {
@@ -643,38 +673,42 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     }
   }
 
-  // Make an item current, on a click ("click"), a scroll ("scroll"), the load ("load"), or a key ("key").
-  // After the load and a key, the page also scrolls the item to the 35 % line.
-  function setCurrent(id, how) {
+  // Make an item current. The page shows only this item and the title of its commit, the code panel shows the
+  // item, and the dropdown shows its name. Then the page goes to its top.
+  function setCurrent(id) {
     const entry = itemById.get(id);
-    if (!entry) return;
-    if (entry !== current) {
-      const panel = panelOf(entry);  // first: if the view of the item fails, nothing changes
-      const before = entry.el.getBoundingClientRect().top;
-      if (current) {
-        current.el.classList.remove("current");
-        current.el.removeAttribute("aria-current");
-      }
-      current = entry;
-      entry.el.classList.add("current");
-      entry.el.setAttribute("aria-current", "step");
-      setShown(null);
-      placePanel();
-      showPanel(panel);
-      const moved = entry.el.getBoundingClientRect().top - before;
-      if (how === "click" && !wide.matches && moved) scrollPage(window.scrollY + moved);  // the item stays under the pointer
+    if (!entry || entry === current) return;
+    const panel = panelOf(entry);  // first: if the view of the item fails, nothing changes
+    if (current) {
+      current.el.classList.remove("current");
+      current.el.removeAttribute("aria-current");
+      if (current.section) current.el.parentElement.classList.remove("current");
     }
-    if (how === "load" || how === "key") scrollPage(window.scrollY + entry.el.getBoundingClientRect().top - innerHeight * LINE);
+    current = entry;
+    entry.el.classList.add("current");
+    entry.el.setAttribute("aria-current", "step");
+    if (entry.section) entry.el.parentElement.classList.add("current");  // the box of its commit, with the title
+    setShown(null);
+    placePanel();
+    showPanel(panel);
+    jump.value = id;
+    savePlace(id);
+    scrollPage(0);
   }
 
-  // A click on a step of an option: its item becomes current, and the panel shows the step. A second click on the
-  // step that the panel shows brings back the item's own view. Below 900 px the step stays under the pointer.
+  // Show the item `step` places after the current item in list order (1: the next item, -1: the previous one), if there is one.
+  function go(step) {
+    const entry = items[items.indexOf(current) + step];
+    if (entry) setCurrent(entry.id);
+  }
+
+  // A click on a step of an option (of the current item, the only item that shows): the panel shows the step.
+  // A second click on the step that the panel shows brings back the item's own view. Below 900 px the step stays under the pointer.
   function showOptionStep(entry, button) {
     const again = button === shown;
     const option = entry.item.options.find(o => o.n === Number(button.closest(".option").dataset.n));
     const panel = again ? panelOf(entry) : optionPanel(option, Number(button.dataset.k));  // first: a view that fails changes nothing
     const before = button.getBoundingClientRect().top;
-    setCurrent(entry.id, "click");
     setShown(again ? null : button);
     placePanel();
     showPanel(panel);
@@ -682,35 +716,42 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     if (!wide.matches && moved) scrollPage(window.scrollY + moved);
   }
 
+  // After a move that a button of the item started, the focus goes into the new item: to the same button after
+  // Next and Back, or to the item itself after Approve and a pick. Thus a held Enter key cannot approve more items.
+  function focusAfterMove(before, name) {
+    if (current === before) return;
+    const button = name && current.buttons[name];
+    (button && !button.hidden ? button : current.el).focus({preventScroll: true});
+  }
+
   main.addEventListener("click", event => {
     const el = event.target.closest("article.item");
     if (!el) return;
-    // The click claims this scroll position: a scroll event at it, such as the end of a scroll that brought
-    // the item into view just before the click, does not take the current item away from the clicked item.
-    ownY = window.scrollY;
     const entry = itemById.get(el.dataset.id), ostep = event.target.closest("button.ostep");
     if (ostep) return showOptionStep(entry, ostep);
-    setCurrent(entry.id, "click");
-    // After setCurrent: below 900 px the panel goes into the item, above the note that Disapprove focuses.
+    const nav = event.target.closest("button.next, button.back"), before = current;
+    if (nav) {
+      const name = nav.classList.contains("next") ? "next" : "back";
+      go(name === "next" ? 1 : -1);
+      return focusAfterMove(before, name);
+    }
     const button = event.target.closest("button.approve, button.disapprove, button.pick");
     if (!button) return;
+    // The second click of a double click lands on the next item after an Approve or a pick: the reader did not see that item.
+    if (event.detail > 1 && !button.classList.contains("disapprove")) return;
     if (button.classList.contains("pick")) togglePick(entry, Number(button.closest(".option").dataset.n));
     else toggle(entry, button.classList.contains("approve") ? "ok" : "no");
+    focusAfterMove(before, null);
   });
 
-  // Only the reader's scrolls apply the 35 % rule, and only in a wide window.
-  addEventListener("scroll", () => {
-    if (ownY !== null && Math.abs(window.scrollY - ownY) < 1) return;
-    ownY = null;
-    if (!wide.matches) return;
-    const line = innerHeight * LINE;
-    let found = items[0];
-    for (const entry of items) {
-      if (entry.el.getBoundingClientRect().top > line) break;
-      found = entry;
+  // The dropdown shows the item that the reader selects. After a view that fails, it shows the current item again.
+  jump.addEventListener("change", () => {
+    try {
+      setCurrent(jump.value);
+    } finally {
+      if (current) jump.value = current.id;
     }
-    setCurrent(found.id, "scroll");
-  }, {passive: true});
+  });
 
   wide.addEventListener("change", () => {
     placePanel();
@@ -743,6 +784,27 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     }
   }
 
+  // The item that the reader looks at, kept for a refresh. An error of the browser shows no warning here: the
+  // warning is about the marks, and the page comes back at the first item that is not approved.
+  function savePlace(id) {
+    if (!keeps) return;
+    try {
+      localStorage.setItem(PLACE, id);
+    } catch {
+      // no warning
+    }
+  }
+
+  // The kept item, only if it is an item of this page: a build with other steps can remove it.
+  function loadPlace() {
+    try {
+      const id = localStorage.getItem(PLACE);
+      return itemById.has(id) ? id : null;
+    } catch {
+      return null;
+    }
+  }
+
   // The marks that the browser keeps. A mark for other code (another hash) is dropped, and so is a pick of an
   // option that the item does not have, or of an option that changed (another optionHash, or none: R15).
   function loadMarks() {
@@ -768,7 +830,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     showCounts();
   }
 
-  function showMark(entry) {  // data-mark, the pressed buttons, and the note of an item
+  function showMark(entry) {  // data-mark, the pressed buttons, the note of an item, and its state in the dropdown
     const mark = marks[entry.id], kind = counted(entry.id);
     if (kind) entry.el.dataset.mark = kind;
     else delete entry.el.dataset.mark;
@@ -776,6 +838,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     entry.buttons.disapprove.setAttribute("aria-pressed", String(!!mark && mark.mark === "no"));
     for (const [n, pick] of entry.picks) pick.setAttribute("aria-pressed", String(!!mark && mark.mark === "pick" && mark.option === n));
     entry.note.hidden = !mark || mark.mark !== "no";
+    entry.option.textContent = optionText(entry);
   }
 
   // The state of an item that counts: a mark wins (ok and pick are approvals). Without a mark, the state from the review file.
@@ -806,24 +869,25 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
   // Approve ("ok") or Disapprove ("no"): one mark replaces the other. Disapprove shows the note and focuses it.
   function choose(entry, kind) {
     setMark(entry, {mark: kind});
-    if (kind === "no") {
-      entry.note.focus();
-      ownY = window.scrollY;  // the focus can scroll the note into view: that scroll keeps the current item (R5)
-    }
+    if (kind === "no") entry.note.focus();
   }
 
-  // A click on Approve or Disapprove. Each button is a toggle: a second click on the pressed button removes the mark.
+  // A click on Approve or Disapprove. Each button is a toggle: a second click on the pressed button removes the mark,
+  // and the item stays. An Approve also goes to the next item in list order.
   function toggle(entry, kind) {
-    if (marks[entry.id] && marks[entry.id].mark === kind) setMark(entry, null);
-    else choose(entry, kind);
+    if (marks[entry.id] && marks[entry.id].mark === kind) return setMark(entry, null);
+    choose(entry, kind);
+    if (kind === "ok") go(1);
   }
 
-  // A click on Pick option N: the pick replaces Approve and Disapprove. A second click on the pressed pick removes the mark.
-  // The pick keeps the hash of its option, so that a pick of an option that changed is dropped at load (R15).
+  // A click on Pick option N: the pick replaces Approve and Disapprove, and goes to the next item, as an Approve.
+  // A second click on the pressed pick removes the mark, and the item stays. The pick keeps the hash of its
+  // option, so that a pick of an option that changed is dropped at load (R15).
   function togglePick(entry, n) {
     const mark = marks[entry.id];
-    if (mark && mark.mark === "pick" && mark.option === n) setMark(entry, null);
-    else setMark(entry, {mark: "pick", option: n, optionHash: entry.item.options.find(option => option.n === n).hash});
+    if (mark && mark.mark === "pick" && mark.option === n) return setMark(entry, null);
+    setMark(entry, {mark: "pick", option: n, optionHash: entry.item.options.find(option => option.n === n).hash});
+    go(1);
   }
 
   main.addEventListener("input", event => {  // typing in a note keeps it at once
@@ -831,17 +895,21 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
     if (entry && event.target === entry.note && marks[entry.id]) setMark(entry, marks[entry.id]);
   });
 
-  // j and k go to the next and the previous item; a approves the current item, and d disapproves it. A key is not
-  // a toggle: d on a Disapprove focuses its note again. The keys do nothing with Cmd, Ctrl, or Alt, in a text box,
-  // and while the answers are open.
+  // j and k go to the next and the previous item; a approves the current item and goes to the next item, as the
+  // button; d disapproves it. A key is not a toggle: d on a Disapprove focuses its note again. The keys do nothing
+  // with Cmd, Ctrl, or Alt, in a text box, in the dropdown, and while the answers are open.
   addEventListener("keydown", event => {
     if (event.metaKey || event.ctrlKey || event.altKey || sent.open || !current) return;
-    if (event.target instanceof Element && event.target.matches("textarea, input")) return;
-    const i = items.indexOf(current);
+    if (event.target instanceof Element && event.target.matches("textarea, input, select")) return;
     if (event.key === "j" || event.key === "k") {
-      setCurrent(items[Math.max(0, Math.min(items.length - 1, i + (event.key === "j" ? 1 : -1)))].id, "key");
-    } else if (event.key === "a" || event.key === "d") {
-      choose(current, event.key === "a" ? "ok" : "no");
+      go(event.key === "j" ? 1 : -1);
+    } else if ((event.key === "a" || event.key === "d") && event.repeat) {
+      // A held key gives one mark only: after a, the page shows an item that the reader did not see yet.
+    } else if (event.key === "a") {
+      choose(current, "ok");
+      go(1);
+    } else if (event.key === "d") {
+      choose(current, "no");
     } else {
       return;
     }
@@ -903,8 +971,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible { outl
   render();
   loadMarks();
   placePanel();
-  // The first item that is not approved, with the marks of this version (R14): a reload keeps the reader's place.
-  setCurrent((items.find(entry => stateOf(entry) !== "approved") || items[0]).id, "load");
+  // The item that the reader looked at before a refresh. Else the first item that is not approved, with the marks
+  // of this version (R14).
+  setCurrent(loadPlace() || (items.find(entry => stateOf(entry) !== "approved") || items[0]).id);
 })();
 </script>
 </body>

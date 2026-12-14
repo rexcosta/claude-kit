@@ -8,8 +8,10 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 - Claude divides each commit into small steps: one function, one group of tests, or one section of a document. Each step has a short text.
 - The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. Select the mark to see the removed lines.
 - The page also shows the name of the branch and the message of each commit as items.
+- The page shows one item at a time. The list at the top of the page gives all the items, with the state of each item. To show an item, select it in the list.
 - Each item has an `Approve` button and a `Disapprove` button. For each `Disapprove`, write a note. Tell Claude the error, or the information that you want.
-- The browser keeps your marks until you select `Send`, also if you refresh the page.
+- After `Approve`, the page shows the next item. `Next` shows the next item, and `Back` shows the item before it.
+- The browser keeps your marks until you select `Send`, also if you refresh the page. After a refresh, the page shows the same item.
 - `Send` makes a copy of a short text with your marks. You put this text into the Claude Code session.
 - Claude then builds the next version of the page. Below each item with a `Disapprove` mark, Claude writes a text for you, 2 or 3 alternatives, or a text with alternatives. For an alternative of a step, the code panel shows its code.
 - If Claude knows the test command of your project, Claude does the tests on each alternative of a step before it shows the alternative. Claude does the tests again before it commits a selected alternative. If a test gives an error, Claude does not make the commit, and tells you.
@@ -78,9 +80,9 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: Only you can start the skill, and only with this command. If you give no branch and no PR, Claude uses the branch of the session. Claude opens the page in your browser, and gives you the path of the page.
 
-3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note.
+3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note. Then select `Next`.
 
-   NOTE: The `j` and `k` keys go to the next item and to the previous item. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
+   NOTE: After `Approve`, the page shows the next item. The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
 
 4. Select `Send`. The page makes a copy of the text of your marks.
 

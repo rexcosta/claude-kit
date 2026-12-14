@@ -62,7 +62,6 @@ ALL_SELECTED = """() => { const a = document.getElementById('answers');
 NEW_SESSION = " In a new session, type /walkthrough:walkthrough before the text."
 COPIED = "Copied. Paste it into Claude Code." + NEW_SESSION
 NOT_COPIED = "Copy this text and paste it into Claude Code." + NEW_SESSION
-TOP = "id => document.querySelector(`article[data-id=\"${id}\"]`).getBoundingClientRect().top"
 # A browser that does not let the page use localStorage
 NO_STORAGE = "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"
 # A browser that reads localStorage, but cannot write to it
@@ -160,8 +159,18 @@ class PageTest(unittest.TestCase):
         return page
 
     def show(self, page, item_id):
-        """Click an item near its top left corner, so that it becomes the current item."""
-        page.click(f'article[data-id="{item_id}"]', position={"x": 6, "y": 6})
+        """Select an item in the dropdown, so that it becomes the current item."""
+        page.select_option("#jump", item_id)
+
+    def on(self, page, selector, item_id, *rest):
+        """Show the item if it is not the current item, then click `selector % (item_id, *rest)` in it."""
+        if self.current(page) != item_id:
+            self.show(page, item_id)
+        page.click(selector % ((item_id,) + rest))
+
+    def visible_items(self, page):
+        """The IDs of the items that the page shows."""
+        return page.eval_on_selector_all("article.item", "items => items.filter(e => e.getClientRects().length).map(e => e.dataset.id)")
 
     def variant(self, name, change):
         """Build the page of a copy of the fixture review, in a new review folder of the same repository.
@@ -303,27 +312,37 @@ class PanelTest(PageTest):
         self.assertEqual(page.locator("#code-lines li").count(), 4)
         self.assertEqual(page.text_content('article[data-id="branch"] .text'), "feature, from " + self.data["branch"]["base"][:7])
 
-    def test_the_panel_stays_in_view(self):
-        page = self.open(size=WIDE)
-        page.evaluate("window.scrollBy(0, 1500)")
-        settle(page)
-        top = page.evaluate("document.getElementById('code').getBoundingClientRect().top")
-        self.assertTrue(0 <= top <= 80, top)
-        last = page.evaluate("[...document.querySelectorAll('article.item')].filter(a => a.getBoundingClientRect().top <= 280).pop().dataset.id")
-        self.assertEqual(self.current(page), last)
+    def test_only_the_current_item_shows(self):
+        page = self.open()
+        self.assertEqual(self.visible_items(page), ["branch"])
+        self.show(page, "c2.s2")
+        self.assertEqual(self.visible_items(page), ["c2.s2"])
+        self.assertEqual(page.eval_on_selector_all(
+            "section.commit h2", "h => h.filter(e => e.getClientRects().length).map(e => e.textContent)"),
+            ["Commit 2 of 4: Add a big test file and a script tag"])
+        self.assertEqual(page.input_value("#jump"), "c2.s2")
 
-    def test_a_click_keeps_its_item_after_the_scroll_before_it(self):
-        # Playwright and the browser scroll an item into view before a click. The scroll event of that scroll
-        # can come after the click: then it must not take the current item away from the clicked item.
-        page = self.open(size=WIDE)
-        page.evaluate("""() => { const item = document.querySelector('article[data-id="c3.s6"]');
-                                 item.scrollIntoView({block: 'end'}); item.click(); }""")
-        settle(page)
-        self.assertEqual(self.current(page), "c3.s6")
-        self.assertIn("old.txt", page.text_content("#code-file"))
-        page.evaluate("window.scrollBy(0, -300)")
-        settle(page)
-        self.assertNotEqual(self.current(page), "c3.s6", "a scroll after the click does not apply the 35 % rule")
+    def test_the_dropdown_lists_all_items(self):
+        page = self.open()
+        self.assertEqual(page.get_attribute("#jump", "aria-label"), "Go to an item")
+        self.assertEqual(page.eval_on_selector_all("#jump option", "o => o.map(e => e.value)"),
+                         review_file.item_ids(review_file.load(self.folder)))
+        self.assertEqual(page.eval_on_selector_all("#jump optgroup", "g => g.map(e => e.label)"), [
+            "Commit 1 of 4: Change app.py in two places", "Commit 2 of 4: Add a big test file and a script tag",
+            "Commit 3 of 4: Change the logo, the notes, and other files", "Commit 4 of 4: Change app.py after the merge"])
+        self.assertEqual(page.text_content("#jump > option"), "Branch · feature · open")
+        self.assertEqual(page.text_content('#jump option[value="c2.s3"]'), "Step 3 of 3 · page.html · open")
+        self.assertEqual(page.text_content('#jump option[value="c1"]'), "Commit 1 of 4 · %s · open" % self.shas["c1"][:7])
+        self.on(page, APPROVE, "c1.s1")
+        self.assertEqual(page.text_content('#jump option[value="c1.s1"]'), "Step 1 of 2 · app.py · approved")
+
+    def test_a_new_item_starts_at_the_top(self):
+        page = self.open(size=(800, 600))
+        self.show(page, "c1.s1")
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        self.assertGreater(page.evaluate("scrollY"), 0, "the test needs a page that scrolls")
+        self.show(page, "c1.s2")
+        self.assertEqual(page.evaluate("scrollY"), 0)
 
     def test_the_page_opens_at_the_first_item_that_is_not_approved(self):
         items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
@@ -333,7 +352,7 @@ class PanelTest(PageTest):
         page = self.open(self.variant("approved", approve_all_but_the_last))
         settle(page)
         self.assertEqual(self.current(page), "c4")
-        self.assertAlmostEqual(page.evaluate("document.querySelector('article.current').getBoundingClientRect().top"), 280, delta=2)
+        self.assertEqual(page.evaluate("scrollY"), 0)
 
     def test_a_narrow_window(self):
         page = self.open(size=NARROW)
@@ -369,6 +388,7 @@ class PanelTest(PageTest):
         self.assertEqual(self.current(page), "c1.s1")
         self.assertEqual(page.text_content("#code-file"), "app.py")
         self.assertEqual(page.evaluate(PANEL), before)
+        self.assertEqual(page.input_value("#jump"), "c1.s1", "the dropdown shows the item that the page shows")
 
     def test_the_panel_moves_when_the_window_changes_its_width(self):
         page = self.open(size=WIDE)
@@ -433,53 +453,137 @@ class MarkTest(PageTest):
     def test_approve_and_disapprove(self):
         page = self.open()
         self.assertEqual(self.counts(page), (0, 0, 21))
-        page.click(APPROVE % "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (1, 0, 20))
-        page.click(DISAPPROVE % "c1.s2")
+        self.assertEqual(self.current(page), "c1.s2", "Approve goes to the next item")
+        self.on(page, DISAPPROVE, "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "true", "note": ""})
         self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s2")
+        self.assertEqual(self.current(page), "c1.s2", "Disapprove keeps the item")
         self.assertEqual(self.counts(page), (1, 0, 20), "a Disapprove counts only when its note has text")
         page.keyboard.type("Too big.")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
         self.assertEqual(self.counts(page), (1, 1, 19))
-        page.click(APPROVE % "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (0, 1, 20))
 
+    def test_approve_goes_to_the_next_item(self):
+        page = self.open()
+        page.click(APPROVE % "branch")
+        self.assertEqual(self.current(page), "c1.s1")
+        page.keyboard.press("a")
+        page.click(APPROVE % "c1.s2")
+        self.assertEqual(self.current(page), "c1", "after the last step, its commit item")
+        page.click(APPROVE % "c1")
+        self.assertEqual((self.current(page), page.input_value("#jump")), ("c2.s1", "c2.s1"))
+        self.assertEqual(self.counts(page), (4, 0, 17))
+        # The next item in list order, also when it is approved already.
+        page = self.open(before=stored(1, {"c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")}}))
+        self.on(page, APPROVE, "c1.s1")
+        self.assertEqual(self.current(page), "c1.s2")
+
+    def test_a_click_that_removes_a_mark_stays(self):
+        page = self.open()
+        self.on(page, APPROVE, "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
+        self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", None))
+        page.click(DISAPPROVE % "c1.s1")
+        page.click(DISAPPROVE % "c1.s1")
+        self.assertEqual((self.current(page), self.mark(page, "c1.s1")["disapprove"]), ("c1.s1", "false"))
+
+    def test_next_and_back(self):
+        page = self.open()
+        self.assertFalse(page.is_visible(ITEM % "branch" + " button.back"))
+        page.click(ITEM % "branch" + " button.next")
+        self.assertEqual(self.current(page), "c1.s1")
+        page.click(ITEM % "c1.s1" + " button.back")
+        self.assertEqual(self.current(page), "branch")
+        self.assertEqual(self.counts(page), (0, 0, 21), "Next and Back give no mark")
+        self.show(page, "c4")
+        self.assertFalse(page.is_visible(ITEM % "c4" + " button.next"))
+        self.assertTrue(page.is_visible(ITEM % "c4" + " button.back"))
+        self.assertEqual(page.text_content(ITEM % "c4" + " .end"), "This is the last item. When you are ready, select Send.")
+        self.assertEqual(page.locator("article .end").count(), 1)
+        page.click(APPROVE % "c4")
+        self.assertEqual((self.current(page), self.mark(page, "c4")["mark"]), ("c4", "ok"), "Approve on the last item stays")
+
+    def test_a_note_stays_after_next_and_back(self):
+        page = self.open()
+        self.on(page, DISAPPROVE, "c1.s1")
+        page.keyboard.type("Too big.")
+        page.click(ITEM % "c1.s1" + " button.next")
+        page.click(ITEM % "c1.s2" + " button.back")
+        self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
+
+    def test_a_held_key_gives_one_mark(self):
+        # The browser repeats a held key. After a, the page shows an item that the reader did not see yet.
+        page = self.open()
+        page.keyboard.down("a")
+        page.keyboard.down("a")  # a repeat of the key
+        page.keyboard.up("a")
+        self.assertEqual((self.current(page), self.counts(page)), ("c1.s1", (1, 0, 20)))
+
+    def test_a_double_click_on_approve_gives_one_mark(self):
+        # The second click lands on the Approve button of the next item, which the reader did not see yet.
+        page = self.open()
+        self.show(page, "c3.s4")
+        page.dblclick(APPROVE % "c3.s4")
+        self.assertEqual((self.current(page), self.counts(page)), ("c3.s5", (1, 0, 20)))
+
+    def test_the_focus_goes_into_the_new_item(self):
+        page = self.open()
+        page.focus(ITEM % "branch" + " button.next")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.current(page), "c1.s1")
+        self.assertTrue(page.evaluate("document.activeElement.matches('%s')" % (ITEM % "c1.s1" + " button.next")),
+                        "after Next, the focus is on Next of the new item")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.current(page), "c1.s2")
+        page.focus(APPROVE % "c1.s2")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.current(page), "c1")
+        self.assertEqual(page.evaluate("document.activeElement.dataset.id"), "c1", "after Approve, the focus is on the new item")
+        page.keyboard.press("Enter")
+        self.assertEqual((self.current(page), self.counts(page)), ("c1", (1, 0, 20)), "Enter on the item gives no mark")
+        page.focus("#jump")
+        self.show(page, "c3.s4")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "jump", "a move from the dropdown keeps the focus there")
+
     def test_one_mark_replaces_the_other(self):
         page = self.open()
-        page.click(DISAPPROVE % "c1.s2")
+        self.on(page, DISAPPROVE, "c1.s2")
         page.keyboard.type("Too big.")
-        page.click(APPROVE % "c1.s2")
+        self.on(page, APPROVE, "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (1, 0, 20))
         self.assertEqual(self.send(page), self.answers("ok c1.s2"), "the note of the old mark is not sent")
         page.keyboard.press("Escape")
-        page.click(DISAPPROVE % "c1.s2")
+        self.on(page, DISAPPROVE, "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."},
                          "the note stays in its box")
-        page.click(DISAPPROVE % "c1.s2")
+        self.on(page, DISAPPROVE, "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (0, 0, 21))
 
     def test_a_disapprove_counts_only_with_a_note(self):
         # Until its note has text, a Disapprove is not a mark: it does not count, and Send leaves it out.
         page = self.open()
-        page.click(DISAPPROVE % "c1.s2")
+        self.on(page, DISAPPROVE, "c1.s2")
         page.keyboard.type(" ")
         page.keyboard.press("Enter")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": None, "approve": "false", "disapprove": "true", "note": " \n"})
         self.assertEqual(self.counts(page), (0, 0, 21))
         self.assertTrue(page.is_disabled("#send"))
-        page.click(APPROVE % "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.send(page), self.answers("ok c1.s1"))
 
     def test_marks_and_notes_stay_after_a_reload(self):
         page = self.open()
-        page.click(APPROVE % "c1.s1")
-        page.click(DISAPPROVE % "c2.s1")  # with no note
-        page.click(DISAPPROVE % "c1.s2")
+        self.on(page, APPROVE, "c1.s1")
+        self.on(page, DISAPPROVE, "c2.s1")  # with no note
+        self.on(page, DISAPPROVE, "c1.s2")
         page.keyboard.type("Too big.")  # the page keeps the note at once: the reload comes with the focus still in the note
         page.reload()
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
@@ -491,10 +595,23 @@ class MarkTest(PageTest):
         # At load, the first item that is not approved becomes current, and the marks of this version count (R14).
         page = self.open()
         for item_id in ("branch", "c1.s1", "c1.s2"):
-            page.click(APPROVE % item_id)
+            self.on(page, APPROVE, item_id)
         page.reload()
         settle(page)
         self.assertEqual(self.current(page), "c1")
+
+    def test_a_reload_shows_the_item_you_looked_at(self):
+        page = self.open()
+        self.show(page, "c3.s4")
+        self.assertEqual(page.evaluate("localStorage.getItem('walkthrough:fixture:v1:at')"), "c3.s4")
+        page.reload()
+        self.assertEqual((self.current(page), page.input_value("#jump")), ("c3.s4", "c3.s4"))
+
+    def test_a_place_that_is_not_an_item(self):
+        page = self.open(before="localStorage.setItem('walkthrough:fixture:v1:at', 'c9.s9');")
+        self.assertEqual(self.current(page), "branch")
+        page = self.open(before="localStorage.setItem('walkthrough:fixture:v2:at', 'c3.s4');")
+        self.assertEqual(self.current(page), "branch", "the place of another version")
 
     def test_marks_of_another_version_are_not_used(self):
         page = self.open(before=stored(2, {"c1.s1": {"mark": "ok", "hash": self.item_hash("c1.s1")}})
@@ -521,13 +638,16 @@ class MarkTest(PageTest):
         page.keyboard.press("j")
         settle(page)
         self.assertEqual(self.current(page), "c1.s2")
-        self.assertAlmostEqual(page.evaluate(TOP, "c1.s2"), WIDE[1] * 0.35, delta=2)
+        self.assertEqual(page.evaluate("scrollY"), 0)
         for key in ("Meta+a", "Control+a"):
             page.keyboard.press(key)
             self.assertIsNone(self.mark(page, "c1.s2")["mark"], key)
-        for _ in range(2):
-            page.keyboard.press("a")
-            self.assertEqual(self.mark(page, "c1.s2")["mark"], "ok", "a key is not a toggle")
+        page.keyboard.press("a")
+        self.assertEqual((self.mark(page, "c1.s2")["mark"], self.current(page)), ("ok", "c1"), "a approves and goes to the next item")
+        page.keyboard.press("k")
+        page.keyboard.press("a")
+        self.assertEqual((self.mark(page, "c1.s2")["mark"], self.current(page)), ("ok", "c1"), "a key is not a toggle")
+        page.keyboard.press("k")
         page.keyboard.press("k")
         settle(page)
         self.assertEqual(self.current(page), "c1.s1")
@@ -546,27 +666,17 @@ class MarkTest(PageTest):
         page.keyboard.press("a")
         page.keyboard.press("j")
         self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key while the answers are open")
-
-    def test_the_focus_of_a_note_keeps_its_item_current(self):
-        # The note of an item at the bottom of the window is below the window. The focus scrolls it into view,
-        # and the scroll event of that scroll must not make another item current (Ruling R5). Chromium puts the
-        # note in the middle of the window: in a window this high, the top of the item is then below the 35 % line.
-        size = (1280, 1600)
-        page = self.open(size=size)
-        page.evaluate("document.querySelector('article[data-id=\"c3.s6\"]').scrollIntoView({block: 'end'})")
-        settle(page)
-        page.click(DISAPPROVE % "c3.s6")
-        settle(page)
-        self.assertEqual(self.current(page), "c3.s6")
-        self.assertEqual(page.evaluate(NOTE_FOCUS), "c3.s6")
-        self.assertLessEqual(page.evaluate("document.querySelector('article.current > .note').getBoundingClientRect().bottom"), size[1])
-        self.assertGreater(page.evaluate(TOP, "c3.s6"), size[1] * 0.35, "the test needs the item below the 35 % line")
+        page.keyboard.press("Escape")
+        page.focus("#jump")
+        for key in "jkad":
+            page.keyboard.press(key)
+        self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key in the dropdown")
 
     def test_send_shows_and_copies_the_answers(self):
         page = self.open(permissions=["clipboard-read", "clipboard-write"])
         for item_id in ("c1", "c1.s1", "branch"):  # the answers give them in page order
-            page.click(APPROVE % item_id)
-        page.click(DISAPPROVE % "c1.s2")
+            self.on(page, APPROVE, item_id)
+        self.on(page, DISAPPROVE, "c1.s2")
         page.keyboard.type("Too big.")
         page.keyboard.press("Enter")
         page.keyboard.type("Split it.")
@@ -587,13 +697,13 @@ class MarkTest(PageTest):
         # Without navigator.clipboard, the copy command copies the selected answers.
         page = self.open(before=NO_WRITE_TEXT, permissions=["clipboard-read", "clipboard-write"])
         page.evaluate("Clipboard.prototype.writeText.call(navigator.clipboard, 'not the answers')")
-        page.click(APPROVE % "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
         text = self.send(page)
         self.assertEqual(page.text_content("#sent-status"), COPIED)
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), text)
         # When the copy command also fails, the user copies the selected text.
         page = self.open(before=NO_COPY)
-        page.click(APPROVE % "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.send(page), self.answers("ok c1.s1"))
         self.assertEqual(page.text_content("#sent-status"), NOT_COPIED)
         self.assertTrue(page.evaluate(ALL_SELECTED))
@@ -602,7 +712,7 @@ class MarkTest(PageTest):
     def test_a_note_stays_on_one_line(self):
         # A typed note with lines, a backslash, and the text of an answer; and a kept note with CR LF and CR.
         page = self.open(before=stored(1, {"c3.s8": {"mark": "no", "note": "a\r\nb\rc", "hash": self.item_hash("c3.s8")}}))
-        page.click(DISAPPROVE % "c2.s3")
+        self.on(page, DISAPPROVE, "c2.s3")
         page.keyboard.type('  Why "\\"?')
         page.keyboard.press("Enter")
         page.keyboard.press("Enter")
@@ -614,25 +724,8 @@ class MarkTest(PageTest):
         page = self.open()
         self.assertEqual(page.text_content("#send"), "Send")
         self.assertTrue(page.is_disabled("#send"))
-        page.click(APPROVE % "c3.s4")
+        self.on(page, APPROVE, "c3.s4")
         self.assertTrue(page.is_enabled("#send"))
-
-    def test_the_focus_and_the_sticky_header(self):
-        # The focus on Send (with Tab, for example) must not scroll the page: a scroll can change the current item.
-        page = self.open()
-        page.click(APPROVE % "c3.s6")
-        page.evaluate("window.scrollTo(0, 900)")
-        settle(page)
-        current = self.current(page)
-        page.focus("#send")
-        settle(page)
-        self.assertEqual((page.evaluate("scrollY"), self.current(page)), (900, current))
-        # The focus on a button under the header brings the button out below the header.
-        page.evaluate("window.scrollBy(0, document.querySelector('%s').getBoundingClientRect().top - 20)" % (APPROVE % "c2.s1"))
-        settle(page)
-        page.focus(APPROVE % "c2.s1")
-        self.assertGreaterEqual(page.evaluate("document.activeElement.getBoundingClientRect().top"),
-                                page.evaluate("document.getElementById('top').getBoundingClientRect().bottom"))
 
     def test_without_storage(self):
         page = self.open()
@@ -641,13 +734,17 @@ class MarkTest(PageTest):
         self.assertTrue(page.is_visible("#store-warning"))
         self.assertEqual(page.text_content("#store-warning"),
                          "This browser does not keep your marks. Send them before you close the page.")
-        page.click(APPROVE % "c1.s1")
+        self.assertEqual(self.current(page), "branch")
+        self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
         self.assertEqual(self.counts(page), (1, 0, 20))
-        # A browser that reads but cannot write: the warning comes with the first mark.
+        # A browser that reads but cannot write: moving between items shows no warning, and the warning comes
+        # with the first mark.
         page = self.open(before=FULL_STORAGE)
         self.assertFalse(page.is_visible("#store-warning"))
-        page.click(APPROVE % "c1.s1")
+        self.show(page, "c1.s2")
+        self.assertFalse(page.is_visible("#store-warning"), "the warning is about the marks, not the place")
+        self.on(page, APPROVE, "c1.s1")
         self.assertTrue(page.is_visible("#store-warning"))
         self.assertEqual(self.mark(page, "c1.s1")["mark"], "ok")
 
@@ -679,7 +776,7 @@ class OptionTest(PageTest):
         self.assertEqual(page.eval_on_selector_all(item + " .option > .pick", TEXTS), ["Pick option 1", "Pick option 2"])
         # A click on an option step makes its item current, and the panel shows the file at the head with the option.
         self.assertEqual(self.current(page), "branch")
-        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.on(page, OSTEP, "c1.s1", 1, 1)
         self.assertEqual(self.current(page), "c1.s1")
         want = self.head.replace("    return 100\n", "    return 1000\n")
         self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in lines(want)])
@@ -688,17 +785,17 @@ class OptionTest(PageTest):
         self.assertEqual(page.get_attribute(OSTEP % ("c1.s1", 1, 1), "aria-pressed"), "true")
         self.assertIn("option 1, step 1 of 1", page.text_content("#code-file"))
         # The second step of option 2 starts after its first step.
-        page.click(OSTEP % ("c1.s1", 2, 2))
+        self.on(page, OSTEP, "c1.s1", 2, 2)
         self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in review_page.rebuild_option(self.data, "c1.s1", 2, 2)])
         self.assertEqual(self.highlighted(page), ["    return ONE"])
         self.assertEqual(page.get_attribute(OSTEP % ("c1.s1", 1, 1), "aria-pressed"), "false")
         # A second click on the option step that the panel shows brings back the step itself.
-        page.click(OSTEP % ("c1.s1", 2, 2))
+        self.on(page, OSTEP, "c1.s1", 2, 2)
         self.assertEqual(page.evaluate(PANEL)["src"], [shown(line) for line in review_page.rebuild(self.data, "c1", "app.py", 1)])
         self.assertEqual(page.text_content("#code-file"), "app.py")
         self.assertEqual(page.locator('.ostep[aria-pressed="true"]').count(), 0)
         # Another current item also brings back the item's own view.
-        page.click(OSTEP % ("c1.s1", 2, 1))
+        self.on(page, OSTEP, "c1.s1", 2, 1)
         self.show(page, "c1.s2")
         self.show(page, "c1.s1")
         self.assertEqual(page.text_content("#code-file"), "app.py")
@@ -707,6 +804,7 @@ class OptionTest(PageTest):
     def test_an_option_step_in_a_narrow_window(self):
         # Below 900 px the panel goes just after the option step that it shows, and the step stays where it was.
         page = self.open(size=NARROW)
+        self.show(page, "c1.s1")
         step = page.locator(OSTEP % ("c1.s1", 2, 2))
         step.scroll_into_view_if_needed()
         top = step.evaluate("e => e.getBoundingClientRect().top")
@@ -724,29 +822,31 @@ class OptionTest(PageTest):
     def test_pick_an_option(self):
         page = self.open()
         self.assertEqual(self.counts(page), (0, 3, 18))
-        page.click(PICK % ("c1.s1", 2))
+        self.on(page, PICK, "c1.s1", 2)
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual([page.get_attribute(PICK % ("c1.s1", n), "aria-pressed") for n in (1, 2)], ["false", "true"])
         self.assertEqual(self.counts(page), (1, 2, 18))
+        self.assertEqual(self.current(page), "c1.s2", "a pick is an approval: it goes to the next item")
         self.assertEqual(self.send(page), self.answers("pick c1.s1 2"))
         page.keyboard.press("Escape")
         page.reload()
         self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "the pick stays after a reload")
         self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "true")
         # Approve replaces the pick, and a pick replaces Disapprove.
-        page.click(APPROVE % "c1.s1")
+        self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
         self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "false")
-        page.click(DISAPPROVE % "c1.s1")
+        self.on(page, DISAPPROVE, "c1.s1")
         page.keyboard.type("Neither.")
-        page.click(PICK % ("c1.s1", 1))
+        self.on(page, PICK, "c1.s1", 1)
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual(self.send(page), self.answers("pick c1.s1 1"))
         page.keyboard.press("Escape")
-        # A second click on the pressed pick removes the mark.
-        page.click(PICK % ("c1.s1", 1))
+        # A second click on the pressed pick removes the mark, and the item stays.
+        self.on(page, PICK, "c1.s1", 1)
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (0, 3, 18))
+        self.assertEqual(self.current(page), "c1.s1")
 
     def test_a_kept_pick_needs_the_same_option(self):
         # A kept pick also keeps the hash of its option. If Claude builds version 2 again with another option 2 before
@@ -755,7 +855,7 @@ class OptionTest(PageTest):
         path = self.variant("rebuilt", lambda review: None)
         folder = os.path.dirname(path)
         page = self.open(path)
-        page.click(PICK % ("c1.s1", 2))
+        self.on(page, PICK, "c1.s1", 2)
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('walkthrough:rebuilt:v2'))")["c1.s1"]["optionHash"],
                          option_hash)
         review_page.build(folder)
@@ -773,16 +873,30 @@ class OptionTest(PageTest):
         page = self.open(before=stored(2, {"c1.s1": {"mark": "pick", "option": 2, "hash": self.item_hash("c1.s1")}}))
         self.assertIsNone(self.mark(page, "c1.s1")["mark"])
 
+    def test_the_focus_and_the_sticky_header(self):
+        # The focus on a button under the sticky header brings the button out below the header. An item with
+        # options is taller than this window, thus the page can scroll its Approve button under the header.
+        page = self.open(size=(1280, 400))
+        self.show(page, "c1.s1")
+        approve_top = "document.querySelector('%s').getBoundingClientRect().top" % (APPROVE % "c1.s1")
+        header_bottom = "document.getElementById('top').getBoundingClientRect().bottom"
+        page.evaluate("window.scrollBy(0, %s - 20)" % approve_top)
+        settle(page)
+        self.assertLess(page.evaluate(approve_top), page.evaluate(header_bottom), "the test needs the button under the header")
+        page.focus(APPROVE % "c1.s1")
+        self.assertGreaterEqual(page.evaluate("document.activeElement.getBoundingClientRect().top"), page.evaluate(header_bottom))
+
     def test_options_of_a_commit_message_and_a_branch_name(self):
         page = self.open()
         self.assertEqual(page.eval_on_selector_all(ITEM % "c1" + " .option > pre.text", TEXTS),
                          ["Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.", "Update app.py"])
         self.assertEqual(page.eval_on_selector_all(ITEM % "branch" + " .option > .text", TEXTS), ["f1-and-extra", "app-changes"])
         self.assertEqual(page.locator(".option .ostep").count(), 3, "only the options of a step have steps")
-        page.click(PICK % ("c1", 1))
-        page.click(PICK % ("branch", 1))
+        self.on(page, PICK, "c1", 1)
+        self.on(page, PICK, "branch", 1)
         self.assertEqual(self.send(page), self.answers("pick branch 1", "pick c1 1"))
         page.keyboard.press("Escape")
+        page.evaluate("localStorage.removeItem('walkthrough:fixture:v2:at')")  # the rule at load, not the stored place
         page.reload()
         settle(page)
         self.assertEqual(self.current(page), "c1.s1", "a pick counts as approved at load (R14)")
@@ -825,9 +939,9 @@ class OptionTest(PageTest):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(" 7 option steps match.", result.stdout)
         page = self.open(path)
-        page.click(OSTEP % ("c1.s1", 1, 2))
+        self.on(page, OSTEP, "c1.s1", 1, 2)
         self.assertEqual(page.evaluate(PANEL), {"src": ["set -e", "echo hi"], "hl": 1})
-        page.click(OSTEP % ("c1.s1", 1, 3))
+        self.on(page, OSTEP, "c1.s1", 1, 3)
         self.assertEqual(page.text_content("#code-file"), "notes.md · option 1, step 3 of 5 · new file")
         self.assertEqual(self.highlighted(page), ["# Notes"])
 

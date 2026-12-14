@@ -207,8 +207,11 @@ class RoundTripTest(unittest.TestCase):
                 try:
                     page = browser.new_page()
                     page.goto("file://" + page_path)
+                    # The page shows one item at a time: select each item in the dropdown, then click its button.
                     for item_id in ("branch", "c1.s1"):
+                        page.select_option("#jump", item_id)
                         page.click('article[data-id="%s"] button.approve' % item_id)
+                    page.select_option("#jump", "c2.s3")
                     page.click('article[data-id="c2.s3"] button.disapprove')
                     page.keyboard.type('Why "</script>"?')
                     page.keyboard.press("Enter")

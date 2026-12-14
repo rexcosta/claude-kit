@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Check a walkthrough page in Chromium: each step shows the file that the Python rebuild gives.
 
-The check opens the page, clicks each step, and compares the lines of the code panel with the lines of
-review_page.rebuild for the data of the page, the highlighted lines with the added lines of the pieces of
-the step, and the file name of the panel with the file of the step. Then it clicks each step of each option
-of Claude, and compares the panel in the same way with review_page.rebuild_option and all the added lines
-of the step. It also counts the script errors, and the network requests other than the page itself.
+The check opens the page, selects each step in the dropdown of the items, and compares the lines of the code
+panel with the lines of review_page.rebuild for the data of the page, the highlighted lines with the added lines
+of the pieces of the step, and the file name of the panel with the file of the step. Then, for each item with
+options of Claude, it selects the item and clicks each step of each option, and compares the panel in the same
+way with review_page.rebuild_option and all the added lines of the step. It also counts the script errors, and
+the network requests other than the page itself.
 
 Needs Playwright with Chromium (pip install playwright && python3 -m playwright install chromium).
 Run it without -I, because Playwright is a user package. Exit status: 0 when everything matches,
@@ -82,15 +83,15 @@ def differences(item_id: str, file: str, want: List[str], want_hl: List[str], sh
 
 
 def check_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List[str]]:
-    """Click each step and compare its panel. Return the number of steps and the differences."""
+    """Select each step in the dropdown and compare its panel. Return the number of steps and the differences."""
     count, found = 0, []  # type: Tuple[int, List[str]]
     for section in data["sections"]:
         for step in section["steps"]:
             count += 1
             try:
-                page.click('article[data-id="%s"]' % step["id"], position={"x": 6, "y": 6})
+                page.select_option("#jump", step["id"])
             except error as e:
-                found.append("%s: cannot click the item: %s" % (step["id"], str(e).split("\n")[0]))
+                found.append("%s: cannot select the item: %s" % (step["id"], str(e).split("\n")[0]))
                 continue
             want, want_hl = expected(data, section, step)
             found += differences(step["id"], step["file"], want, want_hl, page.evaluate(PANEL))
@@ -98,10 +99,17 @@ def check_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List
 
 
 def check_option_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List[str]]:
-    """Click each step of each option and compare its panel: all the added lines of the step are highlighted.
-    Return the number of option steps and the differences."""
+    """Select each item with options, click each step of each option, and compare its panel: all the added lines
+    of the step are highlighted. Return the number of option steps and the differences."""
     count, found = 0, []  # type: Tuple[int, List[str]]
     for item in items_of(data):
+        if not any(option.get("steps") for option in item["options"] or []):
+            continue
+        try:
+            page.select_option("#jump", item["id"])
+        except error as e:
+            found.append("%s: cannot select the item: %s" % (item["id"], str(e).split("\n")[0]))
+            continue
         for option in item["options"] or []:
             for k, step in enumerate(option.get("steps") or [], 1):
                 count += 1

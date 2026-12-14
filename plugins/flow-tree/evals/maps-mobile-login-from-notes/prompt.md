@@ -6,7 +6,7 @@ timeout_seconds: 1800
 allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 ---
 
-im the PM for Stride, our running app (iOS + Android). can you map the phone-number login as a flow tree, so eng, QA and analytics all work from the same spec? rough notes from the kickoff:
+/flow-tree:flow-tree im the PM for Stride, our running app (iOS + Android). can you map the phone-number login as a flow tree, so eng, QA and analytics all work from the same spec? rough notes from the kickoff:
 
 - Welcome -> enter phone number -> we text a 6 digit code -> enter the code
 - new number: they pick a display name, then Home. known number: straight to Home

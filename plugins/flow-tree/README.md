@@ -67,15 +67,24 @@ claude plugin install flow-tree --marketplace rexcosta/claude-kit
 
 ## Use the Skill
 
-- To make a flow tree, write `Make a flow tree of the signup flow` in the session. Give Claude the notes, the tickets, the designs, the screenshots, or the API specifications that you have.
+Type the command of the skill in the session, with your instructions after it:
+
+```text
+/flow-tree:flow-tree Make a flow tree of the signup flow
+/flow-tree:flow-tree Add a gift card step to purchase-flow.html
+```
+
+NOTE: Only you can start the skill, and only with this command. If you type only the command, Claude uses the user flow or the flow tree that you gave before in the session. If you did not give one, Claude tells you to give it.
+
+- To make a flow tree, write the user flow after the command. Give Claude the notes, the tickets, the designs, the screenshots, or the API specifications that you have.
 
   NOTE: If you do not give the platforms of the user flow, Claude tells you to select them first. If your files do not give a part of the user flow, Claude writes a possible part. Claude also adds an item about that part to `Open questions` on the page. Then your team can make sure that the part is correct.
 
-- To change a flow tree, give Claude the link or the file of the flow tree. Then write the change.
+- To change a flow tree, write the link or the file of the flow tree after the command. Then write the change.
 
   NOTE: Claude increases the version of the flow tree and adds the change to the list of changes. Claude also tells you if you must change UI tests or dashboards.
 
-- To get a written specification of the user flow, write `Also write the spec as a document` in the session.
+- To get a written specification of the user flow, add `Also write the spec as a document` to your instructions.
 
 Claude writes `flow.json` and `page.html` in the folder where you started Claude Code. If the session can publish artifacts, Claude also publishes the flow tree as an artifact.
 
@@ -148,10 +157,12 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
 7. If you changed `SKILL.md` or a file in the `references` folder, you can do the test cases of the plugin:
 
    ```bash
-   claude plugin eval plugins/flow-tree --allow-tools Bash Write Edit --scaffold --no-publish
+   claude plugin eval plugins/flow-tree --allow-tools Bash Write Edit --scaffold --ablation none --no-publish
    ```
 
-   NOTE: This step is optional. The `evals` folder has three test cases. For each test case, the command starts Claude two times: with the plugin and without it. Thus, the command starts Claude six times, and this uses a part of the limits of your account. Then Claude examines each result with the checks of the test case. With `--no-publish`, the report stays on your computer, in the `plugins/flow-tree/evals/results` folder.
+   NOTE: This step is optional. The `evals` folder has three test cases. The command starts Claude one time for each test case. Thus, it starts Claude three times, and this uses a part of the limits of your account. Then Claude examines each result with the checks of the test case.
+
+   NOTE: Each prompt starts with the command of the skill. Without the plugin, Claude Code does not have this command. Thus, with `--ablation none`, `claude plugin eval` does not start Claude without the plugin. With `--no-publish`, the report stays on your computer, in the `plugins/flow-tree/evals/results` folder.
 
 8. Do a check of the plugin:
 

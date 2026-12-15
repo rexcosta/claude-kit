@@ -51,6 +51,13 @@ OPACITY = "selector => getComputedStyle(document.querySelector(selector)).opacit
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
 DISAPPROVE = ITEM + " button.disapprove"
+SUBMIT = ITEM + " button.submit"
+FINISH = ITEM + " button.finish"
+# The row of the two submit buttons of an item: whether it shows, then Submit (null when the item has no Submit, else
+# whether it is enabled), and "Submit and end walkthrough" (whether it is enabled)
+SUBMITS = """id => { const row = document.querySelector(`article[data-id="${id}"] > .submits`);
+  const submit = row.querySelector('.submit'), finish = row.querySelector('.finish');
+  return {row: !row.hidden, submit: submit.hidden ? null : !submit.disabled, finish: !finish.disabled}; }"""
 OPTION = ITEM + ' .option[data-n="%d"]'
 OSTEP = OPTION + ' .ostep[data-k="%d"]'
 PICK = OPTION + " button.pick"
@@ -324,6 +331,13 @@ class PageTest(unittest.TestCase):
     def send(self, page):
         """Click Send, wait until the page has tried to copy the answers, and return their text."""
         page.click("#send")
+        page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
+        return page.input_value("#answers")
+
+    def finish(self, page, item_id):
+        """Click "Submit and end walkthrough" of an item, wait until the page has tried to copy the answers, and
+        return their text."""
+        page.click(FINISH % item_id)
         page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
         return page.input_value("#answers")
 
@@ -910,6 +924,105 @@ class MarkTest(PageTest):
         self.assertTrue(page.is_disabled("#send"))
         self.on(page, APPROVE, "c1.s1")
         self.assertEqual(self.send(page), self.answers("ok c1.s1"))
+
+    def test_the_submit_buttons_show_with_the_note(self):
+        # The two buttons show only with the note of a Disapprove. They are grey until the note has text.
+        page = self.open(before=stored(1, {"c2.s1": {"mark": "no", "note": "Why?", "hash": self.item_hash("c2.s1")},
+                                           "c2.s2": {"mark": "no", "note": " \n", "hash": self.item_hash("c2.s2")}}))
+        self.assertEqual(page.evaluate(SUBMITS, "c2.s1"), {"row": True, "submit": True, "finish": True}, "a kept note")
+        self.assertEqual(page.evaluate(SUBMITS, "c2.s2"), {"row": True, "submit": False, "finish": False},
+                         "a kept note of white space")
+        self.show(page, "c1.s1")
+        self.assertFalse(page.evaluate(SUBMITS, "c1.s1")["row"], "no mark")
+        page.click(DISAPPROVE % "c1.s1")
+        self.assertEqual(page.eval_on_selector_all(ITEM % "c1.s1" + " > .note + .submits > button", "bs => bs.map(b => b.textContent)"),
+                         ["Submit", "Submit and end walkthrough"], "the row is directly below the note")
+        self.assertEqual(page.evaluate(SUBMITS, "c1.s1"), {"row": True, "submit": False, "finish": False}, "an empty note")
+        page.keyboard.type(" ")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate(SUBMITS, "c1.s1"), {"row": True, "submit": False, "finish": False}, "white space")
+        page.click(SUBMIT % "c1.s1", force=True)  # force: Playwright waits for a disabled button
+        page.click(FINISH % "c1.s1", force=True)
+        self.assertEqual((self.current(page), page.evaluate("document.getElementById('sent').open")), ("c1.s1", False),
+                         "a grey button does nothing")
+        page.focus(ITEM % "c1.s1" + " > .note")  # a click on a grey button can take the focus from the note
+        page.keyboard.type("Too big.")
+        self.assertEqual(page.evaluate(SUBMITS, "c1.s1"), {"row": True, "submit": True, "finish": True})
+        page.fill(ITEM % "c1.s1" + " > .note", "")
+        self.assertEqual(page.evaluate(SUBMITS, "c1.s1"), {"row": True, "submit": False, "finish": False}, "the note is empty again")
+        page.keyboard.type("Too big.")
+        page.click(DISAPPROVE % "c1.s1")
+        self.assertFalse(page.evaluate(SUBMITS, "c1.s1")["row"], "a second click on Disapprove removes the mark")
+        page.click(DISAPPROVE % "c1.s1")
+        self.assertEqual(page.evaluate(SUBMITS, "c1.s1"), {"row": True, "submit": True, "finish": True}, "the note stays in its box")
+        page.click(APPROVE % "c1.s1")
+        self.assertFalse(page.evaluate(SUBMITS, "c1.s1")["row"], "Approve replaces the Disapprove")
+
+    def test_submit_goes_to_the_next_item(self):
+        page = self.open()
+        self.on(page, DISAPPROVE, "c1.s2")
+        page.keyboard.type("Too big.")
+        page.keyboard.press("Tab")
+        self.assertTrue(page.evaluate("document.activeElement.matches('%s')" % (SUBMIT % "c1.s2")), "Tab from the note")
+        page.keyboard.press("Enter")
+        self.assertEqual(self.current(page), "c1", "after the last step, its commit item")
+        self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."})
+        self.assertEqual(self.counts(page), (0, 1, 20))
+        self.assertEqual(page.evaluate("document.activeElement.dataset.id"), "c1", "after Submit, the focus is on the new item")
+        page.keyboard.press("Enter")
+        self.assertEqual((self.current(page), self.counts(page)), ("c1", (0, 1, 20)), "Enter on the item gives no mark and no move")
+        # The next item in list order, also when it is approved already.
+        page = self.open(before=stored(1, {"c1.s2": {"mark": "ok", "hash": self.item_hash("c1.s2")}}))
+        self.on(page, DISAPPROVE, "c1.s1")
+        page.keyboard.type("Why 100?")
+        page.click(SUBMIT % "c1.s1")
+        self.assertEqual(self.current(page), "c1.s2")
+
+    def test_a_double_click_on_submit_moves_one_item(self):
+        # The next item also has a note. Thus, the second click lands on its Submit, which the reader did not see yet.
+        page = self.open(before=stored(1, {"c3.s5": {"mark": "no", "note": "Why?", "hash": self.item_hash("c3.s5")}}))
+        self.on(page, DISAPPROVE, "c3.s4")
+        page.keyboard.type("Too big.")
+        here = page.locator(SUBMIT % "c3.s4").bounding_box()
+        page.dblclick(SUBMIT % "c3.s4")
+        self.assertEqual((self.current(page), self.counts(page)), ("c3.s5", (0, 2, 19)))
+        there = page.locator(SUBMIT % "c3.s5").bounding_box()
+        self.assertLess(abs(there["y"] - here["y"]), 1, "the test needs the Submit of c3.s5 under the pointer")
+
+    def test_the_second_click_of_a_double_click_does_not_send(self):
+        # The second click of a double click on the item before can land on "Submit and end walkthrough" of the last
+        # item, which the reader did not see. It must not open the answers and copy them.
+        page = self.open(before=stored(1, {"c4": {"mark": "no", "note": "Why?", "hash": self.item_hash("c4")}}))
+        self.show(page, "c4")
+        box = page.locator(FINISH % "c4").bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down(click_count=2)
+        page.mouse.up(click_count=2)
+        self.assertFalse(page.evaluate("document.getElementById('sent').open"), "a click with detail 2")
+        page.click(FINISH % "c4")
+        self.assertTrue(page.evaluate("document.getElementById('sent').open"), "a single click sends")
+
+    def test_submit_and_end_walkthrough_sends_the_answers(self):
+        page = self.open(permissions=["clipboard-read", "clipboard-write"])
+        self.on(page, APPROVE, "c1.s1")
+        self.on(page, DISAPPROVE, "c1.s2")
+        page.keyboard.type("Too big.")
+        want = self.answers("ok c1.s1", "no c1.s2 Too big.")
+        self.assertEqual(self.finish(page, "c1.s2"), want, "all the marks, not only the mark of this item")
+        self.assertTrue(page.evaluate("document.querySelector('dialog#sent').matches('[open]:modal')"))
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), want)
+        self.assertEqual(page.text_content("#sent-status"), COPIED)
+        page.keyboard.press("Escape")
+        self.assertEqual(self.current(page), "c1.s2", "the page stays at the item")
+
+    def test_the_last_item_has_only_submit_and_end(self):
+        page = self.open()
+        self.on(page, DISAPPROVE, "c4")
+        page.keyboard.type("Why?")
+        self.assertEqual(page.evaluate(SUBMITS, "c4"), {"row": True, "submit": None, "finish": True})
+        ids = page.eval_on_selector_all("article.item", "items => items.map(e => e.dataset.id)")
+        self.assertEqual([i for i in ids if page.evaluate(SUBMITS, i)["submit"] is None], ["c4"], "only the last item")
+        self.assertEqual(self.finish(page, "c4"), self.answers("no c4 Why?"))
 
     def test_marks_and_notes_stay_after_a_reload(self):
         page = self.open()

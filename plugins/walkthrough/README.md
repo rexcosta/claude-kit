@@ -7,6 +7,7 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 - Each commit of the branch is a section of the page. Merge commits do not show.
 - Claude divides each commit into small steps: one function, one group of tests, or one section of a document. Each step has a short text.
 - The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. Select the mark to see the removed lines.
+- If a step has two or more changes, the top of the code panel shows the number of the change. The down arrow shows the next change, and the up arrow shows the change before it.
 - The page also shows the name of the branch and the message of each commit as items.
 - The page shows one item at a time. The list at the top of the page gives all the items, with the state of each item. To show an item, select it in the list.
 - Each item has an `Approve` button and a `Disapprove` button. For each `Disapprove`, write a note. Tell Claude the error, or the information that you want.

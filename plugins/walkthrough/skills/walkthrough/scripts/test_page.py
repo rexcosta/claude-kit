@@ -43,6 +43,11 @@ TEXTS = "rows => rows.map(r => r.textContent)"
 IN_VIEW = """row => { const r = row.getBoundingClientRect();
   return ['code', 'code-lines'].every(id => { const box = document.getElementById(id).getBoundingClientRect();
     return r.top >= box.top && r.bottom <= box.bottom; }); }"""
+# The counter of the changes, then aria-disabled of the up arrow and of the down arrow
+ARROWS = """() => [document.getElementById('code-count').textContent,
+                   ...['code-prev', 'code-next'].map(id => document.getElementById(id).getAttribute('aria-disabled'))]"""
+SCROLL_TOP = "document.getElementById('code-lines').scrollTop"
+OPACITY = "selector => getComputedStyle(document.querySelector(selector)).opacity"
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
 DISAPPROVE = ITEM + " button.disapprove"
@@ -102,6 +107,13 @@ def settle(page):
 def stored(version, marks):
     """A script that stores marks for a version of the fixture page, under the localStorage key of the page."""
     return "localStorage.setItem(%s, %s);\n" % (json.dumps("walkthrough:fixture:v%d" % version), json.dumps(json.dumps(marks)))
+
+
+def two_changes_in_one_step(review):
+    """The fixture review with the two parts of app.py in step 1 of c1, and without step 2."""
+    c1 = review["sections"][0]
+    c1["steps"][0]["parts"] = ["p1", "p2"]
+    del c1["steps"][1]
 
 
 class TemplateTest(unittest.TestCase):
@@ -401,21 +413,78 @@ class PanelTest(PageTest):
         page.wait_for_function(where + " === 'BODY'")
         self.assertEqual(page.text_content("#code-file"), "app.py")
 
-    def test_two_changes_in_one_step(self):
-        def one_step(review):
-            c1 = review["sections"][0]
-            c1["steps"][0]["parts"] = ["p1", "p2"]
-            del c1["steps"][1]
-        page = self.open(self.variant("two-changes", one_step))
-        self.assertFalse(page.is_visible("#code-next"))
+    def test_the_arrows_go_through_the_changes(self):
+        page = self.open(self.variant("two-changes", two_changes_in_one_step))
+        self.assertFalse(page.is_visible("#code-nav"), "the branch item has no changes")
+        self.show(page, "c4.s1")
+        self.assertFalse(page.is_visible("#code-nav"), "a step with one change")
         self.show(page, "c1.s1")
-        self.assertTrue(page.is_visible("#code-next"))
-        self.assertEqual(page.text_content("#code-next"), "Change 1 of 2")
-        second = page.locator("#code-lines .ln.hl").nth(1)
+        self.assertTrue(page.is_visible("#code-nav"))
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
+        self.assertEqual(page.get_by_role("group", name="Changes", exact=True).count(), 1)
+        for name, arrow in (("Previous change", "#code-prev"), ("Next change", "#code-next")):
+            self.assertEqual(page.get_by_role("button", name=name, exact=True).count(), 1)
+            self.assertEqual(page.get_attribute(arrow, "title"), name)
+        rows = page.locator("#code-lines .ln.hl")
+        first, second = rows.nth(0), rows.nth(1)
         self.assertFalse(second.evaluate(IN_VIEW))
         page.click("#code-next")
-        self.assertEqual(page.text_content("#code-next"), "Change 2 of 2")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
         self.assertTrue(second.evaluate(IN_VIEW))
+        top = page.evaluate(SCROLL_TOP)
+        page.click("#code-next", force=True)  # grey: force, because Playwright waits for an aria-disabled button
+        self.assertEqual((page.evaluate(ARROWS), page.evaluate(SCROLL_TOP)), (["Change 2 of 2", "false", "true"], top),
+                         "no jump from the last change to the first")
+        page.click("#code-prev")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
+        self.assertTrue(first.evaluate(IN_VIEW))
+        page.click("#code-prev", force=True)
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
+        page.click("#code-next")
+        self.show(page, "c4.s1")
+        self.assertFalse(page.is_visible("#code-nav"), "the arrows hide again after a step with two changes")
+        self.show(page, "c1.s1")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"], "a new view starts at change 1")
+        self.assertTrue(first.evaluate(IN_VIEW))
+
+    def test_a_grey_arrow_keeps_the_focus(self):
+        page = self.open(self.variant("two-changes-keys", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        page.focus("#code-next")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
+        self.assertEqual(page.evaluate("document.activeElement.id"), "code-next", "the arrow keeps the focus when it becomes grey")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Space")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"], "Enter and Space on a grey arrow")
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "code-prev")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
+        self.assertEqual(page.evaluate("document.activeElement.id"), "code-prev")
+
+    def test_a_grey_arrow_dims_only_its_icon(self):
+        # A grey arrow keeps the focus. Thus, its focus ring must keep the full color: only the icon is dim.
+        page = self.open(self.variant("two-changes-dim", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        page.focus("#code-next")
+        page.keyboard.press("Enter")
+        self.assertEqual((page.evaluate(ARROWS), page.evaluate("document.activeElement.id")),
+                         (["Change 2 of 2", "false", "true"], "code-next"))
+        self.assertEqual(page.evaluate(OPACITY, "#code-next"), "1", "the focus ring of a grey arrow keeps its full color")
+        self.assertLess(float(page.evaluate(OPACITY, "#code-next svg")), 1, "the icon of a grey arrow is dim")
+        self.assertEqual(page.evaluate(OPACITY, "#code-prev svg"), "1", "the icon of an arrow that is not grey")
+
+    def test_the_arrows_in_a_narrow_window(self):
+        page = self.open(self.variant("two-changes-narrow", two_changes_in_one_step), size=NARROW)
+        self.show(page, "c1.s1")
+        page.click("#code-next")
+        self.assertEqual((self.current(page), page.evaluate(ARROWS)), ("c1.s1", ["Change 2 of 2", "false", "true"]),
+                         "below 900 px the panel is in the item: the arrow must not show the next item")
+        page.set_viewport_size({"width": WIDE[0], "height": WIDE[1]})
+        page.wait_for_function("document.getElementById('code').parentElement.tagName === 'BODY'")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(1).evaluate(IN_VIEW), "a change of the width keeps the change")
 
     def test_dark_mode(self):
         for scheme in ("dark", "light"):

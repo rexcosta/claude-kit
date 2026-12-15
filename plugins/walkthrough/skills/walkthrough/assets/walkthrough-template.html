@@ -206,11 +206,24 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 #code-file .code-note { font-weight: 400; color: var(--muted); }
 #code[data-view=option] .code-head { background: var(--claude-bg); }   /* the panel shows a step of an option of Claude */
 #code[data-view=option] #code-file .code-note { color: var(--claude); }
-#code-next {
-  flex: none; padding: 0.3rem 0.75rem; border: 1px solid var(--line); border-radius: 999px;
-  background: var(--card); font-size: 0.75rem; font-weight: 500; cursor: pointer;
+#code-nav { flex: none; display: flex; align-items: center; gap: 0.35rem; }   /* the counter of the changes, and the two arrows */
+#code-count {
+  margin-right: 0.25rem; font-size: 0.75rem; font-weight: 500; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-#code-next:hover { border-color: var(--muted); }
+#code-nav > button {
+  display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--card); cursor: pointer;
+}
+#code-nav > button:hover { border-color: var(--muted); }
+/* Grey: the first change has no change before it, the last change has no next change. Only the icon is dim: a grey
+   arrow keeps the focus, and its focus ring must keep the full color. */
+#code-nav > button[aria-disabled=true] { cursor: default; }
+#code-nav > button[aria-disabled=true] > svg { opacity: 0.4; }
+#code-nav > button[aria-disabled=true]:hover { border-color: var(--line); }
+#code-nav svg {
+  width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+}
 #code-lines {
   --digits: 2;
   position: relative; flex: 1; min-height: 0; overflow: auto; padding: 0.5rem 0 1rem;
@@ -267,7 +280,11 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 <aside id="code" aria-label="Code">
   <div class="code-head">
     <div id="code-file"></div>
-    <button type="button" id="code-next" hidden></button>
+    <div id="code-nav" role="group" aria-label="Changes" hidden>
+      <span id="code-count"></span>
+      <button type="button" id="code-prev" aria-label="Previous change" title="Previous change" aria-disabled="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+      <button type="button" id="code-next" aria-label="Next change" title="Next change" aria-disabled="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></button>
+    </div>
   </div>
   <div id="code-lines"></div>
 </aside>
@@ -296,7 +313,8 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const byId = id => document.getElementById(id);
   const header = byId("top"), main = byId("steps"), code = byId("code");
-  const codeFile = byId("code-file"), codeNext = byId("code-next"), codeLines = byId("code-lines");
+  const codeFile = byId("code-file"), codeNav = byId("code-nav"), codeCount = byId("code-count");
+  const codePrev = byId("code-prev"), codeNext = byId("code-next"), codeLines = byId("code-lines");
   const sendButton = byId("send"), sent = byId("sent"), answers = byId("answers"), sentStatus = byId("sent-status");
   const jump = byId("jump");
 
@@ -567,13 +585,16 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       if (marked && !inside) changes.push(e);
       inside = marked;
     }
-    codeNext.hidden = changes.length < 2;
+    codeNav.hidden = changes.length < 2;
   }
 
-  // Scroll the panel so that the first row or mark of change i sits one third of the way down.
+  // Scroll the panel so that the first row or mark of change i sits one third of the way down. The up arrow is grey
+  // at the first change, and the down arrow is grey at the last change: the arrows do not go from one end to the other.
   function goToChange(i, smooth) {
     change = i;
-    if (changes.length > 1) codeNext.textContent = `Change ${i + 1} of ${changes.length}`;
+    if (changes.length > 1) codeCount.textContent = `Change ${i + 1} of ${changes.length}`;
+    codePrev.setAttribute("aria-disabled", String(i <= 0));
+    codeNext.setAttribute("aria-disabled", String(i >= changes.length - 1));
     const target = changes[i];
     codeLines.scrollTo({top: target ? Math.max(0, target.offsetTop - codeLines.clientHeight / 3) : 0,
                         behavior: smooth && !calm.matches ? "smooth" : "instant"});
@@ -641,10 +662,12 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     goToChange(0, false);
   }
 
+  // A grey arrow has aria-disabled, not disabled, so that it keeps the focus of the keyboard. Thus a click on it,
+  // or Enter or Space, comes here, and does nothing.
   code.addEventListener("click", event => {
-    const cut = event.target.closest("button.cut");
+    const cut = event.target.closest("button.cut"), arrow = event.target.closest("#code-prev, #code-next");
     if (cut) toggleCut(cut);
-    else if (event.target.closest("#code-next")) goToChange((change + 1) % changes.length, true);
+    else if (arrow && arrow.getAttribute("aria-disabled") !== "true") goToChange(change + (arrow === codeNext ? 1 : -1), true);
   });
 
   /* ---- The current item ---- */

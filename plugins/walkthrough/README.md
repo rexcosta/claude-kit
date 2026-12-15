@@ -19,6 +19,7 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 - The page shows one item at a time. The list at the top of the page gives all the items, with the state of each item. To show an item, select it in the list.
 - Each item has an `Approve` button and a `Disapprove` button. For each `Disapprove`, write a note. Tell Claude the error, or the information that you want.
 - After `Approve`, the page shows the next item. `Next` shows the next item, and `Back` shows the item before it.
+- Below the note of a `Disapprove`, `Submit` shows the next item, and `Submit and end walkthrough` does the same as `Send`. These two buttons operate only when the note has text. Use `Submit and end walkthrough` to send your marks before you examine all the items. In the next version, you can give marks to the items that you did not examine.
 - The browser keeps your marks until you select `Send`, also if you refresh the page. After a refresh, the page shows the same item.
 - `Send` makes a copy of a short text with your marks. You put this text into the Claude Code session.
 - Claude then builds the next version of the page. Below each item with a `Disapprove` mark, Claude writes a text for you, 2 or 3 alternatives, or a text with alternatives. For an alternative of a step, the code panel shows its code.
@@ -92,11 +93,11 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: Only you can start the skill, and only with this command. If you give no branch and no PR, Claude uses the branch of the session. Claude opens the page in your browser, and gives you the path of the page.
 
-3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note. Then select `Next`.
+3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note. Then select `Submit`.
 
    NOTE: After `Approve`, the page shows the next item. The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
 
-4. Select `Send`. The page makes a copy of the text of your marks.
+4. Select `Send`, or `Submit and end walkthrough` below a note. The page makes a copy of the text of your marks.
 
    NOTE: If the page cannot make the copy, it shows the text. Then make a copy of the text.
 

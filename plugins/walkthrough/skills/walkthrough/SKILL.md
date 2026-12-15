@@ -36,6 +36,7 @@ The last section of this skill is "The Commands". A summary of the session can r
 - **A step** shows its text and its file. The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. When the user selects the mark, the panel shows the removed lines.
 - **The commit item** shows the full message of the commit. The code panel shows the files of the commit, with the number of added lines and removed lines. For the branch item, the code panel shows the commits.
 - **The buttons.** Each item has an `Approve` button and a `Disapprove` button. `Approve` gives the mark, and then the page shows the next item in the sequence, also when that item is approved. `Disapprove` shows a text box for a note, and the page keeps the item. A `Disapprove` mark counts only when its note has text.
+- **`Submit` and `Submit and end walkthrough`** are below the text box of a `Disapprove` mark. They operate only when the note has text. `Submit` shows the next item in the sequence, also when that item is approved. `Submit and end walkthrough` does the same as `Send`. The last item has no `Submit` button.
 - **`Back` and `Next`** are on each item. `Next` shows the item after it, and `Back` shows the item before it. The first item has no `Back` button. The last item has no `Next` button, but it has a line that tells the user to select `Send`.
 - **The keys.** The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`. When the list at the top of the page has the focus, the page ignores these keys.
 - **The marks** are only for the version of the page that shows them. The browser keeps the marks until the user selects `Send`, also when the user refreshes the page. If the browser cannot keep them, the page shows a warning. After a refresh, the page shows the same item.
@@ -135,8 +136,8 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    - If `check_page.py` shows a difference (exit code 1), stop. Do not give the page to the user. Tell the user about the difference.
    - If `check_page.py` stops because `Playwright` is not installed (exit code 2), continue without this check. Do not install `Playwright` if the user did not tell you to install it.
 5. **Open the page:** `open FOLDER/review.html` on macOS, or `xdg-open FOLDER/review.html` on Linux. If the session cannot open a page, give only the path. Tell the user the path of the page, and the number of commits, steps, and items (the last line of `build`). Tell the user each commit that has more than 20 steps. Then tell the user these steps:
-   1. Select `Approve` or `Disapprove` on each item. After `Approve`, the page shows the next item. For each `Disapprove`, write a note. Then select `Next`.
-   2. Select `Send`.
+   1. Select `Approve` or `Disapprove` on each item. After `Approve`, the page shows the next item. For each `Disapprove`, write a note. Then select `Submit`.
+   2. Select `Send`. To send the marks before you examine all the items, select `Submit and end walkthrough` below a note.
    3. Put the text into this session. In a new session, type `/walkthrough:walkthrough` before the text.
 
    If you found a possible problem in the code, tell it to the user in this message. Do not put it into the text of a step.

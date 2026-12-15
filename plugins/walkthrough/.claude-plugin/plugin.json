@@ -1,6 +1,6 @@
 {
   "name": "walkthrough",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Review a branch or a PR step by step on an HTML page, with Approve and Disapprove buttons. Claude reads your answers and gives options for each change that you disapprove.",
   "author": {
     "name": "rexcosta",

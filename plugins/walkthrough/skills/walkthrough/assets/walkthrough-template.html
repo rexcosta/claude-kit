@@ -134,11 +134,11 @@ section.commit h2 .n { color: var(--muted); }
 .item > .text { margin: 0; overflow-wrap: anywhere; }
 .item > .message { white-space: pre-wrap; }
 .item > .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
-.item > .actions > button {
+.item > .actions > button, .item > .submits > button {
   padding: 0.3rem 0.95rem; border: 1px solid var(--line); border-radius: 999px;
   background: transparent; font-size: 0.875rem; cursor: pointer;
 }
-.item > .actions > button:hover { border-color: var(--muted); }
+.item > .actions > button:hover, .item > .submits > button:enabled:hover { border-color: var(--muted); }
 .item > .actions > .back { margin-left: auto; }   /* Back and Next at the right end of the row */
 .item > .end { margin: 0.75rem 0 0; font-size: 0.875rem; color: var(--muted); }   /* the line of the last item */
 .item > .actions > .approve[aria-pressed=true] { background: var(--ok); border-color: var(--ok); color: #fff; }
@@ -147,6 +147,9 @@ section.commit h2 .n { color: var(--muted); }
   display: block; width: 100%; min-height: 5rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem;
   border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; resize: vertical;
 }
+/* Below the note of a Disapprove: Submit, and "Submit and end walkthrough". They are grey until the note has text. */
+.item > .submits { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+.item > .submits > button:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
 .item > .thread:empty, .item > .options:empty { display: none; }
 button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -400,7 +403,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 
   /* ---- The items ---- */
 
-  const items = [];          // {id, kind, item, section, el, buttons: {approve, disapprove}, note, picks}, in page order
+  const items = [];          // {id, kind, item, section, el, buttons (by name), note, submits, picks, option}, in page order
   const itemById = new Map();
 
   // An entry of the thread (Shared Formats D) as one line: who said it in which version, then what.
@@ -465,12 +468,22 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     note.hidden = true;
     note.setAttribute("aria-label", "Why you disapprove");
     note.placeholder = "Why do you disapprove? You can ask for suggestions.";
+    // Below the note, and only with it: Submit (the next item) and "Submit and end walkthrough" (Send). showMark()
+    // shows them.
+    const submits = make("div", "submits");
+    submits.hidden = true;
+    for (const [name, word] of [["submit", "Submit"], ["finish", "Submit and end walkthrough"]]) {
+      const button = make("button", name, word);
+      button.type = "button";
+      submits.append(button);
+      buttons[name] = button;
+    }
     const thread = make("div", "thread"), picks = new Map();
     thread.append(...item.thread.map(said));
-    el.append(head, body, actions, note, thread, optionBoxes(kind, item, picks));
+    el.append(head, body, actions, note, submits, thread, optionBoxes(kind, item, picks));
     const option = make("option");  // its entry in the dropdown; showMark() writes its text
     option.value = item.id;
-    const entry = {id: item.id, kind, item, section, el, buttons, note, picks, option};
+    const entry = {id: item.id, kind, item, section, el, buttons, note, submits, picks, option};
     items.push(entry);
     itemById.set(item.id, entry);
     return el;
@@ -502,10 +515,11 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       group.append(...items.filter(entry => entry.section === section).map(entry => entry.option));
       jump.append(group);
     }
-    // The first item has no Back, and the last item has no Next, but a line about Send.
+    // The first item has no Back. The last item has no Next and no Submit, but a line about Send.
     const last = items[items.length - 1];
     items[0].buttons.back.hidden = true;
     last.buttons.next.hidden = true;
+    last.buttons.submit.hidden = true;
     last.el.querySelector(":scope > .actions").after(make("p", "end", "This is the last item. When you are ready, select Send."));
   }
 
@@ -894,6 +908,15 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       go(name === "next" ? 1 : -1);
       return focusAfterMove(before, name);
     }
+    // Submit shows the next item, as Approve does. "Submit and end walkthrough" is Send. A grey (disabled) button
+    // gets no click.
+    const submit = event.target.closest("button.submit, button.finish");
+    if (submit) {
+      if (event.detail > 1) return;  // the second click of a double click lands on the next item, which the reader did not see
+      if (submit.classList.contains("finish")) return send();
+      go(1);
+      return focusAfterMove(before, null);
+    }
     const button = event.target.closest("button.approve, button.disapprove, button.pick");
     if (!button) return;
     // The second click of a double click lands on the next item after an Approve or a pick: the reader did not see that item.
@@ -989,7 +1012,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     showCounts();
   }
 
-  function showMark(entry) {  // data-mark, the pressed buttons, the note of an item, and its state in the dropdown
+  function showMark(entry) {  // data-mark, the pressed buttons, the note and its submit buttons, and the dropdown state
     const mark = marks[entry.id], kind = counted(entry.id);
     if (kind) entry.el.dataset.mark = kind;
     else delete entry.el.dataset.mark;
@@ -997,6 +1020,8 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     entry.buttons.disapprove.setAttribute("aria-pressed", String(!!mark && mark.mark === "no"));
     for (const [n, pick] of entry.picks) pick.setAttribute("aria-pressed", String(!!mark && mark.mark === "pick" && mark.option === n));
     entry.note.hidden = !mark || mark.mark !== "no";
+    entry.submits.hidden = entry.note.hidden;
+    entry.buttons.submit.disabled = entry.buttons.finish.disabled = kind !== "no";  // grey until the note has text
     entry.option.textContent = optionText(entry);
   }
 

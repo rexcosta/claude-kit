@@ -12,7 +12,11 @@ from review_file import ReviewError
 from review_git import FileDiff, option_steps
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "walkthrough-template.html")
+# The copy of Prism (made by make_prism.py) that colors the code of the page
+PRISM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "prism.js")
 _DATA_BLOCK = re.compile(r'(<script type="application/json" id="review">).*?(</script>)', re.S)
+_PRISM_BLOCK = re.compile(r'(<script id="prism" data-manual>)(</script>)')
+_SCRIPT_TAG = re.compile(r"</?script", re.I)  # in the code of a script element, it can end the element
 _TITLE = re.compile(r"<title>.*?</title>", re.S)
 
 
@@ -228,13 +232,26 @@ def verify(data: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]]) -> None:
                 raise ReviewError("%s %s: the steps do not give the file of the commit" % (sid, path))
 
 
+def prism_code(path: Optional[str] = None) -> str:
+    """The code of Prism for the script element of the page (`path`, else PRISM). Raise ReviewError if the code has
+    <script or </script: the HTML parser can then end or extend the element at the wrong place."""
+    with open(path or PRISM, encoding="utf-8") as f:
+        code = f.read()
+    if _SCRIPT_TAG.search(code):
+        raise ReviewError("assets/prism.js has <script or </script. Make it again with make_prism.py.")
+    return code
+
+
 def write_page(folder: str, data: Dict[str, Any]) -> str:
+    code = prism_code()  # first: if the code of Prism is not correct, no page is written
     with open(TEMPLATE, encoding="utf-8") as f:
         template = f.read()
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     text = text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     title = "<title>%s</title>" % html.escape("Walkthrough: %s v%s" % (data["name"], data["version"]))
     page = _DATA_BLOCK.sub(lambda m: m.group(1) + text + m.group(2), template)
+    # A function, not a replacement string: re.sub would change each "\" of the code in a replacement string.
+    page = _PRISM_BLOCK.sub(lambda m: m.group(1) + code + m.group(2), page, count=1)
     page = _TITLE.sub(lambda m: title, page, count=1)
     path = os.path.join(folder, "review.html")
     with open(path, "w", encoding="utf-8") as f:

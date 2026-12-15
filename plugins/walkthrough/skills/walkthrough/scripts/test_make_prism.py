@@ -1,0 +1,130 @@
+"""Tests of make_prism.py, which makes assets/prism.js from the npm package of Prism.
+
+Run them from the repository folder:
+    python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
+
+The last test compares assets/prism.js with the output of make_prism.py. It runs only when the environment variable
+PRISM_TGZ gives the path of the package (prismjs-1.30.0.tgz).
+"""
+import contextlib
+import io
+import json
+import os
+import tarfile
+import tempfile
+import unittest
+
+import make_prism
+
+PARTS = {"package/components/prism-core.min.js": "var Prism={};",
+         "package/components/prism-markup.min.js": "Prism.languages.markup={};"}
+LICENSE = "MIT LICENSE\n\nCopyright (c) Test\n"
+WRONG = "sha512-" + "A" * 86 + "=="
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def fake_tarball(folder, version="9.9.9", files=None):
+    """Write a small package of Prism into `folder`. `files` adds members or replaces them (a value of None removes
+    a member). Return the path of the package and its sha512 integrity."""
+    members = {"package/package.json": json.dumps({"version": version}), "package/LICENSE": LICENSE, **PARTS}
+    for name, text in (files or {}).items():
+        if text is None:
+            members.pop(name, None)
+        else:
+            members[name] = text
+    path = os.path.join(folder, "prismjs-%s.tgz" % version)
+    with tarfile.open(path, "w:gz") as tar:
+        for name, text in members.items():
+            data = text.encode("utf-8")
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    with open(path, "rb") as f:
+        return path, make_prism.integrity(f.read())
+
+
+class MakePrismTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+
+    def test_integrity_is_the_sha512_in_base64(self):
+        self.assertEqual(make_prism.integrity(b""), "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==")
+
+    def test_make_joins_the_parts_after_the_header(self):
+        path, sha = fake_tarball(self.tmp)
+        text = make_prism.make(path, "9.9.9", sha, ("core", "markup"))
+        self.assertTrue(text.startswith("/*! Prism 9.9.9"))
+        self.assertIn(sha, text)
+        self.assertIn("Copyright (c) Test", text)
+        self.assertIn("core, markup.", text)
+        self.assertTrue(text.endswith("*/\nvar Prism={};\nPrism.languages.markup={};\n"))
+
+    def test_make_keeps_the_sequence_of_the_parts(self):
+        path, sha = fake_tarball(self.tmp)
+        text = make_prism.make(path, "9.9.9", sha, ("markup", "core"))
+        self.assertIn("markup, core.", text)
+        self.assertTrue(text.endswith("*/\nPrism.languages.markup={};\nvar Prism={};\n"))
+
+    def test_make_refuses_another_sha512(self):
+        path, _ = fake_tarball(self.tmp)
+        with self.assertRaises(ValueError) as cm:
+            make_prism.make(path, "9.9.9", WRONG, ("core", "markup"))
+        self.assertIn("sha512", str(cm.exception))
+
+    def test_make_refuses_another_version(self):
+        path, sha = fake_tarball(self.tmp, version="9.9.8")
+        with self.assertRaises(ValueError) as cm:
+            make_prism.make(path, "9.9.9", sha, ("core", "markup"))
+        self.assertIn("version", str(cm.exception))
+
+    def test_make_needs_each_part(self):
+        path, sha = fake_tarball(self.tmp)
+        with self.assertRaises(ValueError) as cm:
+            make_prism.make(path, "9.9.9", sha, ("core", "python"))
+        self.assertIn("prism-python.min.js", str(cm.exception))
+
+    def test_make_refuses_a_comment_end_in_the_license(self):
+        path, sha = fake_tarball(self.tmp, files={"package/LICENSE": "MIT */ LICENSE\n"})
+        with self.assertRaises(ValueError) as cm:
+            make_prism.make(path, "9.9.9", sha, ("core", "markup"))
+        self.assertIn("*/", str(cm.exception))
+
+    def test_main_writes_the_asset(self):
+        path, sha = fake_tarball(self.tmp)
+        out = os.path.join(self.tmp, "prism.js")
+        old = (make_prism.ASSET, make_prism.VERSION, make_prism.INTEGRITY, make_prism.PARTS)
+        make_prism.ASSET, make_prism.VERSION, make_prism.INTEGRITY, make_prism.PARTS = out, "9.9.9", sha, ("core",)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                self.assertEqual(make_prism.main([path]), 0)
+                self.assertEqual(make_prism.main([os.path.join(self.tmp, "none.tgz")]), 1)
+        finally:
+            make_prism.ASSET, make_prism.VERSION, make_prism.INTEGRITY, make_prism.PARTS = old
+        self.assertTrue(read(out).endswith("*/\nvar Prism={};\n"))
+        self.assertTrue(stdout.getvalue().startswith("Wrote %s (" % out))
+        self.assertTrue(stderr.getvalue().startswith("Error: "))
+
+    def test_the_asset_is_prism_1_30_0(self):
+        text = read(make_prism.ASSET)
+        self.assertTrue(text.startswith("/*! Prism 1.30.0"))
+        for words in ("sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw==",
+                      "core, markup, css, clike, javascript, c, cpp, csharp, java, kotlin, swift, ruby, markup-templating, "
+                      "php, python, markdown, json, typescript, jsx, tsx, yaml, bash.",
+                      "Copyright (c) 2012 Lea Verou"):
+            self.assertIn(words, text)
+        self.assertGreater(len(text), 65000)
+
+    @unittest.skipUnless(os.environ.get("PRISM_TGZ"), "PRISM_TGZ is not set")
+    def test_the_asset_is_the_output_of_make(self):
+        self.assertEqual(make_prism.make(os.environ["PRISM_TGZ"]), read(make_prism.ASSET))
+
+
+if __name__ == "__main__":
+    unittest.main()

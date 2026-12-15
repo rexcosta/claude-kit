@@ -64,7 +64,9 @@ The last section of this skill is "The Commands". A summary of the session can r
   - `check`: finds the errors in all your steps and alternatives. `build` also does this check.
 - `scripts/check_page.py`: an optional check of the page in a browser. It uses `Playwright` with `Chromium`. It makes sure that each step shows the correct file.
 - `scripts/test_*.py` and `scripts/fixture.py`: the tests of the scripts. A review does not use them.
-- `assets/walkthrough-template.html`: the page. `build` writes the data of the review into a copy of it. Do not change the template.
+- `scripts/make_prism.py`: makes `assets/prism.js` from the package of Prism. A review does not use it.
+- `assets/walkthrough-template.html`: the page. `build` writes the data of the review and the code of `assets/prism.js` into a copy of it. Do not change the template.
+- `assets/prism.js`: the code of Prism 1.30.0, which gives the colors of the code on the page. Do not change it.
 - `references/errors.md`: the steps for each `Error: …` line of a command. Read it when a command stops with an error.
 - `references/review-file.md`: the fields of `review.json`, and the format of the text of the marks. Read it only to find the cause of an error that `references/errors.md` does not give.
 

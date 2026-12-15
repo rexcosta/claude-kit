@@ -9,12 +9,15 @@ import os
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 import fixture
 import review_file
 import review_page
 from review_file import ReviewError, content_hash
 from review_git import blob_at, commit_files, option_steps
+
+PRISM_JS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "prism.js")
 
 
 def read_data(page):
@@ -198,6 +201,35 @@ class BuildTest(PageCase):
         html, back = read_data(path)
         self.assertEqual(back["name"], "a\\1 <&>")
         self.assertIn("<title>Walkthrough: a\\1 &lt;&amp;&gt; v1</title>", html)
+
+    def test_the_page_has_prism(self):
+        with open(PRISM_JS, encoding="utf-8") as f:
+            code = f.read()
+        self.assertIn("\\", code)  # the code has backslashes, and the page must keep each of them
+        self.assertIn('<script id="prism" data-manual>' + code + "</script>", self.html)
+        self.assertIn("Copyright (c) 2012 Lea Verou", self.html)
+        self.assertLess(self.html.index('id="review"'), self.html.index('id="prism"'))
+
+    def test_prism_code_refuses_a_script_tag(self):
+        for n, code in enumerate(('x="</script>"', 'x="<SCRIPT>"', 'x="</Script "')):
+            with self.subTest(code):
+                path = os.path.join(self.tmp, "prism-%d.js" % n)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(code)
+                with self.assertRaises(ReviewError) as cm:
+                    review_page.prism_code(path)
+                self.assertEqual(str(cm.exception), "assets/prism.js has <script or </script. Make it again with make_prism.py.")
+
+    def test_build_with_a_bad_prism_writes_no_page(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        _, folder = fixture.make_review(os.path.realpath(tmp.name))
+        bad = os.path.join(tmp.name, "prism.js")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("var Prism = '<script>';")
+        with mock.patch.object(review_page, "PRISM", bad), self.assertRaises(ReviewError):
+            review_page.build(folder)
+        self.assertFalse(os.path.exists(os.path.join(folder, "review.html")))
 
 
 class OptionsTest(PageCase):

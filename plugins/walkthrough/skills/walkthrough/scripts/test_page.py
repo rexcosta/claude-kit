@@ -76,6 +76,39 @@ NO_WRITE_TEXT = """window.copies = [];
 navigator.clipboard.writeText = () => { copies.push('writeText'); return Promise.reject(new DOMException('denied', 'NotAllowedError')); };"""
 # The copy command fails too
 NO_COPY = NO_WRITE_TEXT + "\ndocument.execCommand = command => { copies.push(command); return false; };"
+# The colored pieces of row n (from 1) of the code panel: the class names and the text of each span in it
+PIECES = """n => [...document.querySelectorAll('#code-lines .ln')[n - 1].querySelectorAll('.src span')]
+  .map(s => [s.className, s.textContent])"""
+# The colored pieces of the removed lines that the panel shows, and of its highlighted lines
+REMOVED_PIECES = "() => [...document.querySelectorAll('#code-lines .removed .src span')].map(s => [s.className, s.textContent])"
+HL_PIECES = "() => [...document.querySelectorAll('#code-lines .ln.hl .src span')].map(s => [s.className, s.textContent])"
+# The color of the first element of a selector
+COLOR = "selector => getComputedStyle(document.querySelector(selector)).color"
+SPANS = "#code-lines .src span"
+# The tables of the languages in the template (spec §3.4): file extension, file name, and #! program → Prism name
+LANGUAGES = {"rb": "ruby", "rake": "ruby", "gemspec": "ruby", "ru": "ruby", "swift": "swift", "kt": "kotlin",
+             "kts": "kotlin", "php": "php", "phtml": "php", "java": "java", "cs": "csharp", "csx": "csharp", "cpp": "cpp",
+             "cc": "cpp", "cxx": "cpp", "c++": "cpp", "hpp": "cpp", "hh": "cpp", "hxx": "cpp", "c": "c", "h": "c",
+             "js": "javascript", "mjs": "javascript", "cjs": "javascript", "jsx": "jsx", "ts": "typescript",
+             "mts": "typescript", "cts": "typescript", "tsx": "tsx", "py": "python", "pyi": "python", "md": "markdown",
+             "markdown": "markdown", "json": "json", "html": "markup", "htm": "markup", "xml": "markup", "svg": "markup",
+             "plist": "markup", "storyboard": "markup", "xib": "markup", "css": "css", "yml": "yaml", "yaml": "yaml",
+             "sh": "bash", "bash": "bash", "zsh": "bash"}
+NAMES = {"gemfile": "ruby", "rakefile": "ruby", "podfile": "ruby", "fastfile": "ruby", "brewfile": "ruby"}
+INTERPRETERS = {"sh": "bash", "bash": "bash", "zsh": "bash", "python": "python", "python3": "python", "ruby": "ruby",
+                "node": "javascript"}
+PRISM_NAMES = ["bash", "c", "cpp", "csharp", "css", "java", "javascript", "json", "jsx", "kotlin", "markdown", "markup",
+               "php", "python", "ruby", "swift", "tsx", "typescript", "yaml"]
+# The files of the fifth commit of the page of ColorTest (make_color_page). big.js gets its text from color_limit().
+COLOR_FILES = {"doc.py": b'def f():\n    """One.\n    Two.\n    """\n    return 1\n',
+               "crlf.py": b'x = 1\r\ny = "a"\r\n',
+               "tool": b'#!/usr/bin/env python3\nprint("hi")\n',
+               "hook": b"#!/bin/sh\necho hi\n",
+               "Gemfile": b'gem "rails"\n',
+               "odd.constructor": b"x = 1\n",
+               "view.py": b"@property\ndef name(self):\n    return 1\n",
+               "widget.java": b'@Override\npublic String toString() { return "x"; }\n'}
+BIG_LINE = "var a = 1;\n"
 
 
 def read(path):
@@ -116,9 +149,92 @@ def two_changes_in_one_step(review):
     del c1["steps"][1]
 
 
+def color_limit():
+    """The number of characters above which a file of the page has no colors (COLOR_LIMIT in the template)."""
+    return int(re.search(r"const COLOR_LIMIT = (\d+);", read(review_page.TEMPLATE)).group(1))
+
+
+def big_js():
+    """The text of big.js: lines of BIG_LINE, with more than color_limit() characters when the panel joins its rows."""
+    return BIG_LINE * ((color_limit() + 1) // len(BIG_LINE) + 1)
+
+
+def line_limit():
+    """The number of characters of one line above which a file of the page has no colors (LINE_LIMIT in the template)."""
+    return int(re.search(r"const LINE_LIMIT = (\d+);", read(review_page.TEMPLATE)).group(1))
+
+
+def wide_md():
+    """The text of wide.md: a title, and one line with one character more than line_limit()."""
+    return "# Wide\n\n" + "x" * (line_limit() + 1) + "\n"
+
+
+def make_color_page(tmp):
+    """The fixture review with a fifth commit that adds COLOR_FILES, big.js, and wide.md: section c5, with one step for
+    each file in the sequence of their sorted names (Gemfile c5.s1, big.js c5.s2, … tool c5.s7, view.py c5.s8,
+    wide.md c5.s9, widget.java c5.s10). Return the built page."""
+    shas, folder = fixture.make_review(tmp)
+    files = dict(COLOR_FILES, **{"big.js": big_js().encode(), "wide.md": wide_md().encode()})
+    for path, data in files.items():
+        with open(os.path.join(shas["repo"], path), "wb") as f:
+            f.write(data)
+    fixture.run_git(shas["repo"], "add", "-A")
+    fixture.run_git(shas["repo"], "commit", "--quiet", "-m", "Add files for the colors")
+    review = review_file.load(folder)
+    review_file.update(review, shas["repo"])
+    review["sections"][4].update(steps=[{"id": "c5.s%d" % n, "file": path, "parts": ["p1"], "text": "Step c5.s%d." % n}
+                                        for n, path in enumerate(sorted(files), 1)], next=len(files) + 1)
+    review_file.save(folder, review)
+    return review_page.build(folder)[0]
+
+
+def css_variables(template, dark):
+    """The colors "#rrggbb" of the CSS variables of the light :root (or of the dark :root) of the template."""
+    if dark:
+        block = re.search(r"@media \(prefers-color-scheme: dark\) \{\s*:root \{(.*?)\}", template, re.S).group(1)
+    else:
+        block = re.search(r"^:root \{(.*?)^\}", template, re.S | re.M).group(1)
+    return dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})\b", block))
+
+
+def contrast(a, b):
+    """The WCAG 2 contrast ratio of two colors "#rrggbb"."""
+    light, dark = sorted((luminance("rgb(%d, %d, %d)" % tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))) for c in (a, b)),
+                         reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
 class TemplateTest(unittest.TestCase):
     def test_the_template_loads_nothing(self):
         self.assertEqual(LOAD.findall(read(review_page.TEMPLATE)), [])
+
+    def test_the_built_page_loads_nothing(self):
+        # The page has the code of Prism, which the template does not have.
+        with tempfile.TemporaryDirectory() as tmp:
+            html = read(fixture.make_page(os.path.realpath(tmp))[2])
+        self.assertIn('<script id="prism" data-manual>/*! Prism 1.30.0', html)
+        self.assertEqual(LOAD.findall(html), [])
+
+    def test_the_colors_have_contrast(self):
+        # Each color of the code has 4.5:1 (WCAG AA) on the three backgrounds of the panel in its mode: the code, the
+        # added lines of the step, and the removed lines.
+        template = read(review_page.TEMPLATE)
+        groups = ["--syn-comment", "--syn-keyword", "--syn-string", "--syn-constant", "--syn-function", "--syn-type", "--syn-tag"]
+        for dark in (False, True):
+            colors = css_variables(template, dark)
+            for name in groups:
+                for background in ("--code-bg", "--hl", "--removed"):
+                    with self.subTest(dark=dark, color=name, background=background):
+                        self.assertIn(name, colors)
+                        self.assertGreaterEqual(contrast(colors[name], colors[background]), 4.5)
+
+    def test_the_language_tables(self):
+        template = read(review_page.TEMPLATE)
+        for name, table in (("LANGUAGES", LANGUAGES), ("NAMES", NAMES), ("INTERPRETERS", INTERPRETERS)):
+            with self.subTest(name):
+                found = re.search(r"const %s = (\{.*?\});" % name, template, re.S)
+                self.assertIsNotNone(found, "no table %s in the template" % name)
+                self.assertEqual(json.loads(found.group(1)), table)
 
 
 class CheckPageCommandTest(unittest.TestCase):
@@ -514,6 +630,153 @@ class PanelTest(PageTest):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('c1.s1: line 1 is "changed", not "def f1():"\n', result.stdout)
         self.assertNotIn("steps match", result.stdout)
+
+
+class ColorTest(PageTest):
+    """The colors of the code: the fixture page, and the page of make_color_page (cls.color_path)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.color_path = make_color_page(os.path.realpath(tmp.name))
+
+    def pieces(self, page, n):
+        return page.evaluate(PIECES, n)
+
+    def rebuilt(self, step_id):
+        """The rows of a step of the fixture page as the panel must show them."""
+        section = next(s for s in self.data["sections"] if any(step["id"] == step_id for step in s["steps"]))
+        step = next(step for step in section["steps"] if step["id"] == step_id)
+        return [shown(line) for line in review_page.rebuild(self.data, section["id"], step["file"], step["n"])]
+
+    def test_python_has_colors(self):  # also in WebKitPageTest: no method of ColorTest here
+        page = self.open()
+        self.show(page, "c1.s1")
+        self.assertIn(["t-keyword", "def"], page.evaluate(PIECES, 1))
+        self.assertIn(["t-function", "f1"], page.evaluate(PIECES, 1))
+        self.assertIn(["t-keyword", "return"], page.evaluate(PIECES, 2))
+        self.assertIn(["t-number", "100"], page.evaluate(PIECES, 2))
+        self.assertIn(["t-comment", "# end"], page.evaluate(PIECES, page.locator("#code-lines .ln").count()))
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-keyword"), "rgb(207, 34, 46)")
+
+    def test_dark_mode_colors(self):
+        page = self.open(color_scheme="dark")
+        self.show(page, "c1.s1")
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-keyword"), "rgb(255, 123, 114)")
+
+    def test_a_text_file_has_no_colors(self):
+        page = self.open()
+        self.show(page, "c3.s5")
+        self.assertEqual(page.evaluate(PANEL)["src"], ["one", "TWO two\x0c\tthree"])
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_markdown_and_html_have_colors(self):
+        page = self.open()
+        self.show(page, "c3.s2")
+        title = page.evaluate("() => [...document.querySelectorAll('#code-lines .ln')[0].querySelectorAll('.src .t-title')]"
+                              ".filter(s => !s.parentElement.closest('.t-title')).map(s => s.textContent).join('')")
+        self.assertEqual(title, "# Read me")
+        self.show(page, "c2.s3")
+        self.assertGreater(page.locator("#code-lines .src .t-tag").count(), 0)
+
+    def test_html_code_makes_only_spans(self):
+        # The code of page.html has <script>alert("x")</script></script><!--: it gets the colors of HTML, and stays text.
+        dialogs = []
+        page = self.open(on={"dialog": lambda d: (dialogs.append(d.message), d.dismiss())})
+        self.show(page, "c2.s3")
+        self.assertGreater(page.locator(SPANS).count(), 0)
+        other = page.eval_on_selector_all("#code-lines .src *", "els => els.filter(e => e.tagName !== 'SPAN'"
+                                          " || [...e.attributes].some(a => a.name !== 'class')).map(e => e.outerHTML)")
+        self.assertEqual(other, [])
+        self.assertEqual(page.evaluate(PANEL)["src"].count('<script>alert("x")</script></script><!--'), 1)
+        self.assertEqual(dialogs, [])
+
+    def test_a_multi_line_string_has_its_color_on_each_line(self):
+        page = self.open(self.color_path)
+        self.show(page, "c5.s4")
+        has_string = "n => [...document.querySelectorAll('#code-lines .ln')[n - 1].querySelectorAll('.src span')]" \
+                     ".some(s => s.classList.contains('t-string'))"
+        self.assertEqual([page.evaluate(has_string, n) for n in range(1, 6)], [False, True, True, True, False])
+
+    def test_crlf_rows_keep_their_text(self):
+        page = self.open(self.color_path)
+        self.show(page, "c5.s3")
+        self.assertEqual(page.evaluate(PANEL)["src"], ["x = 1", 'y = "a"'])
+        self.assertIn(["t-number", "1"], self.pieces(page, 1))
+        self.assertIn(["t-string", '"a"'], self.pieces(page, 2))
+
+    def test_names_and_shebangs(self):
+        page = self.open(self.color_path)
+        self.show(page, "c5.s1")  # Gemfile: Ruby by its name
+        self.assertIn(["t-string", '"rails"'], self.pieces(page, 1))
+        self.show(page, "c5.s5")  # hook: #!/bin/sh
+        self.assertIn(["t-builtin t-class-name", "echo"], self.pieces(page, 2))
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-shebang"), "rgb(89, 99, 110)")
+        self.show(page, "c5.s7")  # tool: #!/usr/bin/env python3
+        self.assertIn(["t-keyword", "print"], self.pieces(page, 2))
+        self.show(page, "c5.s6")  # odd.constructor: a name of a property of each JS object, not a language
+        self.assertEqual(page.evaluate(PANEL)["src"], ["x = 1"])
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_a_file_above_the_limit_has_no_colors(self):
+        self.assertGreater(len(big_js()) - 1, color_limit())  # the rows joined with "\n", without the last "\n"
+        page = self.open(self.color_path)
+        self.show(page, "c5.s2")
+        self.assertEqual(page.locator("#code-lines .ln").count(), big_js().count("\n"))
+        self.assertEqual(page.evaluate(PANEL)["src"][0], "var a = 1;")
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_a_file_with_a_long_line_has_no_colors(self):
+        # Prism needs a time that grows with the square of the length of one line (for example in Markdown).
+        page = self.open(self.color_path)
+        self.show(page, "c5.s9")  # wide.md
+        self.assertEqual(page.evaluate(PANEL)["src"], wide_md().splitlines())
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_decorators_and_annotations_have_the_type_color(self):
+        # Prism gives them the classes of the type group and the class t-punctuation: the type color wins.
+        page = self.open(self.color_path)
+        self.show(page, "c5.s8")  # view.py: @property
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-decorator"), "rgb(149, 56, 0)")
+        self.show(page, "c5.s10")  # widget.java: @Override
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-annotation"), "rgb(149, 56, 0)")
+
+    def test_removed_lines_have_colors(self):
+        page = self.open()
+        self.show(page, "c1.s1")
+        cut = page.locator("#code-lines button.cut")
+        for _ in range(2):  # the second time, after a click that closes the mark, the colors show again
+            cut.click()
+            self.assertIn(["t-keyword", "return"], page.evaluate(REMOVED_PIECES))
+            self.assertIn(["t-number", "1"], page.evaluate(REMOVED_PIECES))
+            self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["    return 1"])
+            cut.click()
+            self.assertEqual(page.locator("#code-lines .removed").count(), 0)
+
+    def test_the_page_has_each_language(self):
+        page = self.open()
+        names = page.evaluate("Object.keys(Prism.languages)")
+        self.assertEqual([name for name in PRISM_NAMES if name not in names], [])
+
+    def test_a_page_without_prism(self):
+        html = re.sub(r'(<script id="prism" data-manual>).*?(</script>)', r"\1\2", read(self.page_path), count=1, flags=re.S)
+        self.assertNotIn("Lea Verou", html)
+        path = os.path.join(os.path.dirname(self.page_path), "no-prism.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(html)
+        page = self.open(path)
+        self.show(page, "c1.s1")
+        self.assertEqual(page.evaluate(PANEL)["src"], self.rebuilt("c1.s1"))
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_an_error_of_prism_gives_plain_rows(self):
+        page = self.open()  # open() fails the test on a script error
+        page.evaluate("() => { Prism.tokenize = () => { throw new Error('test'); }; }")
+        self.show(page, "c1.s2")
+        self.assertEqual(page.evaluate(PANEL)["src"], self.rebuilt("c1.s2"))
+        self.assertEqual(page.locator(SPANS).count(), 0)
 
 
 class MarkTest(PageTest):
@@ -990,6 +1253,14 @@ class OptionTest(PageTest):
         self.assertRegex(result.stdout, r"^16 steps match\. 3 option steps match\. No script errors\. No network requests\. "
                                         r"\d+\.\d KB\.\n$")
 
+    def test_an_option_step_has_colors(self):
+        page = self.open()
+        self.on(page, OSTEP, "c1.s1", 1, 1)  # option 1: return 1000
+        self.assertIn(["t-number", "1000"], page.evaluate(HL_PIECES))
+        self.on(page, OSTEP, "c1.s1", 2, 2)  # option 2, step 2: return ONE, where the file had return 100
+        page.click("#code-lines button.cut")
+        self.assertIn(["t-number", "100"], page.evaluate(REMOVED_PIECES))
+
     def test_option_steps_from_a_text_and_from_nothing(self):
         # The page and rebuild_option agree for each start of an option step: after a section, from a text
         # (run.sh changes only its mode in c3), from nothing (a new file), and after the previous step on the same
@@ -1061,10 +1332,11 @@ class OptionTest(PageTest):
 
 
 class WebKitPageTest(PageTest):
-    """Two of the tests above in WebKit, the engine of Safari."""
+    """Three of the tests above in WebKit, the engine of Safari."""
     ENGINE = "webkit"
     test_each_step_shows_its_file = PanelTest.test_each_step_shows_its_file
     test_marks_and_notes_stay_after_a_reload = MarkTest.test_marks_and_notes_stay_after_a_reload
+    test_python_has_colors = ColorTest.test_python_has_colors
 
 
 if __name__ == "__main__":

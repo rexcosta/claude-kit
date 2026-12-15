@@ -7,6 +7,13 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 - Each commit of the branch is a section of the page. Merge commits do not show.
 - Claude divides each commit into small steps: one function, one group of tests, or one section of a document. Each step has a short text.
 - The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. Select the mark to see the removed lines.
+- The code panel shows these types of code in colors:
+  - C, C++, C#, Java, Kotlin, and Swift
+  - JavaScript, TypeScript, PHP, Python, and Ruby
+  - HTML, XML, CSS, JSON, YAML, and Markdown
+  - Shell scripts
+
+  Other files show with no colors. A file with more than 40,000 characters, or with a line of more than 2,000 characters, also shows with no colors. Thus, the page stays fast.
 - If a step has two or more changes, the top of the code panel shows the number of the change. The down arrow shows the next change, and the up arrow shows the change before it.
 - The page also shows the name of the branch and the message of each commit as items.
 - The page shows one item at a time. The list at the top of the page gives all the items, with the state of each item. To show an item, select it in the list.
@@ -40,6 +47,10 @@ This item is optional:
   python3 -m pip install playwright
   python3 -m playwright install chromium
   ```
+
+## The Code of Prism
+
+The page has a copy of Prism 1.30.0, which gives the colors of the code. Prism has the MIT License, "Copyright (c) 2012 Lea Verou". The full text of the license is at the top of `skills/walkthrough/assets/prism.js`. Each page also has this text.
 
 ## Install the Plugin
 
@@ -157,7 +168,24 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: `PAGE` is the `review.html` file of the review. This command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors. No network requests.`
 
-6. If you changed `SKILL.md`, `README.md`, or a file in the `references` folder, do the STE check of the file:
+6. If you use a new version of Prism, make `assets/prism.js` again:
+   1. Download the package of the new version from npm: `https://registry.npmjs.org/prismjs/-/prismjs-VERSION.tgz`.
+   2. In `plugins/walkthrough/skills/walkthrough/scripts/make_prism.py`, change `VERSION`. Then change `INTEGRITY` to the `dist.integrity` value at `https://registry.npmjs.org/prismjs/VERSION`.
+   3. Use this command:
+
+      ```bash
+      python3 -I plugins/walkthrough/skills/walkthrough/scripts/make_prism.py FILE
+      ```
+
+   4. Do the tests again, with the path of the package in `PRISM_TGZ`:
+
+      ```bash
+      PRISM_TGZ=FILE python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
+      ```
+
+   NOTE: `FILE` is the package that you downloaded. If the package does not agree with `INTEGRITY`, `make_prism.py` stops. With `PRISM_TGZ`, a test makes sure that `assets/prism.js` is the code of the package.
+
+7. If you changed `SKILL.md`, `README.md`, or a file in the `references` folder, do the STE check of the file:
 
    ```bash
    python3 -I plugins/writing-ste/skills/writing-ste/scripts/ste_check.py FILE
@@ -165,7 +193,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: The texts of the plugin are in STE. The last line of the output must show `0 errors`. The checker uses the dictionary file of the `writing-ste` plugin.
 
-7. If you changed `SKILL.md`, a file in the `references` folder, or the scripts, you can do the test cases of the plugin:
+8. If you changed `SKILL.md`, a file in the `references` folder, or the scripts, you can do the test cases of the plugin:
 
    ```bash
    claude plugin eval plugins/walkthrough --allow-tools Bash Write Edit --scaffold --ablation none --no-publish
@@ -175,18 +203,18 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: Each prompt starts with the command of the skill. Without the plugin, Claude Code does not have this command. Thus, with `--ablation none`, `claude plugin eval` does not start Claude without the plugin. With `--no-publish`, the report stays on your computer, in the `plugins/walkthrough/evals/results` folder.
 
-8. Do a check of the plugin and of the marketplace:
+9. Do a check of the plugin and of the marketplace:
 
    ```bash
    claude plugin validate plugins/walkthrough
    claude plugin validate .
    ```
 
-9. Increase the `version` in `plugins/walkthrough/.claude-plugin/plugin.json`.
+10. Increase the `version` in `plugins/walkthrough/.claude-plugin/plugin.json`.
 
-   NOTE: The version tells `claude plugin update` that the plugin has changes.
+    NOTE: The version tells `claude plugin update` that the plugin has changes.
 
-10. Send the changes to GitHub in a new branch:
+11. Send the changes to GitHub in a new branch:
 
     ```bash
     git switch -c BRANCH-NAME
@@ -197,13 +225,13 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
     NOTE: The `main` branch accepts changes only from a PR.
 
-11. Make a PR for the branch:
+12. Make a PR for the branch:
 
     ```bash
     gh pr create --fill
     ```
 
-12. If the `main` branch has new commits, put your branch on top of `main`:
+13. If the `main` branch has new commits, put your branch on top of `main`:
 
     ```bash
     git fetch origin
@@ -213,7 +241,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
     NOTE: You can also select `Update branch` and then `Update with rebase` on the page of the PR.
 
-13. After the approval of the PR, merge the PR with a merge commit:
+14. After the approval of the PR, merge the PR with a merge commit:
 
     ```bash
     gh pr merge --merge
@@ -221,7 +249,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
     NOTE: The rules of the repository accept only a merge commit. Then each PR shows as one merge commit in the `main` branch.
 
-14. Give a tag to the new version:
+15. Give a tag to the new version:
 
     ```bash
     git switch main

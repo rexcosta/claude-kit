@@ -30,6 +30,13 @@
   --claude: #6941c6;         /* the replies and the options of Claude */
   --claude-bg: #f6f3fd;
   --claude-line: #ddd3f5;
+  --syn-comment: #59636e;    /* the colors of the code: GitHub's colors, each 4.5:1 or more on the three backgrounds */
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-constant: #0550ae;
+  --syn-function: #6639ba;
+  --syn-type: #953800;
+  --syn-tag: #116329;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -56,6 +63,13 @@
     --claude: #b9a3ff;
     --claude-bg: #1f1b2b;
     --claude-line: #3d3456;
+    --syn-comment: #9ba3ab;  /* not GitHub's #9198a1: it has only 4.33:1 on --hl */
+    --syn-keyword: #ff7b72;
+    --syn-string: #a5d6ff;
+    --syn-constant: #79c0ff;
+    --syn-function: #d2a8ff;
+    --syn-type: #ffa657;
+    --syn-tag: #7ee787;
   }
 }
 * { box-sizing: border-box; }
@@ -254,6 +268,23 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 #code-lines .list .plus { color: var(--ok); }
 #code-lines .list .minus { color: var(--no); }
 
+/* The colors of the code. A piece of Prism is a span with the classes t-<type> and t-<alias>, inside the span of the
+   piece around it: a piece with no color of its own has the color of that piece. With two classes of different
+   colors, the later rule wins. Thus the rule of the punctuation is first: a Python decorator (decorator, annotation,
+   punctuation) and a Java annotation (annotation, punctuation) get the type color. */
+#code-lines .t-punctuation, #code-lines .t-operator { color: var(--fg); }
+#code-lines .t-comment, #code-lines .t-prolog, #code-lines .t-doctype, #code-lines .t-cdata { color: var(--syn-comment); }
+#code-lines .t-keyword, #code-lines .t-atrule, #code-lines .t-important { color: var(--syn-keyword); }
+#code-lines .t-string, #code-lines .t-char, #code-lines .t-attr-value, #code-lines .t-regex, #code-lines .t-url { color: var(--syn-string); }
+#code-lines .t-number, #code-lines .t-boolean, #code-lines .t-constant, #code-lines .t-symbol { color: var(--syn-constant); }
+#code-lines .t-function { color: var(--syn-function); }
+#code-lines .t-class-name, #code-lines .t-builtin, #code-lines .t-annotation, #code-lines .t-decorator { color: var(--syn-type); }
+#code-lines .t-tag, #code-lines .t-selector, #code-lines .t-attr-name, #code-lines .t-property { color: var(--syn-tag); }
+#code-lines .t-title { color: var(--syn-constant); font-weight: 600; }   /* Markdown: Prism also gives a title "important" */
+#code-lines .t-shebang { color: var(--syn-comment); }                     /* Bash: Prism also gives #! "important" */
+#code-lines .t-bold { font-weight: 600; }
+#code-lines .t-italic { font-style: italic; }
+
 /* 900 px and wider: the steps on the left, and the code panel on the right, under the header */
 @media (min-width: 900px) {
   body { display: grid; grid-template-columns: minmax(0, min(46rem, 42%)) minmax(0, 1fr); align-items: start; }
@@ -295,6 +326,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   <form method="dialog"><button id="sent-close">Close</button></form>
 </dialog>
 <script type="application/json" id="review">{}</script>
+<script id="prism" data-manual></script>
 <script>
 "use strict";
 (() => {
@@ -486,9 +518,107 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     return [...head, stateOf(entry)].join(" · ");
   }
 
+  /* ---- The colors of the code ---- */
+
+  // The Prism language of a file: from its name in lower case (NAMES), else from its extension (LANGUAGES), else, for a
+  // name with no extension, from a "#!" first line (INTERPRETERS). JSON objects, so that the tests can read them.
+  const LANGUAGES = {"rb": "ruby", "rake": "ruby", "gemspec": "ruby", "ru": "ruby", "swift": "swift", "kt": "kotlin",
+    "kts": "kotlin", "php": "php", "phtml": "php", "java": "java", "cs": "csharp", "csx": "csharp", "cpp": "cpp",
+    "cc": "cpp", "cxx": "cpp", "c++": "cpp", "hpp": "cpp", "hh": "cpp", "hxx": "cpp", "c": "c", "h": "c",
+    "js": "javascript", "mjs": "javascript", "cjs": "javascript", "jsx": "jsx", "ts": "typescript", "mts": "typescript",
+    "cts": "typescript", "tsx": "tsx", "py": "python", "pyi": "python", "md": "markdown", "markdown": "markdown",
+    "json": "json", "html": "markup", "htm": "markup", "xml": "markup", "svg": "markup", "plist": "markup",
+    "storyboard": "markup", "xib": "markup", "css": "css", "yml": "yaml", "yaml": "yaml", "sh": "bash", "bash": "bash",
+    "zsh": "bash"};
+  const NAMES = {"gemfile": "ruby", "rakefile": "ruby", "podfile": "ruby", "fastfile": "ruby", "brewfile": "ruby"};
+  const INTERPRETERS = {"sh": "bash", "bash": "bash", "zsh": "bash", "python": "python", "python3": "python",
+    "ruby": "ruby", "node": "javascript"};
+  const SHEBANG = /^#!\s*(?:\S*\/)?(?:env\s+)?(\S+)/;  // #!/bin/sh, #!/usr/bin/env python3: the program
+  // A file with more characters shows with no colors, so that a step shows in less than about 100 ms (measured in
+  // Chromium on an Apple M4 Max: 65 ms for JavaScript and 89 ms for Python at 40,000 characters, 108 ms at 50,000).
+  const COLOR_LIMIT = 40000;
+  // A file with a longer line also shows with no colors: in some languages Prism needs a time that grows with the
+  // square of the length of one line (Markdown: 9 ms at 2,000 characters, 222 ms at 10,000; a long name in TypeScript:
+  // 66 ms at 2,000, 1.7 s at 10,000). An image in base64 in a Markdown file can have such a line.
+  const LINE_LIMIT = 2000;
+  const PLAIN_PIECES = new Set(["punctuation", "operator"]);  // at the top level: the color of the text
+  // Only the own keys of a table: a file x.constructor gets no language from the prototype of the object.
+  const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : null);
+
+  function languageOf(path, firstLine) {
+    const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase(), dot = name.lastIndexOf(".");
+    if (own(NAMES, name)) return own(NAMES, name);
+    if (dot > 0) return own(LANGUAGES, name.slice(dot + 1));
+    const shebang = SHEBANG.exec(firstLine);
+    return shebang ? own(INTERPRETERS, shebang[1]) : null;
+  }
+
+  // The rows of the pieces of Prism.tokenize (on the lines joined with "\n"). Each leaf text gets a chain of spans, one
+  // for each piece around it, so that a piece over a line end (a long comment or string) has a span on each of its
+  // lines. The text goes in as text nodes, never as HTML. A punctuation or operator piece at the top level has the
+  // color of the text, thus it gets no span: in Python, this is two thirds of the spans, and the page stays faster.
+  function tokenRows(tokens) {
+    const rows = [document.createDocumentFragment()];
+    const put = (token, parents) => {
+      if (typeof token !== "string" && !parents.length && PLAIN_PIECES.has(token.type) && !token.alias
+          && typeof token.content === "string") {
+        token = token.content;
+      }
+      if (typeof token !== "string") {
+        const names = [token.type, ...[].concat(token.alias || [])].map(name => "t-" + name).join(" ");
+        for (const inner of [].concat(token.content)) put(inner, [...parents, names]);
+        return;
+      }
+      token.split("\n").forEach((part, i) => {
+        if (i > 0) rows.push(document.createDocumentFragment());
+        if (!part) return;
+        let into = rows[rows.length - 1];
+        for (const names of parents) {
+          const span = make("span", names);
+          into.append(span);
+          into = span;
+        }
+        into.append(part);
+      });
+    };
+    for (const token of tokens) put(token, []);
+    return rows;
+  }
+
+  // The rows of a file in the colors of its language: one fragment for each line, with new nodes at each call (a
+  // fragment is empty after the page appends it). Null for no colors: no language, no Prism, a file above COLOR_LIMIT
+  // or with a line above LINE_LIMIT, or an error of Prism. Only Prism.tokenize: it gives the pieces as data, and runs
+  // no hooks of Prism.
+  function colorRows(path, lines) {
+    const texts = lines.map(lineText), text = texts.join("\n");
+    const prism = window.Prism, name = languageOf(path, texts.length ? texts[0] : "");
+    const grammar = name && prism && prism.languages && prism.languages[name];
+    if (!grammar || text.length > COLOR_LIMIT || texts.some(line => line.length > LINE_LIMIT)) return null;
+    try {
+      const rows = tokenRows(prism.tokenize(text, grammar));
+      return rows.length === lines.length ? rows : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // The colors of the removed lines of a mark: rows at to at + count of the file before the change, at each call.
+  const removedColors = (path, before, at, count) => () => {
+    const rows = colorRows(path, before);
+    return rows && rows.slice(at, at + count);
+  };
+
+  // The text of a line in the code panel: the colored pieces of its row, or else the plain text.
+  function srcOf(line, colored) {
+    const src = make("span", "src");
+    if (colored) src.append(colored);
+    else src.textContent = lineText(line);
+    return src;
+  }
+
   /* ---- The code panel ---- */
 
-  const removedLines = new WeakMap();  // a mark → the removed lines that it stands for
+  const removedLines = new WeakMap();  // a mark → its cut: the removed lines that it stands for, and their colors
   let changes = [];                    // the first row or mark of each run of highlighted rows and marks
   let change = 0;
 
@@ -516,32 +646,34 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       for (let i = row + a; i < row + b; i++) marked.add(i);
       if (a === 0 && part.del > 0) {
         before = before || rebuild(section.id, step.file, 0).lines;
-        cuts.push({row, removed: before.slice(part.at, part.at + part.del)});
+        cuts.push({row, removed: before.slice(part.at, part.at + part.del),
+                   colors: removedColors(step.file, before, part.at, part.del)});
       }
     }
     return {lines, marked, cuts};
   }
 
-  function cutButton(removed) {
-    const button = make("button", "cut");
+  function cutButton(cut) {
+    const button = make("button", "cut"), count = cut.removed.length;
     button.type = "button";
-    button.dataset.lines = removed.length;
-    button.title = plural(removed.length, "removed line");
+    button.dataset.lines = count;
+    button.title = plural(count, "removed line");
     button.setAttribute("aria-label", button.title);
     button.setAttribute("aria-expanded", "false");
-    button.append(make("span", "badge", MINUS + removed.length));
-    removedLines.set(button, removed);
+    button.append(make("span", "badge", MINUS + count));
+    removedLines.set(button, cut);
     return button;
   }
 
-  function showLines({lines, marked, cuts}) {
-    const out = document.createDocumentFragment();
-    const cutsAt = row => { for (const cut of cuts) if (cut.row === row) out.append(cutButton(cut.removed)); };
+  // The lines of a file (`path`), in the colors of its language when it has them.
+  function showLines({lines, marked, cuts}, path) {
+    const out = document.createDocumentFragment(), colors = colorRows(path, lines);
+    const cutsAt = row => { for (const cut of cuts) if (cut.row === row) out.append(cutButton(cut)); };
     lines.forEach((line, i) => {
       cutsAt(i);
       const row = make("div", marked.has(i) ? "ln hl" : "ln");
       row.dataset.n = i + 1;
-      row.append(make("span", "num", String(i + 1)), make("span", "src", lineText(line)));
+      row.append(make("span", "num", String(i + 1)), srcOf(line, colors && colors[i]));
       out.append(row);
     });
     cutsAt(lines.length);
@@ -567,12 +699,13 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       while (button.nextElementSibling && button.nextElementSibling.classList.contains("removed")) button.nextElementSibling.remove();
       return;
     }
-    const out = document.createDocumentFragment();
-    for (const line of removedLines.get(button)) {
+    const out = document.createDocumentFragment(), {removed, colors} = removedLines.get(button);
+    const colored = colors ? colors() : null;  // new nodes each time that the mark opens
+    removed.forEach((line, i) => {
       const row = make("div", "removed");
-      row.append(make("span", "num"), make("span", "src", lineText(line)));
+      row.append(make("span", "num"), srcOf(line, colored && colored[i]));
       out.append(row);
-    }
+    });
     button.after(out);
   }
 
@@ -605,7 +738,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   function panelOf({kind, item, section}) {
     if (kind === "step") {
       const view = stepView(section, item);
-      return {name: item.file, notes: fileNotes(section, item.file), write: () => showLines(view)};
+      return {name: item.file, notes: fileNotes(section, item.file), write: () => showLines(view, item.file)};
     }
     if (kind === "commit") {
       const rows = item.stat.map(([path, added, removed, summary]) => [make("span", "path", path),
@@ -647,10 +780,13 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     const {lines, order, rows} = applyAll(before, step.parts), marked = new Set(), cuts = [];
     order.forEach((part, i) => {
       for (let row = rows[i]; row < rows[i] + part.add.length; row++) marked.add(row);
-      if (part.del > 0) cuts.push({row: rows[i], removed: before.slice(part.at, part.at + part.del)});
+      if (part.del > 0) {
+        cuts.push({row: rows[i], removed: before.slice(part.at, part.at + part.del),
+                   colors: removedColors(step.file, before, part.at, part.del)});
+      }
     });
     const notes = [`option ${option.n}, step ${k} of ${option.steps.length}`, ...(step.start ? [] : ["new file"])];
-    return {name: step.file, notes, option: true, write: () => showLines({lines, marked, cuts})};
+    return {name: step.file, notes, option: true, write: () => showLines({lines, marked, cuts}, step.file)};
   }
 
   function showPanel({name, notes, write, option}) {

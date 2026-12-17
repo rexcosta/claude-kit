@@ -56,3 +56,16 @@ export const countsLine = ({ total, skipped, later, comment, notLooked }: Counts
     `${comment} saved to comment`,
     `${notLooked} not looked at`,
   ].join(' · ')
+
+// The end of each question to Claude: the dialog, not Claude, takes the choice, and nothing changes meanwhile.
+const CLOSING =
+  "Don't change any file, and don't ask me what to do with the issue: the issue-by-issue dialog asks me after your answer."
+
+// The block goes with each question: the dialog is not in the transcript, and the review can be far above.
+export const explainPrompt = (finding: Finding, i: number, n: number) =>
+  `Explain issue ${i} of ${n} of the last code review in more detail.\n\n${describe(finding, i, n)}\n\n${CLOSING}`
+
+export const askPrompt = (finding: Finding, i: number, n: number, typed: string) =>
+  `About issue ${i} of ${n} of the last code review: ${typed}\n\n${describe(finding, i, n)}\n\n${CLOSING}`
+
+export const NOT_SENT = 'Claude did not get the question. Choose again.'

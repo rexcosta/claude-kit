@@ -69,6 +69,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.messages', () => ({ value: rows }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
     const [first] = e.questions
 
@@ -120,7 +121,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
     rows = next
   }
 
-  return { lines, commands, prompts, asked, appended: session.appended, start, run, endTurn, setRows }
+  return { lines, commands, prompts, asked, appended: session.appended, clock, start, run, endTurn, setRows }
 }
 
 test('a session start registers /issue-by-issue', async ($, on) => {
@@ -290,4 +291,114 @@ test('when nothing is saved, the end is the counts line alone', async ($, on) =>
   expect(lines).toEqual(['3 issues · 3 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
   expect(prompts).toEqual([])
   expect(appended()).toEqual([])
+})
+
+const CLOSING =
+  "Don't change any file, and don't ask me what to do with the issue: the issue-by-issue dialog asks me after your answer."
+
+test('Explain more asks Claude about that issue, and the same issue comes back after the turn', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, prompts, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toStartWith('Explain issue 1 of 2 of the last code review in more detail.')
+  expect(prompts[0]).toContain('Issue 1 of 2 · important · src/cart.js:42')
+  expect(prompts[0]).toContain(F1.summary)
+  expect(prompts[0]).toContain(F1.failure_scenario)
+  expect(asked).toHaveLength(1)
+
+  await endTurn()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('a typed answer goes to Claude as a question about the issue', async ($, on) => {
+  const answers = ['is this a real bug?', 'Skip', 'Skip']
+  const { asked, prompts, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toStartWith('About issue 1 of 2 of the last code review: is this a real bug?')
+  expect(prompts[0]).toContain('Issue 1 of 2 · important · src/cart.js:42')
+
+  await endTurn()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('the prompts tell Claude to change no file and to leave the choice to the dialog', async ($, on) => {
+  const answers = ['Explain more', 'why?', 'Skip', 'Skip']
+  const { prompts, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  await endTurn()
+  expect(prompts).toHaveLength(2)
+
+  for (const prompt of prompts) {
+    expect(prompt).toEndWith(`\n\n${CLOSING}`)
+  }
+})
+
+test('an interrupted answer brings the same issue back', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  await endTurn({ isAborted: true })
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test("the end of a subagent's turn does not bring the dialog back", async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  await endTurn({ agentId: 'a1' })
+  expect(asked).toHaveLength(1)
+
+  await endTurn()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('a refused prompt brings the same issue back at once', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, lines, prompts, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+  expect(lines[0]).toBe('Claude did not get the question. Choose again.')
+})
+
+test('a new /issue-by-issue while Claude answers starts again, and the old walk stays closed', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, lines, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  await run()
+  await endTurn()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+  expect(lines).toEqual(['2 issues · 2 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
+})
+
+test('a /issue-by-issue typed while Claude answers closes the old walk before its dialog opens again', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Save to comment']
+  const { asked, lines, clock, start, run } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+
+  // The engine runs a command that the person typed during a turn only after the turn ends.
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+  await $.command.run({ command: 'issue-by-issue', args: '', ...TYPED })
+  await clock.settle()
+
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+  expect(lines).toEqual(['2 issues · 1 skipped · 0 saved for later · 1 saved to comment · 0 not looked at'])
 })

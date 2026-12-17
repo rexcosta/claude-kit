@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Finding } from './findings'
-import { CHOICES, countsLine, header, question } from './texts'
+import { askPrompt, CHOICES, countsLine, explainPrompt, header, NOT_SENT, question } from './texts'
 
 // The choices that the walk records. Explain more and typed text ask Claude, and record nothing.
 type Pick = 'Skip' | 'Save for later' | 'Save to comment'
@@ -30,6 +30,12 @@ async function ask($: EngineInterface, walk: Walk): Promise<void> {
   const n = walk.findings.length
 
   for (let finding = walk.findings[walk.index]; finding !== undefined; finding = walk.findings[walk.index]) {
+    // A command typed during Claude's answer runs after the turn ends: when it replaced this walk while the dialog
+    // waited to open, the dialog stays closed.
+    if (walk !== current) {
+      return
+    }
+
     let answer: string
 
     try {
@@ -46,16 +52,62 @@ async function ask($: EngineInterface, walk: Walk): Promise<void> {
       return
     }
 
-    if (!isPick(answer)) {
-      // An empty answer stops the walk. Explain more and typed text: Task 4.
+    if (answer.trim() === '') {
+      // An answer that the person did not type, as when the dialog resolved while nobody was there: a stop.
       return finish($, walk)
     }
 
-    walk.picks.push(answer)
-    walk.index += 1
+    if (isPick(answer)) {
+      walk.picks.push(answer)
+      walk.index += 1
+      continue
+    }
+
+    const isExplain = answer === 'Explain more'
+    const i = walk.index + 1
+
+    // Wait for the end of Claude's turn: resume() asks again about this issue then.
+    walk.isWaiting = true
+
+    const isSent = await send(
+      $,
+      isExplain ? explainPrompt(finding, i, n) : askPrompt(finding, i, n, answer),
+      isExplain ? 'Picked "Explain more" in /issue-by-issue' : 'Typed a question in /issue-by-issue',
+    )
+
+    if (walk !== current || isSent) {
+      return
+    }
+
+    // No turn comes for a prompt that did not enter: ask again about this issue now.
+    walk.isWaiting = false
+    $.ui.log(NOT_SENT)
   }
 
   return finish($, walk)
+}
+
+// Sends a question about an issue as the person's own prompt. False when it did not enter.
+async function send($: EngineInterface, text: string, consent: string): Promise<boolean> {
+  try {
+    const result = await $.prompt.submit({ text, asUser: true, consent })
+
+    return result.drop === undefined
+  } catch {
+    return false
+  }
+}
+
+// The end of a turn of the main conversation: when the open walk waits for Claude, the same issue comes back.
+export function resume($: EngineInterface): void {
+  const walk = current
+
+  if (walk === undefined || !walk.isWaiting) {
+    return
+  }
+
+  walk.isWaiting = false
+  $.clock.after(0, () => void ask($, walk))
 }
 
 export function startWalk($: EngineInterface, findings: readonly Finding[]): void {

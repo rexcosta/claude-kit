@@ -2,7 +2,7 @@ import type { Register, SessionMessage } from 'claude-code'
 
 import { lastFindings } from './findings'
 import { cannotRead, NO_ISSUES, NO_REVIEW, NOT_INTERACTIVE, started, UNREADABLE } from './texts'
-import { startWalk } from './walk'
+import { resume, startWalk } from './walk'
 
 // Whether a person is at the prompt: only then can the dialog ask. A reload of the module runs session.start again.
 let isInteractive = false
@@ -17,6 +17,17 @@ export const register: Register = on => {
     })
 
     return next(e)
+  })
+
+  // A subagent's turn can end while Claude explains: only the end of the main conversation's turn counts.
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+
+    if (e.agentId === undefined) {
+      resume($)
+    }
+
+    return result
   })
 
   on('command.run', { command: 'issue-by-issue' }, async $ => {

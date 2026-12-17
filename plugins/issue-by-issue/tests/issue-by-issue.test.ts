@@ -387,6 +387,102 @@ test('a new /issue-by-issue while Claude answers starts again, and the old walk 
   expect(lines).toEqual(['2 issues · 2 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
 })
 
+const ITEM_1 = `1. src/cart.js:42 · ${F1.summary}\n   How it fails: ${F1.failure_scenario}`
+const ITEM_2 = `2. src/util.js · ${F2.summary}\n   How it fails: ${F2.failure_scenario}`
+const ITEM_3 = `3. src/api.js:7 · ${F3.summary}\n   How it fails: ${F3.failure_scenario}`
+
+// The rows that the mod appended to the session: their type, and their text.
+const rowsOf = (appended: () => readonly { message: { type: string; content: readonly unknown[] } }[]) =>
+  appended().map(({ message }) => ({
+    type: message.type,
+    text: message.content.map(block => (block as { text?: string }).text ?? '').join(''),
+  }))
+
+test('issues saved to comment go to Claude in one prompt, with the rule to post only after a yes', async ($, on) => {
+  const answers = ['Save to comment', 'Skip', 'Save to comment']
+  const { prompts, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+
+  const [prompt = ''] = prompts
+
+  expect(prompt).toStartWith('I went through the issues of the last code review with /issue-by-issue.')
+  expect(prompt).toContain(`Issues I saved to comment:\n${ITEM_1}\n${ITEM_3}`)
+
+  for (const words of ['only after I say yes', 'inline comments', 'in one review', 'give me the texts to paste']) {
+    expect(prompt, words).toContain(words)
+  }
+
+  expect(prompt).not.toContain(F2.summary)
+  expect(prompt).not.toContain('saved for later')
+})
+
+test('with comments, the issues saved for later go in the same prompt', async ($, on) => {
+  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save to comment', 'Save for later'] })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toEndWith(`Issues I saved for later (no action now):\n${ITEM_2}`)
+  expect(appended()).toEqual([])
+})
+
+test('issues saved for later with no comments go into the session as a notice and as a row for Claude, with no turn', async ($, on) => {
+  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save for later', 'Skip'] })
+
+  await start()
+  await run()
+  expect(prompts).toEqual([])
+  expect(rowsOf(appended)).toEqual([
+    { type: 'system', text: `Saved for later by /issue-by-issue:\n${ITEM_1}` },
+    {
+      type: 'user',
+      text: `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${ITEM_1}`,
+    },
+  ])
+})
+
+test('the lists keep the numbers and the order of the review', async ($, on) => {
+  const answers = ['Save for later', 'Save to comment', 'Save for later']
+  const { prompts, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  expect(prompts[0]).toContain(`Issues I saved to comment:\n${ITEM_2}\n`)
+  expect(prompts[0]).toEndWith(`Issues I saved for later (no action now):\n${ITEM_1}\n${ITEM_3}`)
+})
+
+test('after Esc, the end still gives the comments of the issues before it', async ($, on) => {
+  const { prompts, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save to comment', null] })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toContain(`Issues I saved to comment:\n${ITEM_1}\n`)
+  expect(prompts[0]).not.toContain(F2.summary)
+})
+
+test('when the end prompt does not enter, the choices stay in the session as a notice', async ($, on) => {
+  const answers = ['Save to comment', 'Save for later']
+  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
+
+  await start()
+  await run()
+  expect(prompts).toHaveLength(1)
+  expect(rowsOf(appended)).toEqual([
+    {
+      type: 'system',
+      text: `Claude did not get the end of /issue-by-issue. Your choices:\n\nSaved to comment:\n${ITEM_1}\n\nSaved for later:\n${ITEM_2}`,
+    },
+    {
+      type: 'user',
+      text: `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${ITEM_2}`,
+    },
+  ])
+})
+
 test('a /issue-by-issue typed while Claude answers closes the old walk before its dialog opens again', async ($, on) => {
   const answers = ['Explain more', 'Skip', 'Save to comment']
   const { asked, lines, clock, start, run } = setup($, on, { rows: review([F1, F2]), answers })

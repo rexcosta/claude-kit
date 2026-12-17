@@ -1,7 +1,20 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Finding } from './findings'
-import { askPrompt, CHOICES, countsLine, explainPrompt, header, NOT_SENT, question } from './texts'
+import {
+  askPrompt,
+  CHOICES,
+  countsLine,
+  endNotSent,
+  endPrompt,
+  explainPrompt,
+  header,
+  laterForClaude,
+  laterNotice,
+  NOT_SENT,
+  question,
+} from './texts'
+import type { Numbered } from './texts'
 
 // The choices that the walk records. Explain more and typed text ask Claude, and record nothing.
 type Pick = 'Skip' | 'Save for later' | 'Save to comment'
@@ -118,7 +131,13 @@ export function startWalk($: EngineInterface, findings: readonly Finding[]): voi
   $.clock.after(0, () => void ask($, walk))
 }
 
-// The end of a walk, once: the counts.
+// Adds a text to the session: a notice that the person sees, or a row that Claude reads at its next request.
+async function append($: EngineInterface, type: 'system' | 'user', text: string): Promise<void> {
+  await $.session.append({ message: { type, content: [{ type: 'text', text }] } })
+}
+
+// The end of a walk, once: the counts; then the issues to comment on go to Claude with the issues for later, or the
+// issues for later alone go into the session with no turn of Claude.
 export async function finish($: EngineInterface, walk: Walk): Promise<void> {
   if (walk !== current) {
     return
@@ -137,4 +156,27 @@ export async function finish($: EngineInterface, walk: Walk): Promise<void> {
       notLooked: walk.findings.length - walk.picks.length,
     }),
   )
+
+  const numbered = (pick: Pick): Numbered[] =>
+    walk.picks.flatMap((one, i) => {
+      const finding = walk.findings[i]
+
+      return one === pick && finding !== undefined ? [{ number: i + 1, finding }] : []
+    })
+  const comments = numbered('Save to comment')
+  const later = numbered('Save for later')
+
+  if (comments.length > 0 && (await send($, endPrompt(comments, later), 'Ended /issue-by-issue'))) {
+    return
+  }
+
+  if (comments.length > 0) {
+    await append($, 'system', endNotSent(comments, later))
+  } else if (later.length > 0) {
+    await append($, 'system', laterNotice(later))
+  }
+
+  if (later.length > 0) {
+    await append($, 'user', laterForClaude(later))
+  }
 }

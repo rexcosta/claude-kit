@@ -40,6 +40,13 @@
       "source": "./plugins/walkthrough",
       "category": "productivity",
       "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/walkthrough"
+    },
+    {
+      "name": "issue-by-issue",
+      "description": "After /code-review, go through its issues one at a time: skip, save for later, save to comment, or explain more",
+      "source": "./plugins/issue-by-issue",
+      "category": "productivity",
+      "homepage": "https://github.com/rexcosta/claude-kit/tree/main/plugins/issue-by-issue"
     }
   ]
 }

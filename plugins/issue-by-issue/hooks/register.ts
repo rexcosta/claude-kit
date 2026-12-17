@@ -1,0 +1,49 @@
+import type { Register, SessionMessage } from 'claude-code'
+
+import { lastFindings } from './findings'
+import { cannotRead, NO_ISSUES, NO_REVIEW, NOT_INTERACTIVE, started, UNREADABLE } from './texts'
+
+// Whether a person is at the prompt: only then can the dialog ask. A reload of the module runs session.start again.
+let isInteractive = false
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    isInteractive = e.isInteractive
+
+    await $.command.register({
+      name: 'issue-by-issue',
+      description: 'Go through the issues of the last /code-review one at a time',
+    })
+
+    return next(e)
+  })
+
+  on('command.run', { command: 'issue-by-issue' }, async $ => {
+    if (!isInteractive) {
+      return { text: NOT_INTERACTIVE }
+    }
+
+    // The type has no refusal for a read of the main conversation, but a hook above the mod can refuse it.
+    const rows = (await $.session.messages()) as SessionMessage[] | { deny: string }
+
+    if (!Array.isArray(rows)) {
+      return { text: cannotRead(rows.deny) }
+    }
+
+    const found = lastFindings(rows)
+
+    if (found.kind === 'none') {
+      return { text: NO_REVIEW }
+    }
+
+    if (found.kind === 'unreadable') {
+      return { text: UNREADABLE }
+    }
+
+    if (found.findings.length === 0) {
+      return { text: NO_ISSUES }
+    }
+
+    return { text: started(found.findings.length) }
+  })
+}

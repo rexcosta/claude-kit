@@ -2,6 +2,7 @@ import type { Register, SessionMessage } from 'claude-code'
 
 import { lastFindings } from './findings'
 import { cannotRead, NO_ISSUES, NO_REVIEW, NOT_INTERACTIVE, started, UNREADABLE } from './texts'
+import { startWalk } from './walk'
 
 // Whether a person is at the prompt: only then can the dialog ask. A reload of the module runs session.start again.
 let isInteractive = false
@@ -43,6 +44,8 @@ export const register: Register = on => {
     if (found.findings.length === 0) {
       return { text: NO_ISSUES }
     }
+
+    startWalk($, found.findings)
 
     return { text: started(found.findings.length) }
   })

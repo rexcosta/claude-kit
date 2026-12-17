@@ -178,7 +178,7 @@ test('the last review counts, also when it found nothing', async ($, on) => {
 
 test('a report that the mod cannot read stops with a message', async ($, on) => {
   const { asked, start, run, setRows } = setup($, on)
-  const unreadable = '/issue-by-issue cannot read the last /code-review result. This version of Claude Code may report reviews in a new form.'
+  const unreadable = 'Cannot read the last /code-review result. This version of Claude Code may report reviews in a new form.'
 
   await start()
 
@@ -194,7 +194,7 @@ test('a session with nobody at the prompt does not start a walk', async ($, on) 
   const { asked, start, run } = setup($, on, { rows: review([F1]) })
 
   await start(false)
-  expect(await run()).toBe('/issue-by-issue needs an interactive session: it asks you about each issue in a dialog.')
+  expect(await run()).toBe('This command needs an interactive session: it asks you about each issue in a dialog.')
   expect(asked).toEqual([])
 })
 
@@ -202,6 +202,92 @@ test('a transcript that the session refuses to give stops with its reason', asyn
   const { asked, start, run } = setup($, on, { rows: { deny: 'no' } })
 
   await start()
-  expect(await run()).toBe('/issue-by-issue cannot read this session: no')
+  expect(await run()).toBe('Cannot read this session: no')
   expect(asked).toEqual([])
+})
+
+// The engine puts "issue-by-issue: " before each line that the mod logs, so the lines start with the count.
+const CHOICES = ['Skip', 'Save for later', 'Save to comment', 'Explain more']
+
+test('the dialog shows one issue: its place, severity, file and line, problem, and how it fails', async ($, on) => {
+  const { asked, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', null] })
+
+  await start()
+  await run()
+  expect(asked[0]).toEqual({
+    question:
+      'Issue 1 of 3 · important · src/cart.js:42\n' +
+      'The total skips the discount when the cart has one item.\n' +
+      'How it fails: 1 item + a 10% code → the full price is charged.\n\n' +
+      'What do you want to do with this issue?',
+    header: '1 of 3',
+    options: CHOICES,
+  })
+})
+
+test('a finding with no line or severity shows neither, and an outcome of the review shows', async ($, on) => {
+  const { asked, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', 'Skip', null] })
+
+  await start()
+  await run()
+  expect(asked.map(({ question }) => question.split('\n').slice(0, 3))).toEqual([
+    expect.any(Array),
+    ['Issue 2 of 3 · nit · src/util.js', F2.summary, `How it fails: ${F2.failure_scenario}`],
+    ['Issue 3 of 3 · pre-existing · src/api.js:7 · review outcome: fixed', F3.summary, `How it fails: ${F3.failure_scenario}`],
+  ])
+})
+
+test('Skip, Save for later and Save to comment show the next issue at once', async ($, on) => {
+  const answers = ['Skip', 'Save for later', 'Save to comment']
+  const { asked, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 3', '2 of 3', '3 of 3'])
+})
+
+test('after the last issue, one line gives the counts', async ($, on) => {
+  const answers = ['Skip', 'Save for later', 'Save to comment']
+  const { lines, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  expect(lines).toEqual(['3 issues · 1 skipped · 1 saved for later · 1 saved to comment · 0 not looked at'])
+})
+
+test('the counts line says 1 issue for a review of one', async ($, on) => {
+  const { lines, start, run } = setup($, on, { rows: review([F1]), answers: ['Skip'] })
+
+  await start()
+  await run()
+  expect(lines).toEqual(['1 issue · 1 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
+})
+
+test('Esc stops the walk, and the issues from there count as not looked at', async ($, on) => {
+  const { asked, lines, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', null, 'Skip'] })
+
+  await start()
+  await run()
+  expect(asked).toHaveLength(2)
+  expect(lines).toEqual(['3 issues · 1 skipped · 0 saved for later · 0 saved to comment · 2 not looked at'])
+})
+
+test('an empty answer stops the walk as Esc does, and records no choice', async ($, on) => {
+  const { asked, lines, prompts, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', '  ', 'Skip'] })
+
+  await start()
+  await run()
+  expect(asked).toHaveLength(2)
+  expect(lines).toEqual(['3 issues · 1 skipped · 0 saved for later · 0 saved to comment · 2 not looked at'])
+  expect(prompts).toEqual([])
+})
+
+test('when nothing is saved, the end is the counts line alone', async ($, on) => {
+  const { lines, prompts, appended, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', 'Skip', 'Skip'] })
+
+  await start()
+  await run()
+  expect(lines).toEqual(['3 issues · 3 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
+  expect(prompts).toEqual([])
+  expect(appended()).toEqual([])
 })

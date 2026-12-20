@@ -1,6 +1,6 @@
 {
   "name": "issue-by-issue",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "After /code-review, go through its issues one at a time: skip, save for later, save to comment, or explain more",
   "author": {
     "name": "rexcosta",

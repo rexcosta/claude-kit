@@ -27,6 +27,11 @@ const F3 = {
   summary: 'The timeout is in seconds, the client sends milliseconds.',
   failure_scenario: 'A 5 s timeout waits 83 minutes.',
 }
+// F1 with the short title that a review can give.
+const TITLED = { ...F1, short_summary: 'One-item carts lose the discount' }
+
+// An answer that never comes: the dialog stays open, and the test looks at the card above it.
+const OPEN = Symbol('open')
 
 // The rows of a transcript with one ReportFindings call of the main conversation for each review.
 const review = (...reviews: readonly unknown[]): SessionMessage[] =>
@@ -40,18 +45,54 @@ type Rows = SessionMessage[] | { deny: string }
 
 type Options = {
   rows?: Rows
-  // What the person answers in each dialog, in order: a label, typed text, or null for Esc.
-  answers?: (string | null)[]
+  // What the person answers in each dialog, in order: a label, typed text, null for Esc, or OPEN.
+  answers?: (string | null | typeof OPEN)[]
   isPromptDropped?: boolean
+  // What the engine says to a row for a card: it draws the row, it does not, or a hook above the mod refuses it.
+  rowAnswer?: 'drawn' | 'not drawn' | 'refused'
+  // Runs while the engine places the first row.
+  duringFirstRow?: () => Promise<unknown>
 }
 
-// The engine the mod runs on. lines, commands, prompts and asked list what the mod logged, registered, submitted
-// and asked in the dialog.
+type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+
+const textOf = (node: unknown): string => {
+  if (typeof node === 'string') {
+    return node
+  }
+
+  if (Array.isArray(node)) {
+    return node.map(textOf).join('')
+  }
+
+  if (typeof node !== 'object' || node === null) {
+    return ''
+  }
+
+  const { props = {}, children = [] } = node as Drawn
+
+  return typeof props.text === 'string' ? props.text : textOf(children)
+}
+
+// The texts of a drawing from top to bottom: one for each element that is not a Box.
+const linesOf = (node: unknown): string[] => {
+  if (typeof node !== 'object' || node === null) {
+    return typeof node === 'string' ? [node] : []
+  }
+
+  const { type, children = [] } = node as Drawn
+
+  return type === 'Box' ? children.flat().flatMap(linesOf) : [textOf(node)]
+}
+
+// The engine the mod runs on. lines, commands, prompts, asked and rowIds list what the mod logged, registered,
+// submitted, asked in the dialog, and placed in the transcript.
 const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options: Options = {}) => {
   const lines: string[] = []
   const commands: string[] = []
   const prompts: string[] = []
   const asked: { question: string; header: string; options: string[] }[] = []
+  const rowIds: string[] = []
   const answers = [...(options.answers ?? [])]
   let rows: Rows = options.rows ?? []
   const clock = mock.clock(on)
@@ -85,7 +126,28 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
       return { deny: 'dismissed' }
     }
 
+    if (answer === OPEN) {
+      return new Promise<never>(() => {})
+    }
+
     return { result: { questions: e.questions, answers: { [first.question]: answer } } }
+  })
+  on('ui.place', async (_, e) => {
+    if (options.rowAnswer === 'refused') {
+      return { deny: 'no rows here' }
+    }
+
+    if (options.rowAnswer === 'not drawn') {
+      return { value: { isPlaced: false, reason: 'no room for the row' } }
+    }
+
+    rowIds.push(e.id)
+
+    if (rowIds.length === 1) {
+      await options.duringFirstRow?.()
+    }
+
+    return { value: { isPlaced: true, requestId: `row-${e.id}` } }
   })
   on('prompt.submit', (_, e) => {
     prompts.push(e.text)
@@ -121,7 +183,33 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
     rows = next
   }
 
-  return { lines, commands, prompts, asked, appended: session.appended, clock, start, run, endTurn, setRows }
+  // A row as a terminal of that many columns draws it, or a surface that did not measure its width.
+  const mountRow = (id: string, columns?: number) =>
+    $.ui.mount({
+      plugin: 'issue-by-issue',
+      surface: 'terminal',
+      component: 'Placed',
+      props: { id, plugin: 'issue-by-issue' },
+      ...(columns === undefined ? {} : { viewport: { columns, rows: 40 } }),
+    })
+
+  // The rows that the mod placed, in order, each as the texts that it shows now.
+  const cards = async () => {
+    const shown: string[][] = []
+
+    for (const id of rowIds) {
+      const ui = await mountRow(id)
+
+      shown.push(linesOf(await ui.drawn()))
+      await ui.unmount()
+    }
+
+    return shown
+  }
+
+  return {
+    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, endTurn, setRows, mountRow, cards,
+  }
 }
 
 test('a session start registers /issue-by-issue', async ($, on) => {
@@ -210,8 +298,223 @@ test('a transcript that the session refuses to give stops with its reason', asyn
 // The engine puts "issue-by-issue: " before each line that the mod logs, so the lines start with the count.
 const CHOICES = ['Skip', 'Save for later', 'Save to comment', 'Explain more']
 
-test('the dialog shows one issue: its place, severity, file and line, problem, and how it fails', async ($, on) => {
-  const { asked, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', null] })
+const ASK = 'What do you want to do with this issue?'
+
+test('a card above the dialog shows one issue: its severity, title, file and line, problem, and how it fails', async ($, on) => {
+  const { asked, cards, start, run } = setup($, on, { rows: review([TITLED, F2, F3]), answers: [OPEN] })
+
+  await start()
+  await run()
+  expect(await cards()).toEqual([
+    ['● important  One-item carts lose the discount', '  src/cart.js:42', F1.summary, 'How it fails', F1.failure_scenario],
+  ])
+  expect(asked).toEqual([{ question: ASK, header: '1 of 3', options: CHOICES }])
+})
+
+test('a card shows no severity, title or line that the review did not give, and it shows the outcome', async ($, on) => {
+  const { cards, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN, OPEN, OPEN] })
+  const cases = [
+    { finding: F2, top: ['● nit', '  src/util.js'] },
+    { finding: F3, top: ['● pre-existing', '  src/api.js:7 · review outcome: fixed'] },
+    { finding: { ...F1, severity: undefined }, top: ['src/cart.js:42'] },
+    { finding: { ...TITLED, severity: undefined }, top: ['One-item carts lose the discount', 'src/cart.js:42'] },
+  ]
+
+  await start()
+
+  for (const { finding, top } of cases) {
+    setRows(review([finding]))
+    await run()
+    expect((await cards()).at(-1), top.join(' / ')).toEqual([...top, finding.summary, 'How it fails', finding.failure_scenario])
+  }
+})
+
+test('the title is one line with no backticks, and a title that is empty or not a text is left out', async ($, on) => {
+  const { cards, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN, OPEN] })
+  const cases = [
+    { short_summary: ' `total()` skips\n the discount ', heading: '● important  total() skips the discount' },
+    { short_summary: '  ', heading: '● important' },
+    { short_summary: 42, heading: '● important' },
+  ]
+
+  await start()
+
+  for (const { short_summary, heading } of cases) {
+    setRows(review([{ ...F1, short_summary }]))
+    await run()
+    expect((await cards()).at(-1)?.[0]).toBe(heading)
+  }
+})
+
+test('each severity has its color', async ($, on) => {
+  const { rowIds, mountRow, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN, OPEN] })
+  const colors: unknown[] = []
+
+  await start()
+
+  for (const finding of [F1, F3, F2]) {
+    setRows(review([finding]))
+    await run()
+
+    const ui = await mountRow(rowIds.at(-1) ?? '')
+    const marks = await ui.findAll({ type: 'Text', text: /^● \S+$/ })
+
+    colors.push(marks.map(mark => mark.props.color).find(color => color !== undefined))
+    await ui.unmount()
+  }
+
+  expect(colors).toEqual(['error', 'warning', 'inactive'])
+})
+
+test('all the cards have one width: the width of the terminal, but 100 columns at most', async ($, on) => {
+  const { rowIds, mountRow, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN] })
+  const widths: unknown[] = []
+
+  await start()
+
+  for (const finding of [F1, F3]) {
+    setRows(review([finding]))
+    await run()
+
+    for (const columns of [80, 200, undefined]) {
+      const ui = await mountRow(rowIds.at(-1) ?? '', columns)
+
+      widths.push((await ui.find({ type: 'Box' }))?.props.width)
+      await ui.unmount()
+    }
+  }
+
+  expect(widths).toEqual([80, 100, '100%', 80, 100, '100%'])
+})
+
+test('after a choice, the card folds to one line with the choice', async ($, on) => {
+  const answers = ['Skip', 'Save for later', 'Save to comment']
+  const { cards, start, run } = setup($, on, { rows: review([TITLED, F2, F3]), answers })
+
+  await start()
+  await run()
+  expect(await cards()).toEqual([
+    ['1 of 3 · skipped · One-item carts lose the discount'],
+    ['2 of 3 · saved for later · src/util.js'],
+    ['3 of 3 · saved to comment · src/api.js:7'],
+  ])
+})
+
+test('after Explain more or a typed question, the issue gets a new card below the answer of Claude', async ($, on) => {
+  const { cards, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers: ['Explain more', 'why?', OPEN] })
+  const explained = ['1 of 2 · explained below · src/cart.js:42']
+  const answered = ['1 of 2 · answered below · src/cart.js:42']
+
+  await start()
+  await run()
+  expect(await cards()).toEqual([explained])
+
+  await endTurn()
+  expect(await cards()).toEqual([explained, answered])
+
+  await endTurn()
+  expect(await cards()).toEqual([
+    explained,
+    answered,
+    ['● important', '  src/cart.js:42', F1.summary, 'How it fails', F1.failure_scenario],
+  ])
+})
+
+test('Esc or an empty answer folds the card of the issue where the walk stopped', async ($, on) => {
+  const { cards, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', null, '  '] })
+
+  await start()
+  await run()
+  await run()
+  expect(await cards()).toEqual([
+    ['1 of 3 · skipped · src/cart.js:42'],
+    ['2 of 3 · stopped here · src/util.js'],
+    ['1 of 3 · stopped here · src/cart.js:42'],
+  ])
+})
+
+test('a question that Claude did not get keeps the card of the issue', async ($, on) => {
+  const { asked, cards, start, run } = setup($, on, {
+    rows: review([F1, F2]),
+    answers: ['Explain more', OPEN],
+    isPromptDropped: true,
+  })
+
+  await start()
+  await run()
+  expect(asked.map(({ question }) => question)).toEqual([ASK, ASK])
+  expect(await cards()).toEqual([['● important', '  src/cart.js:42', F1.summary, 'How it fails', F1.failure_scenario]])
+})
+
+test('each card has a row of its own, also after the mod loads again', async ($, on) => {
+  const { rowIds, clock, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Skip', 'Skip', 'Skip', 'Skip'] })
+
+  await start()
+
+  const loadedAt = clock.now()
+
+  await run()
+  await clock.advance(1000)
+  await run()
+  expect(new Set(rowIds).size).toBe(4)
+
+  // A new load counts from the start again, and a row id that stands draws in its old place: the time keeps them apart.
+  expect(rowIds[0]).toContain(String(loadedAt))
+  expect(rowIds[2]).toContain(String(loadedAt + 1000))
+})
+
+test('a /issue-by-issue that comes while the old walk places its card gets the only dialog', async ($, on) => {
+  const { asked, cards, start, run } = setup($, on, {
+    rows: review([F1, F2]),
+    answers: [OPEN],
+    duringFirstRow: () => $.command.run({ command: 'issue-by-issue', args: '', ...TYPED }),
+  })
+
+  await start()
+  await run()
+  expect(asked).toHaveLength(1)
+  expect((await cards()).map(([first]) => first)).toEqual(['1 of 2 · stopped here · src/cart.js:42', '● important'])
+})
+
+test('control characters in the text of a review do not hide the card', async ($, on) => {
+  const finding = {
+    ...F1,
+    file: 'src/log\u0007.js',
+    short_summary: 'The log is \u001b[31mred',
+    summary: 'The log keeps \u001b[31mcolor codes\u001b[0m.\r\nA reader sees them.',
+    failure_scenario: 'A bell \u0007 rings.\tAlways.',
+  }
+  const { cards, start, run } = setup($, on, { rows: review([finding]), answers: ['Skip', OPEN] })
+
+  await start()
+  await run()
+  await run()
+  expect(await cards()).toEqual([
+    ['1 of 1 · skipped · The log is [31mred'],
+    [
+      '● important  The log is [31mred',
+      '  src/log.js:42',
+      'The log keeps [31mcolor codes[0m.\nA reader sees them.',
+      'How it fails',
+      'A bell  rings.\tAlways.',
+    ],
+  ])
+})
+
+test('a row that the mod did not place stays as Claude Code draws it', async ($, on) => {
+  const { mountRow, start } = setup($, on)
+
+  on('ui.render', { component: 'Placed' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine' }))
+  await start()
+
+  const ui = await mountRow('a-row-of-another-mod')
+
+  expect(linesOf(await ui.drawn())).toEqual(['engine'])
+  await ui.unmount()
+})
+
+test('where Claude Code does not draw the card, the dialog shows the whole issue', async ($, on) => {
+  const { asked, cards, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', null], rowAnswer: 'not drawn' })
 
   await start()
   await run()
@@ -224,10 +527,11 @@ test('the dialog shows one issue: its place, severity, file and line, problem, a
     header: '1 of 3',
     options: CHOICES,
   })
+  expect(await cards()).toEqual([])
 })
 
-test('a finding with no line or severity shows neither, and an outcome of the review shows', async ($, on) => {
-  const { asked, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', 'Skip', null] })
+test('where a row is refused, the dialog shows the whole issue, with no line or severity that the review did not give', async ($, on) => {
+  const { asked, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers: ['Skip', 'Skip', null], rowAnswer: 'refused' })
 
   await start()
   await run()

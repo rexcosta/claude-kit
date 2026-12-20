@@ -1,5 +1,6 @@
 import type { Register, SessionMessage } from 'claude-code'
 
+import { cardOf, drawCard } from './card'
 import { lastFindings } from './findings'
 import { cannotRead, NO_ISSUES, NO_REVIEW, NOT_INTERACTIVE, started, UNREADABLE } from './texts'
 import { resume, startWalk } from './walk'
@@ -17,6 +18,12 @@ export const register: Register = on => {
     })
 
     return next(e)
+  })
+
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    const card = cardOf(e.props.id)
+
+    return card === undefined ? next(e) : drawCard($.ui.resolve(e), card, e.viewport?.columns)
   })
 
   // A subagent's turn can end while Claude explains: only the end of the main conversation's turn counts.

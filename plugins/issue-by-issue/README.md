@@ -4,7 +4,7 @@ The `issue-by-issue` mod adds the `/issue-by-issue` command to Claude Code. Use 
 
 ## Before You Start
 
-- The computer must have Claude Code 2.1.351 or a higher version. The tests of the mod used this version.
+- The computer must have Claude Code 2.1.353 or a higher version. The tests of the mod used this version.
 - To add comments to a PR, Claude uses `gh`, the GitHub command for the terminal. Log in with `gh auth login`.
 
 ## Install the Mod
@@ -42,32 +42,50 @@ claude plugin install issue-by-issue --marketplace rexcosta/claude-kit
 
    NOTE: The command uses the result of the last `/code-review` in the session. If the session has no result of `/code-review`, the command tells you to do a code review first.
 
-3. The command shows the first issue in a dialog. The dialog gives this information:
-   - The number of the issue, and the number of all the issues.
-   - The type of the issue, if the review gives it: `important`, `pre-existing`, or `nit`.
+3. The command shows the first issue as a card. The card gives this information:
+   - The type of the issue, if the review gives it: `important`, `pre-existing`, or `nit`. Each type has a different color.
+   - The title of the issue, if the review gives it.
    - The file and the line.
    - The problem, and the result of the problem.
 
-   ```text
-   Issue 3 of 8 · important · src/cart.js:42
-   The total skips the discount when the cart has one item.
-   How it fails: 1 item + a 10% code → the full price is charged.
+   Below the card, a dialog shows the items that you can select. The dialog also gives the number of the issue, and the number of all the issues.
 
-   ❯ 1. Skip
-     2. Save for later
-     3. Save to comment
-     4. Explain more
-     5. Type something else
+   ```text
+   ╭──────────────────────────────────────────────────────────────╮
+   │ ● important  One-item carts lose the discount                │
+   │   src/cart.js:42                                             │
+   │                                                              │
+   │ The total skips the discount when the cart has one item.     │
+   │                                                              │
+   │ How it fails                                                 │
+   │ 1 item + a 10% code → the full price is charged.             │
+   ╰──────────────────────────────────────────────────────────────╯
+     Ask · 3 of 8
+
+     What do you want to do with this issue?
+     ❯ 1. Skip
+       2. Save for later
+       3. Save to comment
+       4. Explain more
+       5. Type something else
    ```
+
+   NOTE: If Claude Code cannot show the card, the dialog shows the information of the card.
 
 4. Select an item with the arrow keys and the `Enter` key, or with its number key:
    - `Skip`: the command shows the next issue.
    - `Save for later`: the command keeps the issue in a list, and shows the next issue.
    - `Save to comment`: the command keeps the issue for a comment on the PR, and shows the next issue.
-   - `Explain more`: Claude tells you more about the issue. Then the dialog shows the same issue again.
-   - `Type something else`: type the information that you want about the issue. Claude reads your text and gives you the information. Then the dialog shows the same issue again.
+   - `Explain more`: Claude tells you more about the issue. Then the command shows the same issue again, below the text of Claude.
+   - `Type something else`: type the information that you want about the issue. Claude reads your text and gives you the information. Then the command shows the same issue again, below the text of Claude.
 
    NOTE: `Skip`, `Save for later`, and `Save to comment` do not send a message to Claude. Thus, the next issue shows immediately.
+
+   After you select an item, the card becomes one line. The line shows your selection:
+
+   ```text
+   3 of 8 · skipped · One-item carts lose the discount
+   ```
 
 5. To stop before the last issue, use the `Esc` key in the dialog.
 
@@ -136,7 +154,7 @@ The command operates only in a session in the terminal, because you select the i
 
 3. Make the changes in the `plugins/issue-by-issue` folder.
 
-   NOTE: The `hooks/findings.ts` file reads the result of `/code-review`. The `hooks/walk.ts` file shows the dialog for each issue. The `hooks/texts.ts` file contains all the texts of the mod.
+   NOTE: The `hooks/findings.ts` file reads the result of `/code-review`. The `hooks/walk.ts` file shows the dialog for each issue. The `hooks/card.tsx` file shows the card of each issue. The `hooks/texts.ts` file contains all the texts of the mod.
 
 4. Do a check of the mod:
 

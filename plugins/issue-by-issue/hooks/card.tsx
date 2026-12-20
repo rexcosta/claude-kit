@@ -1,7 +1,8 @@
 import type { Elements, EngineInterface, RenderElement } from 'claude-code'
 
+import { partsOf } from './findings'
 import type { Finding } from './findings'
-import { foldedLine, HOW_IT_FAILS, severityOf, where } from './texts'
+import { FIX, foldedLine, HOW_IT_FAILS, severityOf, where } from './texts'
 
 // An issue as a card in the transcript, above its dialog: the dialog draws plain text only.
 export type Card = {
@@ -77,8 +78,16 @@ export const drawCard = (
     )
   }
 
-  const { severity, title, summary, failureScenario } = finding
+  const { severity, failureScenario } = finding
+  const { title, problem, fix } = partsOf(finding)
   const width = columns === undefined ? '100%' : Math.min(columns, MAX_COLUMNS)
+  const section = (heading: string, text: string | undefined) =>
+    text !== undefined && (
+      <Box flexDirection="column">
+        <Text weight="bold">{heading}</Text>
+        <Markdown text={printable(text)} />
+      </Box>
+    )
 
   return (
     <Box flexDirection="column" gap={1} width={width} borderStyle="round" borderColor="promptBorder" paddingX={1}>
@@ -92,11 +101,9 @@ export const drawCard = (
         )}
         <Text dimColor>{printable(`${severity === undefined ? '' : '  '}${where(finding)}`)}</Text>
       </Box>
-      <Markdown text={printable(summary)} />
-      <Box flexDirection="column">
-        <Text weight="bold">{HOW_IT_FAILS}</Text>
-        <Markdown text={printable(failureScenario)} />
-      </Box>
+      {problem !== '' && <Markdown text={printable(problem)} />}
+      {section(HOW_IT_FAILS, failureScenario)}
+      {section(FIX, fix)}
     </Box>
   )
 }

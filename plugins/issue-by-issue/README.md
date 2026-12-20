@@ -38,27 +38,34 @@ claude plugin install issue-by-issue --marketplace rexcosta/claude-kit
 ## Use the Mod
 
 1. Do a code review with `/code-review` in a session.
-2. In the same session, type `/issue-by-issue`.
 
-   NOTE: The command uses the result of the last `/code-review` in the session. If the session has no result of `/code-review`, the command tells you to do a code review first.
+   NOTE: In the terminal, you can use the session during the code review. At the end of the code review, the session shows a message.
+
+2. After the end of the code review, type `/issue-by-issue` in the same session.
+
+   NOTE: The command uses the result of the last `/code-review` in the session. If there is no result, the command shows the cause. With `--fix` or `--comment`, a code review can give a result without a list of the issues. Then the command cannot show the issues.
 
 3. The command shows the first issue as a card. The card gives this information:
    - The type of the issue, if the review gives it: `important`, `pre-existing`, or `nit`. Each type has a different color.
-   - The title of the issue, if the review gives it.
+   - The title of the issue. If the review does not give a title, the title is the first sentence of the problem.
    - The file and the line.
    - The problem, and the result of the problem.
+   - The correction of the problem, if the review gives it.
 
    Below the card, a dialog shows the items that you can select. The dialog also gives the number of the issue, and the number of all the issues.
 
    ```text
    ╭──────────────────────────────────────────────────────────────╮
-   │ ● important  One-item carts lose the discount                │
+   │ ● important  The total skips the discount                    │
    │   src/cart.js:42                                             │
    │                                                              │
-   │ The total skips the discount when the cart has one item.     │
+   │ total() reads the discount only for two items or more.       │
    │                                                              │
    │ How it fails                                                 │
    │ 1 item + a 10% code → the full price is charged.             │
+   │                                                              │
+   │ Fix                                                          │
+   │ Read the discount for each cart.                             │
    ╰──────────────────────────────────────────────────────────────╯
      Ask · 3 of 8
 
@@ -84,7 +91,7 @@ claude plugin install issue-by-issue --marketplace rexcosta/claude-kit
    After you select an item, the card becomes one line. The line shows your selection:
 
    ```text
-   3 of 8 · skipped · One-item carts lose the discount
+   3 of 8 · skipped · The total skips the discount
    ```
 
 5. To stop before the last issue, use the `Esc` key in the dialog.
@@ -154,7 +161,7 @@ The command operates only in a session in the terminal, because you select the i
 
 3. Make the changes in the `plugins/issue-by-issue` folder.
 
-   NOTE: The `hooks/findings.ts` file reads the result of `/code-review`. The `hooks/walk.ts` file shows the dialog for each issue. The `hooks/card.tsx` file shows the card of each issue. The `hooks/texts.ts` file contains all the texts of the mod.
+   NOTE: The `hooks/review.ts` file reads the message that a code review gives in the terminal. The `hooks/findings.ts` file finds the issues of the last code review. The `hooks/walk.ts` file shows the dialog for each issue. The `hooks/card.tsx` file shows the card of each issue. The `hooks/texts.ts` file contains all the texts of the mod.
 
 4. Do a check of the mod:
 

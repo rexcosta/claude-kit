@@ -2,11 +2,23 @@ import type { Register, SessionMessage } from 'claude-code'
 
 import { cardOf, drawCard } from './card'
 import { lastFindings } from './findings'
-import { cannotRead, NO_ISSUES, NO_REVIEW, NOT_INTERACTIVE, started, UNREADABLE } from './texts'
+import {
+  cannotRead,
+  NO_ISSUES,
+  NO_REVIEW,
+  NOT_INTERACTIVE,
+  REVIEW_RUNNING,
+  REVIEW_STOPPED,
+  started,
+  UNREADABLE,
+} from './texts'
 import { resume, startWalk } from './walk'
 
 // Whether a person is at the prompt: only then can the dialog ask. A reload of the module runs session.start again.
 let isInteractive = false
+
+// The answer of the command when the last review has no list of issues.
+const NO_LIST = { none: NO_REVIEW, running: REVIEW_RUNNING, stopped: REVIEW_STOPPED, unreadable: UNREADABLE }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -51,12 +63,8 @@ export const register: Register = on => {
 
     const found = lastFindings(rows)
 
-    if (found.kind === 'none') {
-      return { text: NO_REVIEW }
-    }
-
-    if (found.kind === 'unreadable') {
-      return { text: UNREADABLE }
+    if (found.kind !== 'found') {
+      return { text: NO_LIST[found.kind] }
     }
 
     if (found.findings.length === 0) {

@@ -89,6 +89,8 @@ type Options = {
   // What the person answers in each dialog, in order: a label, typed text, null for Esc, or OPEN.
   answers?: (string | null | typeof OPEN)[]
   isPromptDropped?: boolean
+  // Whether the engine gives an error for each prompt.
+  isPromptFailed?: boolean
   // What the engine says to a row for a card: it draws the row, it does not, or a hook above the mod refuses it.
   rowAnswer?: 'drawn' | 'not drawn' | 'refused'
   // Runs while the engine places the first row.
@@ -132,6 +134,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   const lines: string[] = []
   const commands: string[] = []
   const prompts: string[] = []
+  const origins: unknown[] = []
   const asked: { question: string; header: string; options: string[] }[] = []
   const rowIds: string[] = []
   const answers = [...(options.answers ?? [])]
@@ -197,6 +200,11 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   })
   on('prompt.submit', (_, e) => {
     prompts.push(e.text)
+    origins.push(e.origin)
+
+    if (options.isPromptFailed) {
+      throw new Error('no prompt here')
+    }
 
     return options.isPromptDropped ? { drop: 'refused' } : { text: e.text }
   })
@@ -276,7 +284,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   }
 
   return {
-    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, startTurn, completeTurn, endTurn, setRows, compact, clear, mountRow, cards,
+    lines, commands, prompts, origins, asked, rowIds, appended: session.appended, clock, start, run, startTurn, completeTurn, endTurn, setRows, compact, clear, mountRow, cards,
   }
 }
 
@@ -1074,6 +1082,14 @@ test('a typed answer goes to Claude as a question about the issue', async ($, on
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
 })
 
+test('a typed word that each object has is a question, not a choice', async ($, on) => {
+  const { prompts, start, run } = setup($, on, { rows: review([F1]), answers: ['toString'] })
+
+  await start()
+  await run()
+  expect(prompts[0]).toStartWith('About issue 1 of 1 of the last code review: toString')
+})
+
 test('the prompts tell Claude to change no file and to leave the choice to the dialog', async ($, on) => {
   const answers = ['Explain more', 'why?', 'Skip', 'Skip']
   const { prompts, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
@@ -1163,6 +1179,31 @@ test('a refused prompt brings the same issue back at once', async ($, on) => {
   expect(prompts).toHaveLength(1)
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
   expect(lines[0]).toBe('Claude did not get the question. Choose again.')
+})
+
+test('a prompt that gives an error brings the same issue back at once', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, lines, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptFailed: true })
+
+  await start()
+  await run()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+  expect(lines[0]).toBe('Claude did not get the question. Choose again.')
+})
+
+test('each prompt goes to Claude as the words of the person', async ($, on) => {
+  const answers = ['Explain more', 'why?', 'Save to comment']
+  const { origins, start, run, endTurn } = setup($, on, { rows: review([F1]), answers })
+
+  await start()
+  await run()
+  await endTurn()
+  await endTurn()
+  expect(origins).toHaveLength(3)
+
+  for (const origin of origins) {
+    expect(origin).toMatchObject({ kind: 'plugin', name: 'issue-by-issue', asUser: true })
+  }
 })
 
 test('a new /issue-by-issue while Claude answers starts again, and the old walk stays closed', async ($, on) => {

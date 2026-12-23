@@ -22,10 +22,10 @@ import {
   replaced,
   STOPPED,
 } from './texts'
-import type { Numbered } from './texts'
+import type { Choice, Numbered } from './texts'
 
 // The choices that the walk records. Explain more and typed text ask Claude, and record nothing.
-type Pick = 'Skip' | 'Save for later' | 'Save to comment'
+type Recorded = Exclude<Choice, 'Explain more'>
 
 // A question that the walk sent to Claude. turnId is the turn that answers it, once that turn started.
 type Asked = { text: string; turnId?: string }
@@ -35,7 +35,7 @@ export type Walk = {
   // The issue that the dialog asks about, from 0.
   index: number
   // One choice for each issue before index, in the order of the review.
-  picks: Pick[]
+  picks: Recorded[]
   // The question about the issue at index, while the walk waits for the answer of Claude.
   asked?: Asked
   // The row of the open card, the one of the issue at index.
@@ -45,8 +45,7 @@ export type Walk = {
 // The one open walk. A new /issue-by-issue replaces it; a reload of the module drops it.
 let current: Walk | undefined
 
-const isPick = (answer: string): answer is Pick =>
-  answer === 'Skip' || answer === 'Save for later' || answer === 'Save to comment'
+const isRecorded = (answer: string): answer is Recorded => Object.hasOwn(PICKED, answer)
 
 // The functions that take $ are function declarations: the engine follows $ out of a hook's file only into those.
 
@@ -101,7 +100,7 @@ async function ask($: EngineInterface, walk: Walk): Promise<void> {
     // The next dialog gets a card of its own: of the next issue, or of this one again, below the answer of Claude.
     walk.card = undefined
 
-    if (isPick(answer)) {
+    if (isRecorded(answer)) {
       foldCard($, card, PICKED[answer])
       walk.picks.push(answer)
       walk.index += 1
@@ -210,7 +209,7 @@ export async function finish($: EngineInterface, walk: Walk): Promise<void> {
 
   current = undefined
 
-  const count = (pick: Pick) => walk.picks.filter(one => one === pick).length
+  const count = (pick: Recorded) => walk.picks.filter(one => one === pick).length
 
   $.ui.log(
     countsLine({
@@ -222,7 +221,7 @@ export async function finish($: EngineInterface, walk: Walk): Promise<void> {
     }),
   )
 
-  const numbered = (pick: Pick): Numbered[] =>
+  const numbered = (pick: Recorded): Numbered[] =>
     walk.picks.flatMap((one, i) => {
       const finding = walk.findings[i]
 

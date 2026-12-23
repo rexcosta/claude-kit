@@ -1164,19 +1164,37 @@ test('with comments, the issues saved for later go in the same prompt', async ($
   expect(appended()).toEqual([])
 })
 
-test('issues saved for later with no comments go into the session as a notice and as a row for Claude, with no turn', async ($, on) => {
-  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save for later', 'Skip'] })
+test('issues saved for later with no comments show as a short list, and go to Claude as a row, with no turn', async ($, on) => {
+  const { lines, prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save for later', 'Skip'] })
 
   await start()
   await run()
   expect(prompts).toEqual([])
+  expect(lines.slice(1)).toEqual(['Saved for later:', `1. src/cart.js:42 · ${T1}`])
   expect(rowsOf(appended)).toEqual([
-    { type: 'system', text: `Saved for later by /issue-by-issue:\n${ITEM_1}` },
     {
       type: 'user',
       text: `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${ITEM_1}`,
     },
   ])
+})
+
+test('the list for later has no control characters', async ($, on) => {
+  const colored = { ...F1, summary: 'The \u001b[31mtotal\u001b[0m skips the discount.' }
+  const { lines, start, run } = setup($, on, { rows: review([colored]), answers: ['Save for later'] })
+
+  await start()
+  await run()
+  expect(lines[2]).toBe('1. src/cart.js:42 · The [31mtotal[0m skips the discount')
+})
+
+test('an issue with no title shows in the list with the start of its problem', async ($, on) => {
+  const long = { ...F1, summary: `${'The total skips the discount and '.repeat(10)}more.\nSecond line.` }
+  const { lines, start, run } = setup($, on, { rows: review([long]), answers: ['Save for later'] })
+
+  await start()
+  await run()
+  expect(lines[2]).toBe(`1. src/cart.js:42 · ${long.summary.slice(0, 139)}…`)
 })
 
 test('the lists keep the numbers and the order of the review', async ($, on) => {
@@ -1199,23 +1217,29 @@ test('after Esc, the end still gives the comments of the issues before it', asyn
   expect(prompts[0]).not.toContain(F2.summary)
 })
 
-test('when the end prompt does not enter, the choices stay in the session as a notice', async ($, on) => {
+test('when the end prompt does not enter, the person sees the choices, and Claude can read them later', async ($, on) => {
   const answers = ['Save to comment', 'Save for later']
-  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
+  const { lines, prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
 
   await start()
   await run()
   expect(prompts).toHaveLength(1)
-  expect(rowsOf(appended)).toEqual([
-    {
-      type: 'system',
-      text: `Claude did not get the end of /issue-by-issue. Your choices:\n\nSaved to comment:\n${ITEM_1}\n\nSaved for later:\n${ITEM_2}`,
-    },
-    {
-      type: 'user',
-      text: `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${ITEM_2}`,
-    },
+  expect(lines.slice(1)).toEqual([
+    'Claude did not get the prompt for the comments. To continue, ask Claude to write them.',
+    'Saved to comment:',
+    `1. src/cart.js:42 · ${T1}`,
+    'Saved for later:',
+    `2. src/util.js · ${T2}`,
   ])
+
+  const [row, ...others] = rowsOf(appended)
+
+  expect(others).toEqual([])
+  expect(row?.type).toBe('user')
+  expect(row?.text).toStartWith('The user went through the issues of the last code review with /issue-by-issue. Do nothing with them now.')
+  expect(row?.text).toContain(`Issues the user saved to comment:\n${ITEM_1}`)
+  expect(row?.text).toContain('only after I say yes')
+  expect(row?.text).toEndWith(`Issues the user saved for later:\n${ITEM_2}`)
 })
 
 test('a /issue-by-issue typed while Claude answers closes the old walk before its dialog opens again', async ($, on) => {

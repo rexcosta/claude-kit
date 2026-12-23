@@ -8,13 +8,14 @@ import {
   askPrompt,
   CHOICES,
   countsLine,
-  endNotSent,
+  endForClaude,
+  endNotSentRows,
   endPrompt,
   EXPLAINED,
   explainPrompt,
   header,
   laterForClaude,
-  laterNotice,
+  laterRows,
   NOT_SENT,
   PICKED,
   question,
@@ -190,9 +191,14 @@ export function startWalk($: EngineInterface, findings: readonly Finding[]): voi
   $.clock.after(0, () => void ask($, walk))
 }
 
-// Adds a text to the session: a notice that the person sees, or a row that Claude reads at its next request.
-async function append($: EngineInterface, type: 'system' | 'user', text: string): Promise<void> {
-  await $.session.append({ message: { type, content: [{ type: 'text', text }] } })
+// Shows rows to the person, and adds a text that Claude reads at its next request. The rows are log lines: they stay in
+// the session, and the terminal hides a notice of $.session.append until ctrl+o.
+async function leave($: EngineInterface, rows: readonly string[], forClaude: string): Promise<void> {
+  for (const row of rows) {
+    $.ui.log(row)
+  }
+
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: forClaude }] } })
 }
 
 // The end of a walk, once: the counts; then the issues to comment on go to Claude with the issues for later, or the
@@ -230,12 +236,8 @@ export async function finish($: EngineInterface, walk: Walk): Promise<void> {
   }
 
   if (comments.length > 0) {
-    await append($, 'system', endNotSent(comments, later))
+    await leave($, endNotSentRows(comments, later), endForClaude(comments, later))
   } else if (later.length > 0) {
-    await append($, 'system', laterNotice(later))
-  }
-
-  if (later.length > 0) {
-    await append($, 'user', laterForClaude(later))
+    await leave($, laterRows(later), laterForClaude(later))
   }
 }

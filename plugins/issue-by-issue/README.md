@@ -106,7 +106,9 @@ After the last issue, or after `Esc`, the command does these steps:
 
    NOTE: Claude adds no comment to the PR until you tell Claude to add the comments. If the code review was not of a PR, Claude gives you the text of each comment.
 
-4. If you selected `Save for later` for one or more issues, the session shows the list of these issues. Claude can read the list. For example, you can type "Correct the issues that I saved for later".
+   NOTE: If Claude does not get the issues, the command shows the list of your selections. Then you can tell Claude to write the comments.
+
+4. If you selected `Save for later` for one or more issues, the command shows the list of these issues. For each issue, the list gives the file, the line, and the title. Claude can read all the information of the issues. For example, you can type "Correct the issues that I saved for later".
 
    NOTE: The list stays in the session. If you start the session again with `claude --resume`, the list is in the session.
 

@@ -179,7 +179,7 @@ Claude writes `flow.json` and `page.html` in the folder where you started Claude
     ```bash
     git switch -c BRANCH-NAME
     git add plugins/flow-tree
-    git commit -m "flow-tree: DESCRIPTION OF THE CHANGE"
+    git commit -m "DESCRIPTION OF THE CHANGE"
     git push -u origin BRANCH-NAME
     ```
 

@@ -155,7 +155,7 @@ The `LICENSE` file is for the code of the mod. It is not for the text of the pro
    ```bash
    git switch -c BRANCH-NAME
    git add plugins/lens
-   git commit -m "lens: DESCRIPTION OF THE CHANGE"
+   git commit -m "DESCRIPTION OF THE CHANGE"
    git push -u origin BRANCH-NAME
    ```
 

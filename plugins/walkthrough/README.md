@@ -220,7 +220,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
     ```bash
     git switch -c BRANCH-NAME
     git add plugins/walkthrough
-    git commit -m "walkthrough: DESCRIPTION OF THE CHANGE"
+    git commit -m "DESCRIPTION OF THE CHANGE"
     git push -u origin BRANCH-NAME
     ```
 

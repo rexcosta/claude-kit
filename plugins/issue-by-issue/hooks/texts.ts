@@ -1,14 +1,20 @@
 // Every text that the mod shows or sends. The terminal puts "issue-by-issue: " before a line that the mod logs and
 // before the text of its command, so these texts do not start with the name of the mod.
 
+import { partsOf } from './findings'
 import type { Finding } from './findings'
 
 export const NO_REVIEW = 'No /code-review result in this session. Run /code-review first, then /issue-by-issue.'
 
 export const NO_ISSUES = 'The last /code-review found no issues.'
 
+export const REVIEW_RUNNING = 'The last /code-review has no result yet. When it ends, type /issue-by-issue again.'
+
+export const REVIEW_STOPPED =
+  'The last /code-review stopped before its end, so it has no result. Run it again, then type /issue-by-issue.'
+
 export const UNREADABLE =
-  'Cannot read the last /code-review result. This version of Claude Code may report reviews in a new form.'
+  'The last /code-review gave no list of issues that this command can read. With --fix or --comment, a review can end without it.'
 
 export const NOT_INTERACTIVE = 'This command needs an interactive session: it asks you about each issue in a dialog.'
 
@@ -37,13 +43,19 @@ export const severityOf = ({ severity }: Finding) => (severity === undefined ? u
 
 export const HOW_IT_FAILS = 'How it fails'
 
-// The block of an issue as plain text, three lines: its place in the review (i counts from 1), severity, file and line,
-// and outcome; the problem; how it fails.
+export const FIX = 'Fix'
+
+// The problem as the review wrote it, with its fix, and how it fails when the review gave that apart.
+const details = ({ summary, failureScenario }: Finding, indent = '') =>
+  failureScenario === undefined ? summary : `${summary}\n${indent}${HOW_IT_FAILS}: ${failureScenario}`
+
+// The block of an issue as plain text: one line with its place in the review (i counts from 1), severity, file and line,
+// and outcome; then the details.
 export const describe = (finding: Finding, i: number, n: number) => {
   const severity = severityOf(finding)
   const first = [`Issue ${i} of ${n}`, ...(severity === undefined ? [] : [severity]), where(finding)].join(' · ')
 
-  return `${first}\n${finding.summary}\n${HOW_IT_FAILS}: ${finding.failureScenario}`
+  return `${first}\n${details(finding)}`
 }
 
 // The question of the dialog, under the card of the issue.
@@ -64,7 +76,7 @@ export const ANSWERED = 'answered below'
 export const STOPPED = 'stopped here'
 
 export const foldedLine = (finding: Finding, i: number, n: number, end: string) =>
-  `${header(i, n)} · ${end} · ${finding.title ?? place(finding)}`
+  `${header(i, n)} · ${end} · ${partsOf(finding).title ?? place(finding)}`
 
 export type Counts = { total: number; skipped: number; later: number; comment: number; notLooked: number }
 
@@ -93,8 +105,7 @@ export const NOT_SENT = 'Claude did not get the question. Choose again.'
 // An issue in a list of the end, with its number in the review.
 export type Numbered = { number: number; finding: Finding }
 
-export const listItem = ({ number, finding }: Numbered) =>
-  `${number}. ${place(finding)} · ${finding.summary}\n   ${HOW_IT_FAILS}: ${finding.failureScenario}`
+export const listItem = ({ number, finding }: Numbered) => `${number}. ${place(finding)} · ${details(finding, '   ')}`
 
 const list = (items: readonly Numbered[]) => items.map(listItem).join('\n')
 

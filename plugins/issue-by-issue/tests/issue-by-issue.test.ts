@@ -30,6 +30,11 @@ const F3 = {
 // F1 with the short title that a review can give.
 const TITLED = { ...F1, short_summary: 'One-item carts lose the discount' }
 
+// The titles of the cards of F1, F2 and F3: the first sentence, here the whole summary.
+const T1 = 'The total skips the discount when the cart has one item'
+const T2 = 'The helper name does not say what it returns'
+const T3 = 'The timeout is in seconds, the client sends milliseconds'
+
 // An answer that never comes: the dialog stays open, and the test looks at the card above it.
 const OPEN = Symbol('open')
 
@@ -40,6 +45,42 @@ const review = (...reviews: readonly unknown[]): SessionMessage[] =>
     text: '',
     toolUses: [{ tool_use_id: `r${i}`, tool: 'ReportFindings', input: { findings } }],
   }))
+
+const said = (text: string): SessionMessage => ({ role: 'user', text, toolUses: [] })
+
+// The end of a background agent as the terminal puts it into the conversation (2.1.353): it writes <, > and & of the
+// result as entities. An agent that failed or was stopped has no result.
+const ended = (
+  result: string | undefined,
+  { id = 'a1', name = '/code-review medium', status = 'completed' }: { id?: string; name?: string; status?: string } = {},
+) =>
+  said(
+    [
+      '<task-notification>',
+      `<task-id>${id}</task-id>`,
+      `<output-file>/tmp/tasks/${id}.output</output-file>`,
+      `<status>${status}</status>`,
+      `<summary>Agent "${name}" ${status === 'completed' ? 'finished' : 'was stopped by user'}</summary>`,
+      '<note>A task-notification fires each time this agent stops with no live background children of its own.</note>',
+      ...(result === undefined
+        ? []
+        : [`<result>${result.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</result>`]),
+      '<usage><subagent_tokens>2</subagent_tokens><tool_uses>0</tool_uses><duration_ms>61</duration_ms></usage>',
+      '</task-notification>',
+    ].join('\n'),
+  )
+
+// The list of a review from the medium level up, as its instructions ask for it.
+const listOf = (...findings: readonly unknown[]) => '```json\n' + JSON.stringify(findings, null, 2) + '\n```'
+
+const REVIEWED = {
+  file: 'src/sum.ts',
+  line: 9,
+  severity: 'important',
+  summary:
+    'An empty cart shows a wrong total. `sum<T>()` in `total` starts at 1 && never checks `items.length > 0`. Fix: start the sum at 0.',
+  failure_scenario: 'No items → the page shows 1, not 0. The text </result> stays text.',
+}
 
 type Rows = SessionMessage[] | { deny: string }
 
@@ -219,6 +260,9 @@ test('a session start registers /issue-by-issue', async ($, on) => {
   expect(commands).toEqual(['issue-by-issue'])
 })
 
+const UNREADABLE =
+  'The last /code-review gave no list of issues that this command can read. With --fix or --comment, a review can end without it.'
+
 test('with no review in the session, the command says so in one line and asks nothing', async ($, on) => {
   const { asked, start, run } = setup($, on, {
     rows: [
@@ -267,16 +311,300 @@ test('the last review counts, also when it found nothing', async ($, on) => {
 
 test('a report that the mod cannot read stops with a message', async ($, on) => {
   const { asked, start, run, setRows } = setup($, on)
-  const unreadable = 'Cannot read the last /code-review result. This version of Claude Code may report reviews in a new form.'
 
   await start()
 
   for (const input of [{ findings: 'x' }, { findings: [{ file: 'a.js' }] }, {}]) {
     setRows([{ role: 'assistant', text: '', toolUses: [{ tool_use_id: 'r', tool: 'ReportFindings', input }] }])
-    expect(await run(), JSON.stringify(input)).toBe(unreadable)
+    expect(await run(), JSON.stringify(input)).toBe(UNREADABLE)
   }
 
   expect(asked).toEqual([])
+})
+
+const NO_ISSUES = 'The last /code-review found no issues.'
+const RUNNING = 'The last /code-review has no result yet. When it ends, type /issue-by-issue again.'
+const STOPPED = 'The last /code-review stopped before its end, so it has no result. Run it again, then type /issue-by-issue.'
+
+test('after a /code-review in the terminal, the issues come from the message at its end', async ($, on) => {
+  // Claude Code can put a note before the result, and the review can write words around its list.
+  const note = 'Note: claude-sonnet-5[1m] (the safety classifier) was unavailable when reviewing this subagent\'s work.\n\n'
+  const rows = [said('/code-review medium'), ended(`${note}Two issues:\n\n${listOf(REVIEWED, F2)}\n\n[Done]`)]
+  const { cards, start, run } = setup($, on, { rows, answers: ['Skip', OPEN] })
+
+  await start()
+  expect(await run()).toBe('2 issues from the last review')
+  expect(await cards()).toEqual([
+    ['1 of 2 · skipped · An empty cart shows a wrong total'],
+    [`● nit  ${T2}`, '  src/util.js', 'How it fails', F2.failure_scenario],
+  ])
+})
+
+test('the card of a review in the terminal shows its text as the review wrote it', async ($, on) => {
+  const { cards, start, run } = setup($, on, { rows: [ended(JSON.stringify([REVIEWED]))], answers: [OPEN] })
+
+  await start()
+  await run()
+  expect(await cards()).toEqual([
+    [
+      '● important  An empty cart shows a wrong total',
+      '  src/sum.ts:9',
+      '`sum<T>()` in `total` starts at 1 && never checks `items.length > 0`.',
+      'How it fails',
+      'No items → the page shows 1, not 0. The text </result> stays text.',
+      'Fix',
+      'Start the sum at 0.',
+    ],
+  ])
+})
+
+test('a low review gives one line for each issue', async ($, on) => {
+  const result = [
+    'src/my-cart.js:42 — Important — The total is wrong. `[{}]` costs 1. Fix: start the sum at 0.',
+    '- `src/log in.js:3` — **pre_existing** — [security] The log keeps the token.',
+    '2. `src/util.js — nit — The name `getItems` is wrong. Fix: rename it.`',
+    '',
+    'That is all - nothing important - in the other files.',
+  ].join('\n')
+  const { cards, start, run } = setup($, on, { rows: [said('/code-review low'), ended(result, { name: '/code-review low' })], answers: ['Skip', 'Skip', OPEN] })
+
+  await start()
+  expect(await run()).toBe('3 issues from the last review')
+  expect(await cards()).toEqual([
+    ['1 of 3 · skipped · The total is wrong'],
+    ['2 of 3 · skipped · [security] The log keeps the token'],
+    ['● nit  The name getItems is wrong', '  src/util.js', 'Fix', 'Rename it.'],
+  ])
+})
+
+test('a low review loses no issue: a severity that the mod does not know, no severity, and text on the next line', async ($, on) => {
+  const result = [
+    'Seven issues:',
+    'src/a.js:12 — critical — The total is wrong.',
+    '  It starts at 1.',
+    '  Fix: start at 0.',
+    '- `src/b.js:3-9` - The log keeps the token.',
+    '',
+    'src/c.js:7 — nit — The name is wrong.',
+    '',
+    'src/d.js:8: nit-pick: the date is wrong.',
+    '',
+    '**src/e.js:9** (important): The list is empty. It shows:',
+    '',
+    '```',
+    '[]',
+    '```',
+    '',
+    'src/f.js:10 **nit** — The word is wrong.',
+    '',
+    'src/g.js:11 Important users see a blank page.',
+    '',
+    'I did not look at the tests. The fix of src/c.js:7 — a new name — is easy.',
+  ].join('\n')
+  const skips = ['Skip', 'Skip', 'Skip', 'Skip', 'Skip', 'Skip']
+  const { cards, start, run } = setup($, on, { rows: [ended(result)], answers: ['Skip', 'Skip', 'Skip', 'Skip', OPEN, ...skips, OPEN] })
+
+  await start()
+  expect(await run()).toBe('7 issues from the last review')
+  expect(await cards()).toEqual([
+    ['1 of 7 · skipped · critical — The total is wrong'],
+    ['2 of 7 · skipped · The log keeps the token'],
+    ['3 of 7 · skipped · The name is wrong'],
+    ['4 of 7 · skipped · nit-pick: the date is wrong'],
+    ['● important  The list is empty', '  src/e.js:9', 'It shows:'],
+  ])
+
+  await run()
+  expect((await cards()).slice(-2)).toEqual([
+    ['6 of 7 · skipped · The word is wrong'],
+    ['Important users see a blank page', 'src/g.js:11'],
+  ])
+})
+
+test('the list of a review can stand in words or in an object, and code in the words is no list', async ($, on) => {
+  const { start, run, setRows } = setup($, on)
+  const list = JSON.stringify([REVIEWED, F2])
+
+  await start()
+
+  for (const result of [`Findings: ${list} in \`items[0]\`.`, `{"findings": ${list}}`, `\`[]\` and [{"a": 1}] are code.\n${list}`]) {
+    setRows([ended(result)])
+    expect(await run(), result.slice(0, 30)).toBe('2 issues from the last review')
+  }
+})
+
+test('an issue with no failure of its own goes to Claude with its full text and nothing more', async ($, on) => {
+  const rows = [ended('src/a.js:4 — important — The total is wrong. Fix: start at 0.')]
+  const { prompts, start, run, endTurn } = setup($, on, { rows, answers: ['Explain more', 'Save to comment'] })
+
+  await start()
+  await run()
+  await endTurn()
+  expect(prompts).toHaveLength(2)
+  expect(prompts[0]).toContain('\n\nIssue 1 of 1 · important · src/a.js:4\nThe total is wrong. Fix: start at 0.\n\n')
+  expect(prompts[1]).toContain('Issues I saved to comment:\n1. src/a.js:4 · The total is wrong. Fix: start at 0.\n\n')
+})
+
+test('a review in the terminal with no issues says so', async ($, on) => {
+  const { asked, start, run, setRows } = setup($, on)
+
+  await start()
+
+  for (const result of ['[]', '```json\n[]\n```', '{"findings": []}', '[]\n\nAll is good.', '(none)', 'I read the diff.\n\n(none)']) {
+    setRows([...review([F1]), said('/code-review'), ended(result)])
+    expect(await run(), result).toBe(NO_ISSUES)
+  }
+
+  expect(asked).toEqual([])
+})
+
+test('a review that did not end yet says so, and an older review does not come back', async ($, on) => {
+  const { asked, start, run, setRows } = setup($, on)
+  const skill = (isError: boolean): SessionMessage => ({
+    role: 'assistant',
+    text: '',
+    toolUses: [{ tool_use_id: 's1', tool: 'Skill', input: { skill: 'code-review', args: 'low' }, ...(isError ? { isError } : {}) }],
+  })
+
+  await start()
+
+  for (const row of [said('/code-review'), said('/code-review high src/cart.js'), skill(false)]) {
+    setRows([...review([F1]), row])
+    expect(await run(), row.text).toBe(RUNNING)
+  }
+
+  setRows([said('/code-reviewer'), said('Use /code-review later'), skill(true)])
+  expect(await run()).toBe('No /code-review result in this session. Run /code-review first, then /issue-by-issue.')
+  expect(asked).toEqual([])
+})
+
+test('a review that failed or was stopped says so, and an older review does not come back', async ($, on) => {
+  const { asked, start, run, setRows } = setup($, on)
+
+  await start()
+
+  for (const status of ['failed', 'killed']) {
+    setRows([ended(listOf(F1), { id: 'a1' }), said('/code-review'), ended(undefined, { id: 'a2', status })])
+    expect(await run(), status).toBe(STOPPED)
+  }
+
+  expect(asked).toEqual([])
+})
+
+test('a review that ends with no list says so', async ($, on) => {
+  const { asked, start, run, setRows } = setup($, on)
+
+  await start()
+
+  // The words of a review with --fix can name a file and a line, as an issue does.
+  const texts = [
+    'I fixed the total and skipped the name.',
+    'src/cart.js:42 — the sum now starts at 0.\nsrc/util.js:3 — skipped, the name is right.',
+    'It returns [] for no items.',
+    'For no items, it returns:\n\n```\n[]\n```\n\nThat is correct.',
+    '[1, 2]',
+    '[{"file": "a.js"}]',
+    '[{"file": "a.js", "summary": "Cut',
+    '',
+  ]
+
+  for (const result of texts) {
+    setRows([...review([F1]), said('/code-review'), ended(result)])
+    expect(await run(), result).toBe(UNREADABLE)
+  }
+
+  expect(asked).toEqual([])
+})
+
+test('the list of a review stays, also when its agent answers a question later', async ($, on) => {
+  const { start, run, setRows } = setup($, on)
+  const first = ended(listOf(F1, F2), { id: 'a1' })
+  // Each answer names one issue again, or has a list that is code.
+  const answers = [
+    'Yes, I am sure:\n\nsrc/cart.js:42 — the loop starts at the second item.',
+    'This one is the worst:\n\nsrc/cart.js:42 — important — The total skips the discount.',
+    'It returns this list:\n\n```\n[]\n```',
+    listOf(F1),
+  ]
+
+  await start()
+
+  for (const answer of answers) {
+    setRows([first, ended(answer, { id: 'a1' }), ended(undefined, { id: 'a1', status: 'killed' })])
+    expect(await run(), answer).toBe('2 issues from the last review')
+  }
+
+  // A review that gave no list, or found nothing, can give its issues later.
+  for (const result of ['All is in the list above.', '(none)']) {
+    setRows([ended(result, { id: 'a1' }), ended(listOf(F1, F2), { id: 'a1' })])
+    expect(await run(), result).toBe('2 issues from the last review')
+  }
+
+  setRows([first, said('/code-review'), ended('Nothing to list.', { id: 'a2' })])
+  expect(await run()).toBe(UNREADABLE)
+})
+
+test('an answer from the agent of an older review does not replace the last review', async ($, on) => {
+  const { start, run, setRows } = setup($, on)
+  const older = ended(listOf(F3), { id: 'a1' })
+  const answers = [ended('Yes, I am sure.', { id: 'a1' }), older, ended(undefined, { id: 'a1', status: 'killed' })]
+
+  await start()
+
+  setRows([older, said('/code-review'), ...answers])
+  expect(await run()).toBe(RUNNING)
+
+  setRows([older, said('/code-review'), ended(listOf(F1, F2), { id: 'a2' }), ...answers])
+  expect(await run()).toBe('2 issues from the last review')
+
+  setRows([older, said('/code-review'), ended(undefined, { id: 'a2', status: 'killed' }), ...answers])
+  expect(await run()).toBe(STOPPED)
+})
+
+test('of two reviews at the same time, one with no list does not hide the list of the other one', async ($, on) => {
+  const { start, run, setRows } = setup($, on)
+  const both = [said('/code-review'), said('/code-review low src/cart.js'), ended(listOf(F1, F2), { id: 'a2' })]
+
+  await start()
+
+  for (const other of [ended(undefined, { id: 'a1', status: 'killed' }), ended('I fixed it.', { id: 'a1' }), ended('[]', { id: 'a1' })]) {
+    setRows([...both, other])
+    expect(await run(), other.text).toBe('2 issues from the last review')
+  }
+})
+
+test('a review that a person stopped and then continued counts with its list', async ($, on) => {
+  const { start, run } = setup($, on, {
+    rows: [said('/code-review'), ended(undefined, { id: 'a1', status: 'killed' }), ended(listOf(F1, F2), { id: 'a1' })],
+  })
+
+  await start()
+  expect(await run()).toBe('2 issues from the last review')
+})
+
+test('the last review counts, from the message at its end or from ReportFindings', async ($, on) => {
+  const { start, run, setRows } = setup($, on)
+
+  await start()
+
+  setRows([...review([F1]), ended(listOf(F1, F2))])
+  expect(await run()).toBe('2 issues from the last review')
+
+  setRows([ended(listOf(F1, F2)), ...review([F1])])
+  expect(await run()).toBe('1 issue from the last review')
+})
+
+test('the end of another agent is no review, and two ends can come in one message', async ($, on) => {
+  const { start, run, setRows } = setup($, on)
+  const other = ended(listOf(F1), { id: 'b1', name: 'Check the /code-review docs' })
+
+  await start()
+
+  setRows([other])
+  expect(await run()).toBe('No /code-review result in this session. Run /code-review first, then /issue-by-issue.')
+
+  setRows([said(`${ended(listOf(F1, F2)).text}\n${other.text}`)])
+  expect(await run()).toBe('2 issues from the last review')
 })
 
 test('a session with nobody at the prompt does not start a walk', async ($, on) => {
@@ -311,30 +639,32 @@ test('a card above the dialog shows one issue: its severity, title, file and lin
   expect(asked).toEqual([{ question: ASK, header: '1 of 3', options: CHOICES }])
 })
 
-test('a card shows no severity, title or line that the review did not give, and it shows the outcome', async ($, on) => {
-  const { cards, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN, OPEN, OPEN] })
+test('a card shows no severity, line or failure that the review did not give, and it shows the outcome', async ($, on) => {
+  const { cards, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN, OPEN, OPEN, OPEN] })
+  const fails = (finding: { failure_scenario: string }) => ['How it fails', finding.failure_scenario]
   const cases = [
-    { finding: F2, top: ['● nit', '  src/util.js'] },
-    { finding: F3, top: ['● pre-existing', '  src/api.js:7 · review outcome: fixed'] },
-    { finding: { ...F1, severity: undefined }, top: ['src/cart.js:42'] },
-    { finding: { ...TITLED, severity: undefined }, top: ['One-item carts lose the discount', 'src/cart.js:42'] },
+    { finding: F2, shown: [`● nit  ${T2}`, '  src/util.js', ...fails(F2)] },
+    { finding: F3, shown: [`● pre-existing  ${T3}`, '  src/api.js:7 · review outcome: fixed', ...fails(F3)] },
+    { finding: { ...F1, severity: undefined }, shown: [T1, 'src/cart.js:42', ...fails(F1)] },
+    { finding: { ...F1, failure_scenario: undefined }, shown: [`● important  ${T1}`, '  src/cart.js:42'] },
+    { finding: { ...F1, failure_scenario: ' ' }, shown: [`● important  ${T1}`, '  src/cart.js:42'] },
   ]
 
   await start()
 
-  for (const { finding, top } of cases) {
+  for (const { finding, shown } of cases) {
     setRows(review([finding]))
     await run()
-    expect((await cards()).at(-1), top.join(' / ')).toEqual([...top, finding.summary, 'How it fails', finding.failure_scenario])
+    expect((await cards()).at(-1), shown.join(' / ')).toEqual(shown)
   }
 })
 
-test('the title is one line with no backticks, and a title that is empty or not a text is left out', async ($, on) => {
+test('the title of a review is one line with no backticks, and a title that is empty or not a text does not count', async ($, on) => {
   const { cards, start, run, setRows } = setup($, on, { answers: [OPEN, OPEN, OPEN] })
   const cases = [
     { short_summary: ' `total()` skips\n the discount ', heading: '● important  total() skips the discount' },
-    { short_summary: '  ', heading: '● important' },
-    { short_summary: 42, heading: '● important' },
+    { short_summary: '  ', heading: `● important  ${T1}` },
+    { short_summary: 42, heading: `● important  ${T1}` },
   ]
 
   await start()
@@ -343,6 +673,30 @@ test('the title is one line with no backticks, and a title that is empty or not 
     setRows(review([{ ...F1, short_summary }]))
     await run()
     expect((await cards()).at(-1)?.[0]).toBe(heading)
+  }
+})
+
+test('with no title from the review, the first sentence is the title, and the fix has a heading of its own', async ($, on) => {
+  const long = `The total is wrong ${'for each cart with many small items '.repeat(5).trim()}. It starts at 1.`
+  const cases = [
+    { summary: 'The total is wrong. `sum` starts at 1. Fix: start it at 0.', shown: ['The total is wrong', '`sum` starts at 1.', 'Fix', 'Start it at 0.'] },
+    { summary: 'The total is wrong. **Fix:** `sum` starts at 0.', shown: ['The total is wrong', 'Fix', '`sum` starts at 0.'] },
+    { summary: '`a.b. C` in `x.ts` fails, e.g. On Mondays! It stops?', shown: ['a.b. C in x.ts fails, e.g. On Mondays!', 'It stops?'] },
+    { summary: 'The total starts at 1', shown: ['The total starts at 1'] },
+    { summary: long, shown: [long] },
+    { summary: 'Two lines\nin one sentence. And more.', shown: ['Two lines\nin one sentence. And more.'] },
+    { summary: 'Fix: start the sum at 0.', shown: ['Fix: start the sum at 0'] },
+  ]
+  const { cards, start, run, setRows } = setup($, on, { answers: cases.map(() => OPEN) })
+
+  await start()
+
+  for (const { summary, shown } of cases) {
+    setRows(review([{ file: 'a.ts', summary }]))
+    await run()
+
+    // The file is below the title, or first when there is no title.
+    expect((await cards()).at(-1)?.filter(line => line !== 'a.ts'), summary).toEqual(shown)
   }
 })
 
@@ -395,15 +749,15 @@ test('after a choice, the card folds to one line with the choice', async ($, on)
   await run()
   expect(await cards()).toEqual([
     ['1 of 3 · skipped · One-item carts lose the discount'],
-    ['2 of 3 · saved for later · src/util.js'],
-    ['3 of 3 · saved to comment · src/api.js:7'],
+    [`2 of 3 · saved for later · ${T2}`],
+    [`3 of 3 · saved to comment · ${T3}`],
   ])
 })
 
 test('after Explain more or a typed question, the issue gets a new card below the answer of Claude', async ($, on) => {
   const { cards, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers: ['Explain more', 'why?', OPEN] })
-  const explained = ['1 of 2 · explained below · src/cart.js:42']
-  const answered = ['1 of 2 · answered below · src/cart.js:42']
+  const explained = [`1 of 2 · explained below · ${T1}`]
+  const answered = [`1 of 2 · answered below · ${T1}`]
 
   await start()
   await run()
@@ -416,7 +770,7 @@ test('after Explain more or a typed question, the issue gets a new card below th
   expect(await cards()).toEqual([
     explained,
     answered,
-    ['● important', '  src/cart.js:42', F1.summary, 'How it fails', F1.failure_scenario],
+    [`● important  ${T1}`, '  src/cart.js:42', 'How it fails', F1.failure_scenario],
   ])
 })
 
@@ -427,9 +781,9 @@ test('Esc or an empty answer folds the card of the issue where the walk stopped'
   await run()
   await run()
   expect(await cards()).toEqual([
-    ['1 of 3 · skipped · src/cart.js:42'],
-    ['2 of 3 · stopped here · src/util.js'],
-    ['1 of 3 · stopped here · src/cart.js:42'],
+    [`1 of 3 · skipped · ${T1}`],
+    [`2 of 3 · stopped here · ${T2}`],
+    [`1 of 3 · stopped here · ${T1}`],
   ])
 })
 
@@ -443,7 +797,7 @@ test('a question that Claude did not get keeps the card of the issue', async ($,
   await start()
   await run()
   expect(asked.map(({ question }) => question)).toEqual([ASK, ASK])
-  expect(await cards()).toEqual([['● important', '  src/cart.js:42', F1.summary, 'How it fails', F1.failure_scenario]])
+  expect(await cards()).toEqual([[`● important  ${T1}`, '  src/cart.js:42', 'How it fails', F1.failure_scenario]])
 })
 
 test('each card has a row of its own, also after the mod loads again', async ($, on) => {
@@ -473,7 +827,7 @@ test('a /issue-by-issue that comes while the old walk places its card gets the o
   await start()
   await run()
   expect(asked).toHaveLength(1)
-  expect((await cards()).map(([first]) => first)).toEqual(['1 of 2 · stopped here · src/cart.js:42', '● important'])
+  expect((await cards()).map(([first]) => first)).toEqual([`1 of 2 · stopped here · ${T1}`, `● important  ${T1}`])
 })
 
 test('control characters in the text of a review do not hide the card', async ($, on) => {

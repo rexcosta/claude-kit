@@ -73,11 +73,14 @@ const isStart = ({ role, text, toolUses }: SessionMessage) =>
   (role === 'user' && /^\/code-review(?:\s|$)/.test(text)) ||
   toolUses.some(({ tool, input, isError }) => tool === 'Skill' && input.skill === 'code-review' && isError !== true)
 
-// The issues of the last /code-review in the transcript. A review in the terminal gives them in the message at its end;
+// What the rows of a conversation say of its reviews: the last one, and the agents that gave issues, by ID.
+export type Reviews = { last: Found; listed: ReadonlySet<string> }
+
+// The reviews in the transcript. A review in the terminal gives them in the message at its end;
 // in other apps, Claude gives them to the ReportFindings tool. The last review counts also when it has no issues to
-// show: an older review does not come back.
-export const lastFindings = (rows: readonly SessionMessage[]): Found => {
-  let last: Found = { kind: 'none' }
+// show: an older review does not come back. before is what the rows said that a /compact took away.
+export const reviewsIn = (rows: readonly SessionMessage[], before?: Reviews): Reviews => {
+  let last: Found = before?.last ?? { kind: 'none' }
   // The agents of the reviews that ended, by ID, and whether they gave issues.
   const ends = new Map<string, boolean>()
 
@@ -89,11 +92,13 @@ export const lastFindings = (rows: readonly SessionMessage[]): Found => {
     for (const { id, result } of row.role === 'user' ? reviewEnds(row.text) : []) {
       const found: Found = result === undefined ? { kind: 'stopped' } : read(issuesIn(result))
       const hasIssues = found.kind === 'found' && found.findings.length > 0
+      // The answer of an agent whose review a /compact took away, with no newer review since.
+      const isOld = last === before?.last && before.listed.has(id)
 
       // An agent ends again after each question of the person, and its answer can quote an issue. Thus, its first issues
       // stay. An end with no issues counts only once for each agent, and it never hides a list: two reviews can run at
       // the same time.
-      if (hasIssues ? ends.get(id) !== true : !ends.has(id) && last.kind !== 'found') {
+      if (hasIssues ? ends.get(id) !== true && !isOld : !ends.has(id) && last.kind !== 'found') {
         last = found
       }
 
@@ -105,7 +110,9 @@ export const lastFindings = (rows: readonly SessionMessage[]): Found => {
     }
   }
 
-  return last
+  const listed = [...ends].filter(([, hasIssues]) => hasIssues).map(([id]) => id)
+
+  return { last, listed: new Set([...(before?.listed ?? []), ...listed]) }
 }
 
 // A longer sentence is no title.

@@ -1,7 +1,8 @@
 import type { Register, SessionMessage } from 'claude-code'
 
 import { cardOf, drawCard } from './card'
-import { lastFindings } from './findings'
+import { reviewsIn } from './findings'
+import type { Reviews } from './findings'
 import {
   cannotRead,
   NO_ISSUES,
@@ -12,10 +13,16 @@ import {
   started,
   UNREADABLE,
 } from './texts'
-import { resume, startWalk } from './walk'
+import { resume, startWalk, turnStarted } from './walk'
 
 // Whether a person is at the prompt: only then can the dialog ask. A reload of the module runs session.start again.
 let isInteractive = false
+
+// The reviews of a conversation before its last /compact, which puts a summary in the place of their rows. A /clear gives
+// the session another ID, and a reload of the module drops them.
+let compacted: { sessionId: string; reviews: Reviews } | undefined
+
+const before = (sessionId: string) => (compacted?.sessionId === sessionId ? compacted.reviews : undefined)
 
 // The answer of the command when the last review has no list of issues.
 const NO_LIST = { none: NO_REVIEW, running: REVIEW_RUNNING, stopped: REVIEW_STOPPED, unreadable: UNREADABLE }
@@ -38,15 +45,33 @@ export const register: Register = on => {
     return card === undefined ? next(e) : drawCard($.ui.resolve(e), card, e.viewport?.columns)
   })
 
-  // A subagent's turn can end while Claude explains: only the end of the main conversation's turn counts.
-  on('turn.complete', async ($, e, next) => {
-    const result = await next(e)
-
+  // A subagent has turns too: only those of the main conversation can answer a question of the dialog.
+  on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      resume($)
+      turnStarted(e.turnId, e.text)
     }
 
-    return result
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    try {
+      return await next(e)
+    } finally {
+      if (e.agentId === undefined) {
+        resume($, e.turnId)
+      }
+    }
+  })
+
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      const sessionId = await $.session.id()
+
+      compacted = { sessionId, reviews: reviewsIn(e.messages, before(sessionId)) }
+    }
+
+    return next(e)
   })
 
   on('command.run', { command: 'issue-by-issue' }, async $ => {
@@ -61,7 +86,7 @@ export const register: Register = on => {
       return { text: cannotRead(rows.deny) }
     }
 
-    const found = lastFindings(rows)
+    const found = reviewsIn(rows, before(await $.session.id())).last
 
     if (found.kind !== 'found') {
       return { text: NO_LIST[found.kind] }

@@ -29,6 +29,11 @@ export const CHOICES = ['Skip', 'Save for later', 'Save to comment', 'Explain mo
 
 export type Choice = (typeof CHOICES)[number]
 
+// The engine refuses a drawing with a control character that is not a tab or a newline, as in a color code that a review
+// quotes. Then the row is empty, and the dialog under it asks about an issue that nobody sees.
+export const printable = (text: string) =>
+  text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+
 const SEVERITY = { important: 'important', pre_existing: 'pre-existing', nit: 'nit' } as const
 
 const OUTCOME = { fixed: 'fixed', skipped: 'skipped', no_change_needed: 'no change needed' } as const
@@ -78,6 +83,11 @@ export const STOPPED = 'stopped here'
 export const foldedLine = (finding: Finding, i: number, n: number, end: string) =>
   `${header(i, n)} · ${end} · ${partsOf(finding).title ?? place(finding)}`
 
+// The line of a walk that a new one replaced: i is the issue that it asked about.
+export const replaced = (i: number, n: number, choices: number) =>
+  `The previous /issue-by-issue stopped at ${header(i, n)}. ` +
+  (choices === 1 ? 'Its 1 choice was not kept.' : `Its ${choices} choices were not kept.`)
+
 export type Counts = { total: number; skipped: number; later: number; comment: number; notLooked: number }
 
 export const countsLine = ({ total, skipped, later, comment, notLooked }: Counts) =>
@@ -123,16 +133,39 @@ export const endPrompt = (comments: readonly Numbered[], later: readonly Numbere
     ...(later.length === 0 ? [] : [`Issues I saved for later (no action now):\n${list(later)}`]),
   ].join('\n\n')
 
-// The list for later as the person sees it, and as Claude reads it.
-export const laterNotice = (later: readonly Numbered[]) => `Saved for later by /issue-by-issue:\n${list(later)}`
-
+// The issues saved for later, as Claude reads them.
 export const laterForClaude = (later: readonly Numbered[]) =>
   `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${list(later)}`
 
-// The choices as a notice, when the prompt of the end did not enter: they are not lost.
-export const endNotSent = (comments: readonly Numbered[], later: readonly Numbered[]) =>
+// The choices as Claude reads them when the prompt of the end did not enter: the person can still ask for the comments.
+export const endForClaude = (comments: readonly Numbered[], later: readonly Numbered[]) =>
   [
-    'Claude did not get the end of /issue-by-issue. Your choices:',
-    ...(comments.length === 0 ? [] : [`Saved to comment:\n${list(comments)}`]),
-    ...(later.length === 0 ? [] : [`Saved for later:\n${list(later)}`]),
+    'The user went through the issues of the last code review with /issue-by-issue. Do nothing with them now.',
+    `Issues the user saved to comment:\n${list(comments)}`,
+    `When the user asks for the comments, these are their rules: "${COMMENT_RULES}"`,
+    ...(later.length === 0 ? [] : [`Issues the user saved for later:\n${list(later)}`]),
   ].join('\n\n')
+
+// The longest text of an issue in a list for the person, who saw the whole issue on its card.
+const MAX_SHORT = 140
+
+const shortItem = ({ number, finding }: Numbered) => {
+  const { title, problem } = partsOf(finding)
+  const [first = ''] = problem.split('\n')
+  const text = title ?? (first.length > MAX_SHORT ? `${first.slice(0, MAX_SHORT - 1)}…` : first)
+
+  return printable(`${number}. ${place(finding)} · ${text}`)
+}
+
+const shortList = (heading: string, items: readonly Numbered[]) =>
+  items.length === 0 ? [] : [heading, ...items.map(shortItem)]
+
+// The issues saved for later, as the rows that the person sees. A row is one line: it cannot draw a line break.
+export const laterRows = (later: readonly Numbered[]) => shortList('Saved for later:', later)
+
+// The choices as the person sees them when the prompt of the end did not enter: they are not lost.
+export const endNotSentRows = (comments: readonly Numbered[], later: readonly Numbered[]) => [
+  'Claude did not get the prompt for the comments. To continue, ask Claude to write them.',
+  ...shortList('Saved to comment:', comments),
+  ...shortList('Saved for later:', later),
+]

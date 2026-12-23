@@ -43,7 +43,7 @@ claude plugin install issue-by-issue --marketplace rexcosta/claude-kit
 
 2. After the end of the code review, type `/issue-by-issue` in the same session.
 
-   NOTE: The command uses the result of the last `/code-review` in the session. If there is no result, the command shows the cause. With `--fix` or `--comment`, a code review can give a result without a list of the issues. Then the command cannot show the issues.
+   NOTE: The command uses the result of the last `/code-review` in the session, also after a `/compact`. If you start the session again after a `/compact`, the command cannot find a code review that is before the `/compact`. If there is no result, the command shows the cause. With `--fix` or `--comment`, a code review can give a result without a list of the issues. Then the command cannot show the issues.
 
 3. The command shows the first issue as a card. The card gives this information:
    - The type of the issue, if the review gives it: `important`, `pre-existing`, or `nit`. Each type has a different color.
@@ -106,11 +106,13 @@ After the last issue, or after `Esc`, the command does these steps:
 
    NOTE: Claude adds no comment to the PR until you tell Claude to add the comments. If the code review was not of a PR, Claude gives you the text of each comment.
 
-4. If you selected `Save for later` for one or more issues, the session shows the list of these issues. Claude can read the list. For example, you can type "Correct the issues that I saved for later".
+   NOTE: If Claude does not get the issues, the command shows the list of your selections. Then you can tell Claude to write the comments.
+
+4. If you selected `Save for later` for one or more issues, the command shows the list of these issues. For each issue, the list gives the file, the line, and the title. Claude can read all the information of the issues. For example, you can type "Correct the issues that I saved for later".
 
    NOTE: The list stays in the session. If you start the session again with `claude --resume`, the list is in the session.
 
-If you type `/issue-by-issue` again, the command starts again at the first issue of the last review.
+If you type `/issue-by-issue` again, the command starts again at the first issue of the last review. If you do this before the last issue, the command does not keep your selections. A line tells you this.
 
 The command operates only in a session in the terminal, because you select the items in a dialog. It does not operate with `claude -p`.
 

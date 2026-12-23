@@ -2,7 +2,7 @@ import type { Elements, EngineInterface, RenderElement } from 'claude-code'
 
 import { partsOf } from './findings'
 import type { Finding } from './findings'
-import { FIX, foldedLine, HOW_IT_FAILS, severityOf, where } from './texts'
+import { FIX, foldedLine, HOW_IT_FAILS, printable, severityOf, where } from './texts'
 
 // An issue as a card in the transcript, above its dialog: the dialog draws plain text only.
 export type Card = {
@@ -59,10 +59,6 @@ export function foldCard($: EngineInterface, id: string | undefined, end: string
 
 // Every plugin hears the rows of all: a row of another one has no card here.
 export const cardOf = (id: string) => cards.get(id)
-
-// The engine refuses a drawing with a control character that is not a tab or a newline, as in a color code that a review
-// quotes. Then the row is empty, and the dialog under it asks about an issue that nobody sees.
-const printable = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
 
 // columns is the width of the surface, when it says so.
 export const drawCard = (

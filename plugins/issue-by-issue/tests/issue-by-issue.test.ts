@@ -89,6 +89,8 @@ type Options = {
   // What the person answers in each dialog, in order: a label, typed text, null for Esc, or OPEN.
   answers?: (string | null | typeof OPEN)[]
   isPromptDropped?: boolean
+  // Whether the engine gives an error for each prompt.
+  isPromptFailed?: boolean
   // What the engine says to a row for a card: it draws the row, it does not, or a hook above the mod refuses it.
   rowAnswer?: 'drawn' | 'not drawn' | 'refused'
   // Runs while the engine places the first row.
@@ -132,10 +134,12 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   const lines: string[] = []
   const commands: string[] = []
   const prompts: string[] = []
+  const origins: unknown[] = []
   const asked: { question: string; header: string; options: string[] }[] = []
   const rowIds: string[] = []
   const answers = [...(options.answers ?? [])]
   let rows: Rows = options.rows ?? []
+  let sessionId = 's1'
   const clock = mock.clock(on)
   const session = mock.session(on)
 
@@ -151,6 +155,10 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.messages', () => ({ value: rows }))
+  on('session.id', () => ({ value: sessionId }))
+  // The engine puts a summary in the place of the conversation.
+  on('session.compact', () => ({ messages: [said('This session is being continued from a previous conversation.')] }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
     const [first] = e.questions
@@ -192,6 +200,11 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   })
   on('prompt.submit', (_, e) => {
     prompts.push(e.text)
+    origins.push(e.origin)
+
+    if (options.isPromptFailed) {
+      throw new Error('no prompt here')
+    }
 
     return options.isPromptDropped ? { drop: 'refused' } : { text: e.text }
   })
@@ -207,21 +220,43 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
     return text ?? ''
   }
 
-  // The end of a turn of Claude: of the main conversation, or of a subagent with agentId.
-  const endTurn = async ({ agentId, isAborted = false }: { agentId?: string; isAborted?: boolean } = {}) => {
+  const startTurn = (turnId: string, text: string, agentId?: string) =>
+    $.turn.start({ turnId, text, ...(agentId === undefined ? {} : { agentId }) })
+
+  // The end of a turn that started: of the main conversation, or of a subagent with agentId.
+  const completeTurn = async (turnId: string, { agentId, isAborted = false }: { agentId?: string; isAborted?: boolean } = {}) => {
     await $.turn.complete({
       answer: '',
       durationMs: 1,
       isAborted,
-      turnId: 't',
+      turnId,
       reason: isAborted ? 'aborted' : 'answer',
       ...(agentId === undefined ? {} : { agentId }),
     })
     await clock.settle()
   }
 
+  // A whole turn of Claude. It starts with the last prompt of the mod, unless a test gives another text.
+  const endTurn = async ({ text = prompts.at(-1) ?? '', ...end }: { text?: string; agentId?: string; isAborted?: boolean } = {}) => {
+    await startTurn('t', text, end.agentId)
+    await completeTurn('t', end)
+  }
+
   const setRows = (next: Rows) => {
     rows = next
+  }
+
+  // A /compact: rest is what the conversation keeps, or gets, after the summary.
+  const compact = async (...rest: SessionMessage[]) => {
+    const { messages = [] } = await $.session.compact({ trigger: 'manual', messages: Array.isArray(rows) ? rows : [] })
+
+    rows = [...messages, ...rest]
+  }
+
+  // A /clear: an empty conversation, in a session with another ID.
+  const clear = () => {
+    rows = []
+    sessionId = 's2'
   }
 
   // A row as a terminal of that many columns draws it, or a surface that did not measure its width.
@@ -249,7 +284,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   }
 
   return {
-    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, endTurn, setRows, mountRow, cards,
+    lines, commands, prompts, origins, asked, rowIds, appended: session.appended, clock, start, run, startTurn, completeTurn, endTurn, setRows, compact, clear, mountRow, cards,
   }
 }
 
@@ -592,6 +627,68 @@ test('the last review counts, from the message at its end or from ReportFindings
 
   setRows([ended(listOf(F1, F2)), ...review([F1])])
   expect(await run()).toBe('1 issue from the last review')
+})
+
+test('after a /compact, the last review is still there, also after a second one', async ($, on) => {
+  const { start, run, compact } = setup($, on, { rows: [said('/code-review medium'), ended(listOf(F1, F2))] })
+
+  await start()
+  await compact()
+  expect(await run()).toBe('2 issues from the last review')
+
+  await compact()
+  expect(await run()).toBe('2 issues from the last review')
+})
+
+test('after a /compact, a newer review counts, and a later answer of the old one does not', async ($, on) => {
+  const { start, run, compact, setRows } = setup($, on, { rows: [said('/code-review medium'), ended(listOf(F1, F2))] })
+
+  await start()
+  await compact(ended(listOf(F3)), ended('It fails for each cart.'))
+  expect(await run()).toBe('2 issues from the last review')
+
+  setRows([said('/code-review low')])
+  expect(await run()).toBe(RUNNING)
+
+  setRows([said('/code-review low'), ended(listOf(F3), { id: 'a2' })])
+  expect(await run()).toBe('1 issue from the last review')
+})
+
+test('a review that runs during a /compact counts at its end', async ($, on) => {
+  const { start, run, compact } = setup($, on, { rows: [said('/code-review medium')] })
+
+  await start()
+  await compact()
+  expect(await run()).toBe(RUNNING)
+
+  await compact(ended(listOf(F1)))
+  expect(await run()).toBe('1 issue from the last review')
+})
+
+test('after a /compact that keeps the last messages, the review in them counts', async ($, on) => {
+  const rows = [said('/code-review medium'), ended(listOf(F1, F2))]
+  const { start, run, compact } = setup($, on, { rows })
+
+  await start()
+  await compact(...rows)
+  expect(await run()).toBe('2 issues from the last review')
+})
+
+test('after a /clear, no review comes back', async ($, on) => {
+  const { start, run, compact, clear } = setup($, on, { rows: [said('/code-review medium'), ended(listOf(F1))] })
+
+  await start()
+  await compact()
+  clear()
+  expect(await run()).toBe('No /code-review result in this session. Run /code-review first, then /issue-by-issue.')
+})
+
+test('the /compact of a subagent does not change the last review', async ($, on) => {
+  const { start, run } = setup($, on)
+
+  await start()
+  await $.session.compact({ agentId: 'a1', trigger: 'auto', messages: review([F1]) })
+  expect(await run()).toBe('No /code-review result in this session. Run /code-review first, then /issue-by-issue.')
 })
 
 test('the end of another agent is no review, and two ends can come in one message', async ($, on) => {
@@ -985,6 +1082,14 @@ test('a typed answer goes to Claude as a question about the issue', async ($, on
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
 })
 
+test('a typed word that each object has is a question, not a choice', async ($, on) => {
+  const { prompts, start, run } = setup($, on, { rows: review([F1]), answers: ['toString'] })
+
+  await start()
+  await run()
+  expect(prompts[0]).toStartWith('About issue 1 of 1 of the last code review: toString')
+})
+
 test('the prompts tell Claude to change no file and to leave the choice to the dialog', async ($, on) => {
   const answers = ['Explain more', 'why?', 'Skip', 'Skip']
   const { prompts, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
@@ -1022,6 +1127,49 @@ test("the end of a subagent's turn does not bring the dialog back", async ($, on
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
 })
 
+test('a turn that ran already when the person asked does not bring the dialog back at its end', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, prompts, start, run, startTurn, completeTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await startTurn('before', 'Check the cart')
+  await run()
+  await completeTurn('before')
+  expect(asked).toHaveLength(1)
+
+  await startTurn('mine', prompts[0] ?? '')
+  await completeTurn('mine')
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('the message of a background agent does not bring the dialog back, before or during the answer', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, prompts, start, run, startTurn, completeTurn } = setup($, on, { rows: review([F1, F2]), answers })
+  const { text } = ended('done')
+
+  await start()
+  await run()
+  await startTurn('agent 1', text)
+  await completeTurn('agent 1')
+  await startTurn('mine', prompts[0] ?? '')
+  await startTurn('agent 2', text)
+  await completeTurn('agent 2')
+  expect(asked).toHaveLength(1)
+
+  await completeTurn('mine')
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('the dialog comes back also when another plugin changed the words of the question', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  await endTurn({ text: 'Tell me more about the first issue.' })
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
 test('a refused prompt brings the same issue back at once', async ($, on) => {
   const answers = ['Explain more', 'Skip', 'Skip']
   const { asked, lines, prompts, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
@@ -1031,6 +1179,31 @@ test('a refused prompt brings the same issue back at once', async ($, on) => {
   expect(prompts).toHaveLength(1)
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
   expect(lines[0]).toBe('Claude did not get the question. Choose again.')
+})
+
+test('a prompt that gives an error brings the same issue back at once', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, lines, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptFailed: true })
+
+  await start()
+  await run()
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+  expect(lines[0]).toBe('Claude did not get the question. Choose again.')
+})
+
+test('each prompt goes to Claude as the words of the person', async ($, on) => {
+  const answers = ['Explain more', 'why?', 'Save to comment']
+  const { origins, start, run, endTurn } = setup($, on, { rows: review([F1]), answers })
+
+  await start()
+  await run()
+  await endTurn()
+  await endTurn()
+  expect(origins).toHaveLength(3)
+
+  for (const origin of origins) {
+    expect(origin).toMatchObject({ kind: 'plugin', name: 'issue-by-issue', asUser: true })
+  }
 })
 
 test('a new /issue-by-issue while Claude answers starts again, and the old walk stays closed', async ($, on) => {
@@ -1043,6 +1216,30 @@ test('a new /issue-by-issue while Claude answers starts again, and the old walk 
   await endTurn()
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
   expect(lines).toEqual(['2 issues · 2 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
+})
+
+test('a new /issue-by-issue says that the choices of the open walk are not kept', async ($, on) => {
+  const answers: Options['answers'] = ['Skip', 'Explain more', OPEN]
+  const { lines, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  await run()
+  expect(lines).toEqual(['The previous /issue-by-issue stopped at 2 of 3. Its 1 choice was not kept.'])
+})
+
+test('two choices that are not kept are choices, and a walk that ended loses none', async ($, on) => {
+  const answers: Options['answers'] = ['Skip', 'Save for later', 'Explain more', 'Skip', 'Skip', 'Skip', OPEN]
+  const { lines, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  await run()
+  await run()
+  expect(lines).toEqual([
+    'The previous /issue-by-issue stopped at 3 of 3. Its 2 choices were not kept.',
+    '3 issues · 3 skipped · 0 saved for later · 0 saved to comment · 0 not looked at',
+  ])
 })
 
 const ITEM_1 = `1. src/cart.js:42 · ${F1.summary}\n   How it fails: ${F1.failure_scenario}`
@@ -1087,19 +1284,37 @@ test('with comments, the issues saved for later go in the same prompt', async ($
   expect(appended()).toEqual([])
 })
 
-test('issues saved for later with no comments go into the session as a notice and as a row for Claude, with no turn', async ($, on) => {
-  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save for later', 'Skip'] })
+test('issues saved for later with no comments show as a short list, and go to Claude as a row, with no turn', async ($, on) => {
+  const { lines, prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers: ['Save for later', 'Skip'] })
 
   await start()
   await run()
   expect(prompts).toEqual([])
+  expect(lines.slice(1)).toEqual(['Saved for later:', `1. src/cart.js:42 · ${T1}`])
   expect(rowsOf(appended)).toEqual([
-    { type: 'system', text: `Saved for later by /issue-by-issue:\n${ITEM_1}` },
     {
       type: 'user',
       text: `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${ITEM_1}`,
     },
   ])
+})
+
+test('the list for later has no control characters', async ($, on) => {
+  const colored = { ...F1, summary: 'The \u001b[31mtotal\u001b[0m skips the discount.' }
+  const { lines, start, run } = setup($, on, { rows: review([colored]), answers: ['Save for later'] })
+
+  await start()
+  await run()
+  expect(lines[2]).toBe('1. src/cart.js:42 · The [31mtotal[0m skips the discount')
+})
+
+test('an issue with no title shows in the list with the start of its problem', async ($, on) => {
+  const long = { ...F1, summary: `${'The total skips the discount and '.repeat(10)}more.\nSecond line.` }
+  const { lines, start, run } = setup($, on, { rows: review([long]), answers: ['Save for later'] })
+
+  await start()
+  await run()
+  expect(lines[2]).toBe(`1. src/cart.js:42 · ${long.summary.slice(0, 139)}…`)
 })
 
 test('the lists keep the numbers and the order of the review', async ($, on) => {
@@ -1122,31 +1337,39 @@ test('after Esc, the end still gives the comments of the issues before it', asyn
   expect(prompts[0]).not.toContain(F2.summary)
 })
 
-test('when the end prompt does not enter, the choices stay in the session as a notice', async ($, on) => {
+test('when the end prompt does not enter, the person sees the choices, and Claude can read them later', async ($, on) => {
   const answers = ['Save to comment', 'Save for later']
-  const { prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
+  const { lines, prompts, appended, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
 
   await start()
   await run()
   expect(prompts).toHaveLength(1)
-  expect(rowsOf(appended)).toEqual([
-    {
-      type: 'system',
-      text: `Claude did not get the end of /issue-by-issue. Your choices:\n\nSaved to comment:\n${ITEM_1}\n\nSaved for later:\n${ITEM_2}`,
-    },
-    {
-      type: 'user',
-      text: `The user saved these issues of the last code review for later, with /issue-by-issue. Do nothing with them now:\n${ITEM_2}`,
-    },
+  expect(lines.slice(1)).toEqual([
+    'Claude did not get the prompt for the comments. To continue, ask Claude to write them.',
+    'Saved to comment:',
+    `1. src/cart.js:42 · ${T1}`,
+    'Saved for later:',
+    `2. src/util.js · ${T2}`,
   ])
+
+  const [row, ...others] = rowsOf(appended)
+
+  expect(others).toEqual([])
+  expect(row?.type).toBe('user')
+  expect(row?.text).toStartWith('The user went through the issues of the last code review with /issue-by-issue. Do nothing with them now.')
+  expect(row?.text).toContain(`Issues the user saved to comment:\n${ITEM_1}`)
+  expect(row?.text).toContain('only after I say yes')
+  expect(row?.text).toEndWith(`Issues the user saved for later:\n${ITEM_2}`)
 })
 
 test('a /issue-by-issue typed while Claude answers closes the old walk before its dialog opens again', async ($, on) => {
   const answers = ['Explain more', 'Skip', 'Save to comment']
-  const { asked, lines, clock, start, run } = setup($, on, { rows: review([F1, F2]), answers })
+  const { asked, lines, prompts, clock, start, run, startTurn } = setup($, on, { rows: review([F1, F2]), answers })
 
   await start()
   await run()
+
+  await startTurn('t', prompts[0] ?? '')
 
   // The engine runs a command that the person typed during a turn only after the turn ends.
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })

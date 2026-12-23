@@ -136,6 +136,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   const rowIds: string[] = []
   const answers = [...(options.answers ?? [])]
   let rows: Rows = options.rows ?? []
+  let sessionId = 's1'
   const clock = mock.clock(on)
   const session = mock.session(on)
 
@@ -151,6 +152,9 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.messages', () => ({ value: rows }))
+  on('session.id', () => ({ value: sessionId }))
+  // The engine puts a summary in the place of the conversation.
+  on('session.compact', () => ({ messages: [said('This session is being continued from a previous conversation.')] }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
@@ -234,6 +238,19 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
     rows = next
   }
 
+  // A /compact: rest is what the conversation keeps, or gets, after the summary.
+  const compact = async (...rest: SessionMessage[]) => {
+    const { messages = [] } = await $.session.compact({ trigger: 'manual', messages: Array.isArray(rows) ? rows : [] })
+
+    rows = [...messages, ...rest]
+  }
+
+  // A /clear: an empty conversation, in a session with another ID.
+  const clear = () => {
+    rows = []
+    sessionId = 's2'
+  }
+
   // A row as a terminal of that many columns draws it, or a surface that did not measure its width.
   const mountRow = (id: string, columns?: number) =>
     $.ui.mount({
@@ -259,7 +276,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   }
 
   return {
-    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, startTurn, completeTurn, endTurn, setRows, mountRow, cards,
+    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, startTurn, completeTurn, endTurn, setRows, compact, clear, mountRow, cards,
   }
 }
 
@@ -602,6 +619,68 @@ test('the last review counts, from the message at its end or from ReportFindings
 
   setRows([ended(listOf(F1, F2)), ...review([F1])])
   expect(await run()).toBe('1 issue from the last review')
+})
+
+test('after a /compact, the last review is still there, also after a second one', async ($, on) => {
+  const { start, run, compact } = setup($, on, { rows: [said('/code-review medium'), ended(listOf(F1, F2))] })
+
+  await start()
+  await compact()
+  expect(await run()).toBe('2 issues from the last review')
+
+  await compact()
+  expect(await run()).toBe('2 issues from the last review')
+})
+
+test('after a /compact, a newer review counts, and a later answer of the old one does not', async ($, on) => {
+  const { start, run, compact, setRows } = setup($, on, { rows: [said('/code-review medium'), ended(listOf(F1, F2))] })
+
+  await start()
+  await compact(ended(listOf(F3)), ended('It fails for each cart.'))
+  expect(await run()).toBe('2 issues from the last review')
+
+  setRows([said('/code-review low')])
+  expect(await run()).toBe(RUNNING)
+
+  setRows([said('/code-review low'), ended(listOf(F3), { id: 'a2' })])
+  expect(await run()).toBe('1 issue from the last review')
+})
+
+test('a review that runs during a /compact counts at its end', async ($, on) => {
+  const { start, run, compact } = setup($, on, { rows: [said('/code-review medium')] })
+
+  await start()
+  await compact()
+  expect(await run()).toBe(RUNNING)
+
+  await compact(ended(listOf(F1)))
+  expect(await run()).toBe('1 issue from the last review')
+})
+
+test('after a /compact that keeps the last messages, the review in them counts', async ($, on) => {
+  const rows = [said('/code-review medium'), ended(listOf(F1, F2))]
+  const { start, run, compact } = setup($, on, { rows })
+
+  await start()
+  await compact(...rows)
+  expect(await run()).toBe('2 issues from the last review')
+})
+
+test('after a /clear, no review comes back', async ($, on) => {
+  const { start, run, compact, clear } = setup($, on, { rows: [said('/code-review medium'), ended(listOf(F1))] })
+
+  await start()
+  await compact()
+  clear()
+  expect(await run()).toBe('No /code-review result in this session. Run /code-review first, then /issue-by-issue.')
+})
+
+test('the /compact of a subagent does not change the last review', async ($, on) => {
+  const { start, run } = setup($, on)
+
+  await start()
+  await $.session.compact({ agentId: 'a1', trigger: 'auto', messages: review([F1]) })
+  expect(await run()).toBe('No /code-review result in this session. Run /code-review first, then /issue-by-issue.')
 })
 
 test('the end of another agent is no review, and two ends can come in one message', async ($, on) => {

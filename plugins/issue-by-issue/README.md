@@ -43,7 +43,7 @@ claude plugin install issue-by-issue --marketplace rexcosta/claude-kit
 
 2. After the end of the code review, type `/issue-by-issue` in the same session.
 
-   NOTE: The command uses the result of the last `/code-review` in the session. If there is no result, the command shows the cause. With `--fix` or `--comment`, a code review can give a result without a list of the issues. Then the command cannot show the issues.
+   NOTE: The command uses the result of the last `/code-review` in the session, also after a `/compact`. If you start the session again after a `/compact`, the command cannot find a code review that is before the `/compact`. If there is no result, the command shows the cause. With `--fix` or `--comment`, a code review can give a result without a list of the issues. Then the command cannot show the issues.
 
 3. The command shows the first issue as a card. The card gives this information:
    - The type of the issue, if the review gives it: `important`, `pre-existing`, or `nit`. Each type has a different color.

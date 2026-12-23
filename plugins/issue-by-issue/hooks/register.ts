@@ -12,7 +12,7 @@ import {
   started,
   UNREADABLE,
 } from './texts'
-import { resume, startWalk } from './walk'
+import { resume, startWalk, turnStarted } from './walk'
 
 // Whether a person is at the prompt: only then can the dialog ask. A reload of the module runs session.start again.
 let isInteractive = false
@@ -38,15 +38,23 @@ export const register: Register = on => {
     return card === undefined ? next(e) : drawCard($.ui.resolve(e), card, e.viewport?.columns)
   })
 
-  // A subagent's turn can end while Claude explains: only the end of the main conversation's turn counts.
-  on('turn.complete', async ($, e, next) => {
-    const result = await next(e)
-
+  // A subagent has turns too: only those of the main conversation can answer a question of the dialog.
+  on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      resume($)
+      turnStarted(e.turnId, e.text)
     }
 
-    return result
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    try {
+      return await next(e)
+    } finally {
+      if (e.agentId === undefined) {
+        resume($, e.turnId)
+      }
+    }
   })
 
   on('command.run', { command: 'issue-by-issue' }, async $ => {

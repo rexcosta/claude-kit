@@ -151,6 +151,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.messages', () => ({ value: rows }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
     const [first] = e.questions
@@ -207,17 +208,26 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
     return text ?? ''
   }
 
-  // The end of a turn of Claude: of the main conversation, or of a subagent with agentId.
-  const endTurn = async ({ agentId, isAborted = false }: { agentId?: string; isAborted?: boolean } = {}) => {
+  const startTurn = (turnId: string, text: string, agentId?: string) =>
+    $.turn.start({ turnId, text, ...(agentId === undefined ? {} : { agentId }) })
+
+  // The end of a turn that started: of the main conversation, or of a subagent with agentId.
+  const completeTurn = async (turnId: string, { agentId, isAborted = false }: { agentId?: string; isAborted?: boolean } = {}) => {
     await $.turn.complete({
       answer: '',
       durationMs: 1,
       isAborted,
-      turnId: 't',
+      turnId,
       reason: isAborted ? 'aborted' : 'answer',
       ...(agentId === undefined ? {} : { agentId }),
     })
     await clock.settle()
+  }
+
+  // A whole turn of Claude. It starts with the last prompt of the mod, unless a test gives another text.
+  const endTurn = async ({ text = prompts.at(-1) ?? '', ...end }: { text?: string; agentId?: string; isAborted?: boolean } = {}) => {
+    await startTurn('t', text, end.agentId)
+    await completeTurn('t', end)
   }
 
   const setRows = (next: Rows) => {
@@ -249,7 +259,7 @@ const setup = ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], options:
   }
 
   return {
-    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, endTurn, setRows, mountRow, cards,
+    lines, commands, prompts, asked, rowIds, appended: session.appended, clock, start, run, startTurn, completeTurn, endTurn, setRows, mountRow, cards,
   }
 }
 
@@ -1022,6 +1032,49 @@ test("the end of a subagent's turn does not bring the dialog back", async ($, on
   expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
 })
 
+test('a turn that ran already when the person asked does not bring the dialog back at its end', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, prompts, start, run, startTurn, completeTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await startTurn('before', 'Check the cart')
+  await run()
+  await completeTurn('before')
+  expect(asked).toHaveLength(1)
+
+  await startTurn('mine', prompts[0] ?? '')
+  await completeTurn('mine')
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('the message of a background agent does not bring the dialog back, before or during the answer', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, prompts, start, run, startTurn, completeTurn } = setup($, on, { rows: review([F1, F2]), answers })
+  const { text } = ended('done')
+
+  await start()
+  await run()
+  await startTurn('agent 1', text)
+  await completeTurn('agent 1')
+  await startTurn('mine', prompts[0] ?? '')
+  await startTurn('agent 2', text)
+  await completeTurn('agent 2')
+  expect(asked).toHaveLength(1)
+
+  await completeTurn('mine')
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
+test('the dialog comes back also when another plugin changed the words of the question', async ($, on) => {
+  const answers = ['Explain more', 'Skip', 'Skip']
+  const { asked, start, run, endTurn } = setup($, on, { rows: review([F1, F2]), answers })
+
+  await start()
+  await run()
+  await endTurn({ text: 'Tell me more about the first issue.' })
+  expect(asked.map(({ header }) => header)).toEqual(['1 of 2', '1 of 2', '2 of 2'])
+})
+
 test('a refused prompt brings the same issue back at once', async ($, on) => {
   const answers = ['Explain more', 'Skip', 'Skip']
   const { asked, lines, prompts, start, run } = setup($, on, { rows: review([F1, F2]), answers, isPromptDropped: true })
@@ -1143,10 +1196,12 @@ test('when the end prompt does not enter, the choices stay in the session as a n
 
 test('a /issue-by-issue typed while Claude answers closes the old walk before its dialog opens again', async ($, on) => {
   const answers = ['Explain more', 'Skip', 'Save to comment']
-  const { asked, lines, clock, start, run } = setup($, on, { rows: review([F1, F2]), answers })
+  const { asked, lines, prompts, clock, start, run, startTurn } = setup($, on, { rows: review([F1, F2]), answers })
 
   await start()
   await run()
+
+  await startTurn('t', prompts[0] ?? '')
 
   // The engine runs a command that the person typed during a turn only after the turn ends.
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })

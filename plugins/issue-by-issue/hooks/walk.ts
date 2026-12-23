@@ -25,14 +25,17 @@ import type { Numbered } from './texts'
 // The choices that the walk records. Explain more and typed text ask Claude, and record nothing.
 type Pick = 'Skip' | 'Save for later' | 'Save to comment'
 
+// A question that the walk sent to Claude. turnId is the turn that answers it, once that turn started.
+type Asked = { text: string; turnId?: string }
+
 export type Walk = {
   findings: readonly Finding[]
   // The issue that the dialog asks about, from 0.
   index: number
   // One choice for each issue before index, in the order of the review.
   picks: Pick[]
-  // True while Claude answers about the issue at index.
-  isWaiting: boolean
+  // The question about the issue at index, while the walk waits for the answer of Claude.
+  asked?: Asked
   // The row of the open card, the one of the issue at index.
   card?: string
 }
@@ -105,13 +108,15 @@ async function ask($: EngineInterface, walk: Walk): Promise<void> {
 
     const isExplain = answer === 'Explain more'
     const i = walk.index + 1
+    const text = isExplain ? explainPrompt(finding, i, n) : askPrompt(finding, i, n, answer)
 
-    // Wait for the end of Claude's turn: resume() asks again about this issue then.
-    walk.isWaiting = true
+    // Wait for the end of the turn that answers: resume() asks again about this issue then. The turn can start before
+    // send() resolves.
+    walk.asked = { text }
 
     const isSent = await send(
       $,
-      isExplain ? explainPrompt(finding, i, n) : askPrompt(finding, i, n, answer),
+      text,
       isExplain ? 'Picked "Explain more" in /issue-by-issue' : 'Typed a question in /issue-by-issue',
     )
 
@@ -123,7 +128,7 @@ async function ask($: EngineInterface, walk: Walk): Promise<void> {
 
     // No turn comes for a prompt that did not enter: ask again about this issue now, under the same card.
     walk.card = card
-    walk.isWaiting = false
+    walk.asked = undefined
 
     if (walk === current) {
       $.ui.log(NOT_SENT)
@@ -144,20 +149,36 @@ async function send($: EngineInterface, text: string, consent: string): Promise<
   }
 }
 
-// The end of a turn of the main conversation: when the open walk waits for Claude, the same issue comes back.
-export function resume($: EngineInterface): void {
-  const walk = current
+// The start of a turn of the main conversation. While the open walk waits, the turn that starts with its question is the
+// one that answers it. A hook of another plugin can change the words of the question: until a turn with the question
+// comes, another turn that starts after it counts too, or the dialog would never come back. The message of a background
+// agent is no such turn.
+export function turnStarted(turnId: string, text: string): void {
+  const asked = current?.asked
 
-  if (walk === undefined || !walk.isWaiting) {
+  if (asked === undefined) {
     return
   }
 
-  walk.isWaiting = false
+  if (text.includes(asked.text) || (asked.turnId === undefined && !text.startsWith('<task-notification>'))) {
+    asked.turnId = turnId
+  }
+}
+
+// The end of a turn of the main conversation: when it answered the question of the open walk, the same issue comes back.
+export function resume($: EngineInterface, turnId: string): void {
+  const walk = current
+
+  if (walk?.asked === undefined || walk.asked.turnId !== turnId) {
+    return
+  }
+
+  walk.asked = undefined
   $.clock.after(0, () => void ask($, walk))
 }
 
 export function startWalk($: EngineInterface, findings: readonly Finding[]): void {
-  const walk: Walk = { findings, index: 0, picks: [], isWaiting: false }
+  const walk: Walk = { findings, index: 0, picks: [] }
 
   current = walk
   // A hook has a budget of seconds, and a dialog waits for a person: the dialog opens after the hook returns.

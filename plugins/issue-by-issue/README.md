@@ -110,7 +110,7 @@ After the last issue, or after `Esc`, the command does these steps:
 
    NOTE: The list stays in the session. If you start the session again with `claude --resume`, the list is in the session.
 
-If you type `/issue-by-issue` again, the command starts again at the first issue of the last review.
+If you type `/issue-by-issue` again, the command starts again at the first issue of the last review. If you do this before the last issue, the command does not keep your selections. A line tells you this.
 
 The command operates only in a session in the terminal, because you select the items in a dialog. It does not operate with `claude -p`.
 

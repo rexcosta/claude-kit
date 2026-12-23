@@ -78,6 +78,11 @@ export const STOPPED = 'stopped here'
 export const foldedLine = (finding: Finding, i: number, n: number, end: string) =>
   `${header(i, n)} · ${end} · ${partsOf(finding).title ?? place(finding)}`
 
+// The line of a walk that a new one replaced: i is the issue that it asked about.
+export const replaced = (i: number, n: number, choices: number) =>
+  `The previous /issue-by-issue stopped at ${header(i, n)}. ` +
+  (choices === 1 ? 'Its 1 choice was not kept.' : `Its ${choices} choices were not kept.`)
+
 export type Counts = { total: number; skipped: number; later: number; comment: number; notLooked: number }
 
 export const countsLine = ({ total, skipped, later, comment, notLooked }: Counts) =>

@@ -1098,6 +1098,30 @@ test('a new /issue-by-issue while Claude answers starts again, and the old walk 
   expect(lines).toEqual(['2 issues · 2 skipped · 0 saved for later · 0 saved to comment · 0 not looked at'])
 })
 
+test('a new /issue-by-issue says that the choices of the open walk are not kept', async ($, on) => {
+  const answers: Options['answers'] = ['Skip', 'Explain more', OPEN]
+  const { lines, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  await run()
+  expect(lines).toEqual(['The previous /issue-by-issue stopped at 2 of 3. Its 1 choice was not kept.'])
+})
+
+test('two choices that are not kept are choices, and a walk that ended loses none', async ($, on) => {
+  const answers: Options['answers'] = ['Skip', 'Save for later', 'Explain more', 'Skip', 'Skip', 'Skip', OPEN]
+  const { lines, start, run } = setup($, on, { rows: review([F1, F2, F3]), answers })
+
+  await start()
+  await run()
+  await run()
+  await run()
+  expect(lines).toEqual([
+    'The previous /issue-by-issue stopped at 3 of 3. Its 2 choices were not kept.',
+    '3 issues · 3 skipped · 0 saved for later · 0 saved to comment · 0 not looked at',
+  ])
+})
+
 const ITEM_1 = `1. src/cart.js:42 · ${F1.summary}\n   How it fails: ${F1.failure_scenario}`
 const ITEM_2 = `2. src/util.js · ${F2.summary}\n   How it fails: ${F2.failure_scenario}`
 const ITEM_3 = `3. src/api.js:7 · ${F3.summary}\n   How it fails: ${F3.failure_scenario}`

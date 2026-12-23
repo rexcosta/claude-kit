@@ -18,6 +18,7 @@ import {
   NOT_SENT,
   PICKED,
   question,
+  replaced,
   STOPPED,
 } from './texts'
 import type { Numbered } from './texts'
@@ -179,6 +180,10 @@ export function resume($: EngineInterface, turnId: string): void {
 
 export function startWalk($: EngineInterface, findings: readonly Finding[]): void {
   const walk: Walk = { findings, index: 0, picks: [] }
+
+  if (current !== undefined && current.picks.length > 0) {
+    $.ui.log(replaced(current.index + 1, current.findings.length, current.picks.length))
+  }
 
   current = walk
   // A hook has a budget of seconds, and a dialog waits for a person: the dialog opens after the hook returns.

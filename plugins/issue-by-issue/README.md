@@ -186,7 +186,7 @@ The command operates only in a session in the terminal, because you select the i
    ```bash
    git switch -c BRANCH-NAME
    git add plugins/issue-by-issue
-   git commit -m "issue-by-issue: DESCRIPTION OF THE CHANGE"
+   git commit -m "DESCRIPTION OF THE CHANGE"
    git push -u origin BRANCH-NAME
    ```
 

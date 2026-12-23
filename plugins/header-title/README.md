@@ -159,7 +159,7 @@ A copy of the mod can be in the `~/.claude/mods/header-title` folder. The `CLAUD
    ```bash
    git switch -c BRANCH-NAME
    git add plugins/header-title
-   git commit -m "header-title: DESCRIPTION OF THE CHANGE"
+   git commit -m "DESCRIPTION OF THE CHANGE"
    git push -u origin BRANCH-NAME
    ```
 

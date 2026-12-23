@@ -208,7 +208,7 @@ EOF
    ```bash
    git switch -c BRANCH-NAME
    git add plugins/writing-ste
-   git commit -m "writing-ste: DESCRIPTION OF THE CHANGE"
+   git commit -m "DESCRIPTION OF THE CHANGE"
    git push -u origin BRANCH-NAME
    ```
 

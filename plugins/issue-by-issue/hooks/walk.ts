@@ -1,18 +1,24 @@
 import type { EngineInterface } from 'claude-code'
 
+import { foldCard, showCard } from './card'
 import type { Finding } from './findings'
 import {
+  ANSWERED,
+  ASK,
   askPrompt,
   CHOICES,
   countsLine,
   endNotSent,
   endPrompt,
+  EXPLAINED,
   explainPrompt,
   header,
   laterForClaude,
   laterNotice,
   NOT_SENT,
+  PICKED,
   question,
+  STOPPED,
 } from './texts'
 import type { Numbered } from './texts'
 
@@ -27,6 +33,8 @@ export type Walk = {
   picks: Pick[]
   // True while Claude answers about the issue at index.
   isWaiting: boolean
+  // The row of the open card, the one of the issue at index.
+  card?: string
 }
 
 // The one open walk. A new /issue-by-issue replaces it; a reload of the module drops it.
@@ -37,40 +45,59 @@ const isPick = (answer: string): answer is Pick =>
 
 // The functions that take $ are function declarations: the engine follows $ out of a hook's file only into those.
 
+// Shows the card of the issue at walk.index and asks about it. Resolves to the answer, or undefined when the walk stops
+// there: Esc, nobody can answer, an answer that the person did not type (as when the dialog resolved while nobody was
+// there), or a new walk that replaced this one.
+async function answerTo($: EngineInterface, walk: Walk, finding: Finding): Promise<string | undefined> {
+  const i = walk.index + 1
+  const n = walk.findings.length
+
+  // A command typed during Claude's answer runs after the turn ends: when it replaced this walk while the dialog
+  // waited to open, the dialog stays closed.
+  if (walk !== current) {
+    return undefined
+  }
+
+  // The card is there already when Claude did not get a question about the issue.
+  walk.card ??= await showCard($, finding, i, n)
+
+  // The new walk can also come while the engine places the card.
+  if (walk !== current) {
+    return undefined
+  }
+
+  try {
+    const answer = await $.ui.ask(walk.card === undefined ? question(finding, i, n) : ASK, {
+      options: [...CHOICES],
+      header: header(i, n),
+    })
+
+    return walk !== current || answer.trim() === '' ? undefined : answer
+  } catch {
+    return undefined
+  }
+}
+
 // Asks about the issue at walk.index, then about each next one, until the end or a stop. A walk that a new one
 // replaced asks nothing more.
 async function ask($: EngineInterface, walk: Walk): Promise<void> {
   const n = walk.findings.length
 
   for (let finding = walk.findings[walk.index]; finding !== undefined; finding = walk.findings[walk.index]) {
-    // A command typed during Claude's answer runs after the turn ends: when it replaced this walk while the dialog
-    // waited to open, the dialog stays closed.
-    if (walk !== current) {
-      return
-    }
+    const answer = await answerTo($, walk, finding)
+    const { card } = walk
 
-    let answer: string
+    if (answer === undefined) {
+      foldCard($, card, STOPPED)
 
-    try {
-      answer = await $.ui.ask(question(finding, walk.index + 1, n), {
-        options: [...CHOICES],
-        header: header(walk.index + 1, n),
-      })
-    } catch {
-      // Esc, or nobody can answer.
       return finish($, walk)
     }
 
-    if (walk !== current) {
-      return
-    }
-
-    if (answer.trim() === '') {
-      // An answer that the person did not type, as when the dialog resolved while nobody was there: a stop.
-      return finish($, walk)
-    }
+    // The next dialog gets a card of its own: of the next issue, or of this one again, below the answer of Claude.
+    walk.card = undefined
 
     if (isPick(answer)) {
+      foldCard($, card, PICKED[answer])
       walk.picks.push(answer)
       walk.index += 1
       continue
@@ -88,13 +115,19 @@ async function ask($: EngineInterface, walk: Walk): Promise<void> {
       isExplain ? 'Picked "Explain more" in /issue-by-issue' : 'Typed a question in /issue-by-issue',
     )
 
-    if (walk !== current || isSent) {
+    if (isSent) {
+      foldCard($, card, isExplain ? EXPLAINED : ANSWERED)
+
       return
     }
 
-    // No turn comes for a prompt that did not enter: ask again about this issue now.
+    // No turn comes for a prompt that did not enter: ask again about this issue now, under the same card.
+    walk.card = card
     walk.isWaiting = false
-    $.ui.log(NOT_SENT)
+
+    if (walk === current) {
+      $.ui.log(NOT_SENT)
+    }
   }
 
   return finish($, walk)

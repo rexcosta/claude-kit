@@ -29,24 +29,42 @@ const OUTCOME = { fixed: 'fixed', skipped: 'skipped', no_change_needed: 'no chan
 
 const place = ({ file, line }: Finding) => (line === undefined ? file : `${file}:${line}`)
 
-// The block of an issue, three lines: its place in the review (i counts from 1), severity, file and line, and the
-// outcome when the review applied fixes; the problem; how it fails.
-export const describe = (finding: Finding, i: number, n: number) => {
-  const { severity, outcome } = finding
-  const first = [
-    `Issue ${i} of ${n}`,
-    ...(severity === undefined ? [] : [SEVERITY[severity]]),
-    place(finding),
-    ...(outcome === undefined ? [] : [`review outcome: ${OUTCOME[outcome]}`]),
-  ].join(' · ')
+// The file and line, and the outcome when the review applied fixes.
+export const where = (finding: Finding) =>
+  finding.outcome === undefined ? place(finding) : `${place(finding)} · review outcome: ${OUTCOME[finding.outcome]}`
 
-  return `${first}\n${finding.summary}\nHow it fails: ${finding.failureScenario}`
+export const severityOf = ({ severity }: Finding) => (severity === undefined ? undefined : SEVERITY[severity])
+
+export const HOW_IT_FAILS = 'How it fails'
+
+// The block of an issue as plain text, three lines: its place in the review (i counts from 1), severity, file and line,
+// and outcome; the problem; how it fails.
+export const describe = (finding: Finding, i: number, n: number) => {
+  const severity = severityOf(finding)
+  const first = [`Issue ${i} of ${n}`, ...(severity === undefined ? [] : [severity]), where(finding)].join(' · ')
+
+  return `${first}\n${finding.summary}\n${HOW_IT_FAILS}: ${finding.failureScenario}`
 }
 
-export const question = (finding: Finding, i: number, n: number) =>
-  `${describe(finding, i, n)}\n\nWhat do you want to do with this issue?`
+// The question of the dialog, under the card of the issue.
+export const ASK = 'What do you want to do with this issue?'
+
+// The question when nothing draws the card: the dialog shows the issue itself.
+export const question = (finding: Finding, i: number, n: number) => `${describe(finding, i, n)}\n\n${ASK}`
 
 export const header = (i: number, n: number) => `${i} of ${n}`
+
+// What a folded card says of its issue: the choice, where the answer of Claude is, or that the walk stopped there.
+export const PICKED = { Skip: 'skipped', 'Save for later': 'saved for later', 'Save to comment': 'saved to comment' } as const
+
+export const EXPLAINED = 'explained below'
+
+export const ANSWERED = 'answered below'
+
+export const STOPPED = 'stopped here'
+
+export const foldedLine = (finding: Finding, i: number, n: number, end: string) =>
+  `${header(i, n)} · ${end} · ${finding.title ?? place(finding)}`
 
 export type Counts = { total: number; skipped: number; later: number; comment: number; notLooked: number }
 
@@ -76,7 +94,7 @@ export const NOT_SENT = 'Claude did not get the question. Choose again.'
 export type Numbered = { number: number; finding: Finding }
 
 export const listItem = ({ number, finding }: Numbered) =>
-  `${number}. ${place(finding)} · ${finding.summary}\n   How it fails: ${finding.failureScenario}`
+  `${number}. ${place(finding)} · ${finding.summary}\n   ${HOW_IT_FAILS}: ${finding.failureScenario}`
 
 const list = (items: readonly Numbered[]) => items.map(listItem).join('\n')
 

@@ -4,6 +4,8 @@ import type { SessionMessage } from 'claude-code'
 export type Finding = {
   file: string
   line?: number
+  // The short title that a review can give, on one line and without backticks: it is drawn as plain text.
+  title?: string
   summary: string
   failureScenario: string
   severity?: 'important' | 'pre_existing' | 'nit'
@@ -17,19 +19,22 @@ const OUTCOMES = ['fixed', 'skipped', 'no_change_needed'] as const
 
 const oneOf = <T extends string>(values: readonly T[], value: unknown): T | undefined => values.find(v => v === value)
 
-// A finding as the review reported it, or undefined when it lacks a part that the dialog shows. A severity or an
-// outcome that this version does not know is left out, not refused.
+const toTitle = (raw: unknown) => (typeof raw === 'string' ? raw.replaceAll('`', '').replace(/\s+/g, ' ').trim() : '')
+
+// A finding as the review reported it, or undefined when it lacks a part that the card shows. A severity or an outcome
+// that this version does not know is left out, not refused, and so is a title that is empty or not a text.
 const toFinding = (raw: unknown): Finding | undefined => {
   if (typeof raw !== 'object' || raw === null) {
     return undefined
   }
 
-  const { file, line, summary, failure_scenario, severity, outcome } = raw as Record<string, unknown>
+  const { file, line, short_summary, summary, failure_scenario, severity, outcome } = raw as Record<string, unknown>
 
   if (typeof file !== 'string' || typeof summary !== 'string' || typeof failure_scenario !== 'string') {
     return undefined
   }
 
+  const title = toTitle(short_summary)
   const knownSeverity = oneOf(SEVERITIES, severity)
   const knownOutcome = oneOf(OUTCOMES, outcome)
 
@@ -38,6 +43,7 @@ const toFinding = (raw: unknown): Finding | undefined => {
     summary,
     failureScenario: failure_scenario,
     ...(typeof line === 'number' ? { line } : {}),
+    ...(title === '' ? {} : { title }),
     ...(knownSeverity === undefined ? {} : { severity: knownSeverity }),
     ...(knownOutcome === undefined ? {} : { outcome: knownOutcome }),
   }

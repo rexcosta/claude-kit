@@ -87,6 +87,61 @@ class TestCommitFiles(FixtureCase):
         self.assertEqual(review_git.blob_at(self.repo, self.r["c3"], "docs/read me.md"), b"# Read me\n")
 
 
+class TestRenamedFiles(FixtureCase):
+    def setUp(self):
+        super().setUp()
+        self.before = fixture.add_rename_base(self.repo)
+        self.commit = fixture.add_renames(self.repo)
+
+    def files(self, **options):
+        return {f.path: f for f in review_git.commit_files(self.repo, self.before, self.commit, **options)}
+
+    def test_a_renamed_file_is_one_file_with_its_changes(self):
+        by = self.files(renames=True)
+        # The old paths are not files of the commit. git does not look for copies: copy.txt is a new file.
+        self.assertEqual({path: f.status for path, f in by.items()}, {
+            "copy.txt": "A", "moved.txt": "R", "pic2.bin": "R", "src/new name.py": "R", "start.sh": "R", "thé.md": "R"})
+        self.assertIsNone(by["copy.txt"].old_path)
+        f = by["src/new name.py"]
+        self.assertEqual((f.old_path, f.summary, f.mode), ("lib/old name.py", None, None))
+        self.assertEqual(f.parts, (Part(19, ("    return 7\n",), ("    return 70\n",)),))
+        self.assertEqual(f.old, review_git.blob_at(self.repo, self.before, "lib/old name.py").decode("utf-8"))
+        self.assertEqual(f.new, review_git.blob_at(self.repo, self.commit, "src/new name.py").decode("utf-8"))
+        g = by["thé.md"]
+        self.assertEqual((g.old_path, g.summary), ("café.md", None))
+        self.assertEqual(g.parts, (Part(6, ("line 5\n",), ("LINE 5\n",)),))
+
+    def test_a_file_with_the_same_content_is_a_summary_file(self):
+        by = self.files(renames=True)
+        for path, old_path, summary, mode in (("moved.txt", "same.txt", "no other changes", None),
+                                              ("pic2.bin", "pic.bin", "no other changes", None),
+                                              ("start.sh", "tool.sh", "mode 100644 → 100755", "100644 → 100755")):
+            with self.subTest(path):
+                f = by[path]
+                self.assertEqual((f.status, f.old_path, f.summary, f.mode), ("R", old_path, summary, mode))
+                self.assertEqual(f.parts, (Part(0, (), ()),))
+                self.assertIsNone(f.old)
+                self.assertIsNone(f.new)
+
+    def test_without_renames_the_files_are_as_before(self):
+        by = self.files()
+        self.assertEqual({path: f.status for path, f in by.items()}, {
+            "café.md": "D", "lib/old name.py": "D", "pic.bin": "D", "same.txt": "D", "tool.sh": "D",
+            "copy.txt": "A", "moved.txt": "A", "pic2.bin": "A", "src/new name.py": "A", "start.sh": "A", "thé.md": "A"})
+        self.assertEqual({f.old_path for f in by.values()}, {None})
+        self.assertEqual(len(by["src/new name.py"].parts[0].new), 87)  # all the lines of the file are added lines
+        self.assertEqual(self.files(renames=False), by)
+
+    def test_the_config_of_the_user_does_not_change_the_renamed_files(self):
+        # Without -l, diff.renameLimit = 1 stops the search for the two files that also change a line.
+        expected = self.files(renames=True)
+        config = os.path.join(self.tmp, "user-gitconfig")
+        with open(config, "w") as f:
+            f.write("[diff]\n\trenames = false\n\trenameLimit = 1\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config}):
+            self.assertEqual(self.files(renames=True), expected)
+
+
 class TestOptions(FixtureCase):
     def test_option_steps_start_at_the_revision(self):
         # A later step on the same file starts from the result of the earlier step. A new file starts from None.

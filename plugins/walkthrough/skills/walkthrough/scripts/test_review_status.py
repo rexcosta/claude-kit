@@ -52,6 +52,29 @@ class StatusCase(unittest.TestCase):
         review_answers.record(self.review, review_answers.parse(text), text)
 
 
+class TestRenamedFiles(StatusCase):
+    def setUp(self):
+        super().setUp()
+        shas, self.folder = fixture.make_rename_review(self.tmp)
+        self.repo = shas["repo"]
+        self.review = review_file.load(self.folder)
+
+    def test_the_place_of_a_step_tells_the_old_path(self):
+        # Claude reads the file before the commit at the old path (git show COMMIT^:OLD_PATH).
+        files = review_file.section_files(self.review, self.repo)
+        lines = review_status.show(self.review, files, self.repo, ["c6.s4", "c6.s2", "c6.s5", "c6.s1", "c7.s1"])
+        for line in ("  src/new name.py p1 (renamed from lib/old name.py; line 20 after the commit; removes 1 line)",
+                     "  moved.txt p1 (renamed from same.txt; no other changes)",
+                     "  start.sh p1 (renamed from tool.sh; mode 100644 → 100755)",
+                     "  copy.txt p1 (lines 1-30 after the commit)",
+                     "  src/new name.py p1 (line 2 after the commit; removes 1 line)"):  # c7: the path is not new there
+            self.assertIn(line, lines)
+
+    def test_the_status_counts_one_step_for_each_renamed_file(self):
+        self.assertEqual(self.status()[0], self.first(1, "0 approved, 0 disapproved, 37 open."))
+        self.assertEqual([len(section["steps"]) for section in self.review["sections"][4:]], [6, 6, 1])
+
+
 class TestStatusOfTheFirstVersion(StatusCase):
     def setUp(self):
         super().setUp()

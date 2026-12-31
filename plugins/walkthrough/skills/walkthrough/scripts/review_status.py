@@ -41,13 +41,15 @@ def _first_line(text: Any) -> str:
 
 
 def _step_place(step: Dict[str, Any], files: Dict[str, FileDiff]) -> str:
-    """The file and the parts of a step, with the lines of its added lines in the file after the commit."""
+    """The file and the parts of a step, with the lines of its added lines in the file after the commit. For a file
+    with a new path, also the old path: the file before the commit is there."""
     diff = files.get(step.get("file"))
     place = "%s %s" % (step.get("file"), " ".join(str(ref) for ref in step.get("parts", [])))
     if diff is None:
         return place
+    notes = ["renamed from %s" % diff.old_path] if diff.old_path else []
     if diff.summary:
-        return "%s (%s)" % (place, diff.summary)
+        return "%s (%s)" % (place, "; ".join(notes + [diff.summary]))
     starts = review_file.part_starts(diff)
     try:
         pieces = review_file.step_pieces(step, files)
@@ -60,8 +62,9 @@ def _step_place(step: Dict[str, Any], files: Dict[str, FileDiff]) -> str:
         if b > a:
             first, last = starts[part] + a + 1, starts[part] + b
             ranges.append(str(first) if first == last else "%d-%d" % (first, last))
-    notes = ([("line %s" if len(ranges) == 1 and "-" not in ranges[0] else "lines %s") % ", ".join(ranges)
-              + " after the commit"] if ranges else [])
+    if ranges:
+        notes.append(("line %s" if len(ranges) == 1 and "-" not in ranges[0] else "lines %s") % ", ".join(ranges)
+                     + " after the commit")
     if removed:
         notes.append("removes %d line%s" % (removed, "" if removed == 1 else "s"))
     return "%s (%s)" % (place, "; ".join(notes)) if notes else place

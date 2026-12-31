@@ -51,6 +51,11 @@ SCROLL_TOP = "document.getElementById('code-lines').scrollTop"
 SWITCH = "#code-removed"
 REMOVED = "#code-lines .removed"
 OPACITY = "selector => getComputedStyle(document.querySelector(selector)).opacity"
+# The path at the top of the code panel, and the notes after it
+HEAD_PATH = "#code-file .path"
+HEAD_NOTES = "#code-file .code-note"
+# The rows of the list of a commit item: the class and the text of each cell
+LIST_ROWS = "rows => rows.map(row => [...row.children].map(cell => [cell.className, cell.textContent]))"
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
 DISAPPROVE = ITEM + " button.disapprove"
@@ -797,6 +802,75 @@ class PanelTest(PageTest):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('c1.s1: line 1 is "changed", not "def f1():"\n', result.stdout)
         self.assertNotIn("steps match", result.stdout)
+
+
+class RenameTest(PageTest):
+    """A commit that gives files a new path: the page of fixture.make_rename_page (cls.rename_path). Section c5 adds
+    the files, c6 gives them a new path, and c7 changes `src/new name.py` again."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.rename_path = fixture.make_rename_page(os.path.realpath(tmp.name))[2]
+
+    def head(self, page):
+        """The path at the top of the code panel, and the notes after it."""
+        return page.text_content(HEAD_PATH), page.eval_on_selector_all(HEAD_NOTES, TEXTS)
+
+    def test_a_renamed_file_shows_its_old_path_and_only_its_changed_lines(self):
+        page = self.open(self.rename_path)
+        self.show(page, "c6.s4")
+        self.assertEqual(self.head(page), ("src/new name.py", ["renamed from lib/old name.py"]))
+        panel = page.evaluate(PANEL)
+        self.assertEqual((len(panel["src"]), panel["hl"]), (87, 1))  # before: 87 highlighted lines, and a second file
+        self.assertEqual(page.eval_on_selector_all("#code-lines .ln.hl .src", TEXTS), ["    return 70"])
+        self.assertEqual(page.locator("#code-lines button.cut").count(), 1)
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 7"])
+        self.assertIn(["t-keyword", "return"], page.evaluate(REMOVED_PIECES))  # the removed line has its colors
+
+    def test_a_file_with_only_a_new_path_shows_its_notes_and_no_lines(self):
+        page = self.open(self.rename_path)
+        for item_id, head in (("c6.s2", ("moved.txt", ["renamed from same.txt", "no other changes"])),
+                              ("c6.s3", ("pic2.bin", ["renamed from pic.bin", "no other changes"])),
+                              ("c6.s5", ("start.sh", ["renamed from tool.sh", "mode 100644 → 100755"]))):
+            with self.subTest(item_id):
+                self.show(page, item_id)
+                self.assertEqual(self.head(page), head)
+                self.assertEqual(page.locator("#code-lines .ln, #code-lines button.cut").count(), 0)
+
+    def test_the_old_path_shows_only_in_the_commit_of_the_new_path(self):
+        page = self.open(self.rename_path)
+        for item_id, head in (("c5.s3", ("lib/old name.py", [])), ("c6.s1", ("copy.txt", [])),
+                              ("c7.s1", ("src/new name.py", []))):
+            with self.subTest(item_id):
+                self.show(page, item_id)
+                self.assertEqual(self.head(page), head)
+        # c7 starts from the file of c6: line 20 has the change of c6, and line 2 has the change of c7.
+        panel = page.evaluate(PANEL)
+        self.assertEqual((len(panel["src"]), panel["hl"], panel["src"][1], panel["src"][19]),
+                         (87, 1, "    return 10", "    return 70"))
+
+    def test_the_files_of_the_commit_show_the_old_paths(self):
+        page = self.open(self.rename_path)
+        self.show(page, "c6")
+        self.assertEqual(page.eval_on_selector_all("#code-lines .list li", LIST_ROWS), [
+            [["path", "copy.txt"], ["plus", "+30"], ["minus", "−0"]],
+            [["path", "moved.txt"], ["what", "renamed from same.txt"], ["what", "no other changes"]],
+            [["path", "pic2.bin"], ["what", "renamed from pic.bin"], ["what", "no other changes"]],
+            [["path", "src/new name.py"], ["what", "renamed from lib/old name.py"], ["plus", "+1"], ["minus", "−1"]],
+            [["path", "start.sh"], ["what", "renamed from tool.sh"], ["what", "mode 100644 → 100755"]],
+            [["path", "thé.md"], ["what", "renamed from café.md"], ["plus", "+1"], ["minus", "−1"]]])
+        self.show(page, "c1")  # a commit without a renamed file: the rows of today
+        self.assertEqual(page.eval_on_selector_all("#code-lines .list li", LIST_ROWS),
+                         [[["path", "app.py"], ["plus", "+4"], ["minus", "−1"]]])
+
+    def test_check_page_on_a_page_with_renamed_files(self):
+        # The browser and the Python rebuild give the same lines, also for c7, which starts from the renamed file.
+        result = subprocess.run([sys.executable, CHECK_PAGE, self.rename_path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"^29 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
 
 
 class ColorTest(PageTest):

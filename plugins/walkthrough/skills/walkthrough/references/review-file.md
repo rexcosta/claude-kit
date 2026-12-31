@@ -23,7 +23,7 @@ The example shows a review at version 3:
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "name": "2026-12-10-feature",
   "kind": "branch",
   "version": 3,
@@ -66,7 +66,7 @@ The example shows a review at version 3:
 
 | Field | Information |
 |---|---|
-| `format` | The number of the format: `1`. |
+| `format` | The number of the format. `start` writes `2`. Refer to "The Formats". |
 | `name` | The name of the review. It is also the name of the review folder. |
 | `kind` | The type of the review. This version of the plugin makes only `branch` reviews. |
 | `version` | The version of the review. The page of this version has the same number. `answers` adds 1 to it. |
@@ -82,8 +82,20 @@ Each command reads `review.json` before it does its work. The command stops with
 - `branch.name` is empty, or it starts with `-`.
 - `branch.pr` is not a number and not `null`.
 - A section has no `id` of the form `c<k>`.
+- `format` is not `1` or `2`.
 
 The scripts give these values to `git` and to `gh`. These programs read a value that starts with `-` as an instruction, not as a hash or a name. Thus, the scripts do not give them a value that is not correct.
+
+## The Formats
+
+The format tells how the scripts show a file that a commit gives a new path:
+
+- `2`: the file is one file at its new path, with the status `R`. Its parts are the changes from the text at the previous path. The previous path is not a file of the section.
+- `1`: the file is two files. The previous path has all its lines as removed lines, and the new path has all its lines as added lines. Version 0.1.7 of the plugin and the lower versions wrote this format.
+
+The steps of a review refer to the files and the parts of its format. Thus, the scripts read each review with the rule of its format, and a review with format `1` continues with no change. The scripts do not read a review with a different number, because a subsequent version of the plugin can have different rules.
+
+The scripts find a file with a new path with `git diff-tree --find-renames=50% -l1000`. These two values are the defaults of git.
 
 ## The Branch
 
@@ -111,7 +123,7 @@ A step has these fields:
 | Field | Information |
 |---|---|
 | `id` | `c<k>.s<n>`. `build` gives an `id` to each new step. `steps` keeps the `id` of a step that has the same `file` and the same `parts`. |
-| `file` | The path of the file in the repository. The commit of the section must change this file. |
+| `file` | The path of the file in the repository. The commit of the section must change this file. For a file with a new path, `file` is the new path. |
 | `parts` | The pieces of the step. `"p<i>"` is all of part i. `"p<i>:<a>-<b>"` is the added lines a to b of part i. |
 | `text` | 1 to 3 short sentences about the change. |
 
@@ -216,7 +228,7 @@ The scripts write all the fields of `review.json`: `version`, `branch`, the sect
 
 | Item | The value of the hash |
 |---|---|
-| A step | `{"file": <the path>, "pieces": [[at, <removed lines>, <added lines>], …], "summary": <the summary or null>}` |
+| A step | `{"file": <the path>, "pieces": [[at, <removed lines>, <added lines>], …], "summary": <the summary or null>}`. For a file with a new path, the value also has `"old_path": <the previous path>`. |
 | A commit item | `{"message": <the full message of the commit>}` |
 | The branch item | `{"name": <the name of the branch>, "base": <base>}` |
 | An alternative | The alternative as you wrote it. |

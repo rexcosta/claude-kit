@@ -719,8 +719,15 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     for (const note of notes) codeFile.append(" · ", make("span", "code-note", note));  // not "note": that is the item's textarea
   }
 
+  // The words about a file that the commit gives a new path (git status R): the old path. The lines of the file
+  // before the commit, and thus its removed lines, come from that path.
+  function renamedFrom(file) {
+    return file.old_path ? "renamed from " + file.old_path : null;
+  }
+
   function fileNotes(section, path) {
     const file = section.files[path], notes = [];
+    if (file.old_path) notes.push(renamedFrom(file));
     if (file.summary) notes.push(file.summary);
     if (file.mode && !(file.summary || "").startsWith("mode ")) notes.push("mode " + file.mode);
     if (!file.summary && file.status === "D") notes.push("File removed");  // git status D; an emptied file is M
@@ -882,8 +889,11 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       return {name: item.file, notes: fileNotes(section, item.file), write: () => showLines(view, item.file)};
     }
     if (kind === "commit") {
-      const rows = item.stat.map(([path, added, removed, summary]) => [make("span", "path", path),
-        ...(summary ? [make("span", "what", summary)] : [make("span", "plus", "+" + added), make("span", "minus", MINUS + removed)])]);
+      const rows = item.stat.map(([path, added, removed, summary]) => {
+        const from = renamedFrom(section.files[path]);
+        return [make("span", "path", path), ...(from ? [make("span", "what", from)] : []),
+          ...(summary ? [make("span", "what", summary)] : [make("span", "plus", "+" + added), make("span", "minus", MINUS + removed)])];
+      });
       return {name: item.sha.slice(0, 7), notes: [plural(item.stat.length, "file")], write: () => showList(rows)};
     }
     const rows = item.commits.map(([, sha, subject]) => [make("span", "hash", sha.slice(0, 7)), make("span", "subject", subject)]);

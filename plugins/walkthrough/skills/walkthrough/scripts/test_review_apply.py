@@ -222,6 +222,22 @@ class TestTheCommitOfAPick(ApplyCase):
         self.assertNotIn("from", self.review["sections"][-1])
         self.assertNotIn("commit", self.review["items"]["c1.s1"]["applied"])
 
+    def test_a_commit_that_also_removes_an_almost_equal_file_is_not_linked(self):
+        # The option adds tests.py. The commit adds it, and removes test_app.py, which has almost the same text. For
+        # git, the commit gives a new path to test_app.py. The option does not remove a file, so this commit is not
+        # the commit of the option: update compares the files of the commit without renamed files.
+        text = git(self.repo, "show", "%s:test_app.py" % self.shas["c4"]) + "# more\n"
+        self.picked["steps"] = [{"file": "tests.py", "text": "New.", "new": text}]
+        self.assertEqual(apply_pick(self.review, self.repo, "c1.s1"), ["tests.py"])
+        fixture.run_git(self.repo, "rm", "--quiet", "test_app.py")
+        fixture.run_git(self.repo, "add", "tests.py")
+        fixture.run_git(self.repo, "commit", "--quiet", "-m", "Move the tests")
+        renamed = fixture.run_git(self.repo, "diff-tree", "-r", "--find-renames=50%", "--name-status", "HEAD^", "HEAD")
+        self.assertRegex(renamed, r"^R\d+\ttest_app\.py\ttests\.py$")
+        self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: Move the tests"])
+        self.assertNotIn("from", self.review["sections"][-1])
+        self.assertNotIn("commit", self.review["items"]["c1.s1"]["applied"])
+
     def test_a_later_pick_does_not_change_the_linked_option(self):
         apply_pick(self.review, self.repo, "c1.s1")
         self.review["items"]["c1.s1"]["thread"].append(

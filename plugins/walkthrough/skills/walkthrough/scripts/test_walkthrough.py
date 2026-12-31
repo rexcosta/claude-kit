@@ -72,6 +72,46 @@ class TestCommandLine(unittest.TestCase):
             self.assertEqual(failed.returncode, 1)
             self.assertTrue(failed.stderr.startswith("Error: "), failed.stderr)
 
+    def test_the_commands_show_a_renamed_file_as_one_file(self):
+        # A review of one commit that gives five files a new path, from the command line: start, parts, steps, build,
+        # and show. Then the same commit in a review file of version 0.1.7 (format 1): two files for each of them.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = fixture.make_repo(os.path.realpath(tmp))["repo"]
+            base = fixture.add_rename_base(repo)
+            fixture.add_renames(repo)
+            started = run(repo, "start", "feature", "--base", base, "--name", "renames")
+            self.assertEqual(started.returncode, 0, started.stderr)
+            folder = started.stdout.rstrip("\n").split("\n")[-1]
+            parts = run(repo, "parts", folder)
+            self.assertEqual(parts.returncode, 0, parts.stderr)
+            self.assertIn("\n  src/new name.py (R from lib/old name.py, 1 part)\n    p1 at line 20: -1 +1 (line 20 after) in: def g7():\n",
+                          parts.stdout)
+            self.assertIn("\n  moved.txt (R from same.txt, 1 part, no other changes)\n    p1 (no lines)\n", parts.stdout)
+            self.assertNotIn("\n  lib/old name.py (", parts.stdout)  # the old path is not a file of the commit
+            paths = ["copy.txt", "moved.txt", "pic2.bin", "src/new name.py", "start.sh", "thé.md"]
+            steps = os.path.join(folder, "steps-c1.json")
+            with open(steps, "w", encoding="utf-8") as f:
+                json.dump({"c1": [{"file": path, "parts": ["p1"], "text": "Step."} for path in paths]}, f)
+            put = run(repo, "steps", folder, steps)
+            self.assertEqual((put.returncode, put.stdout), (0, "c1: 6 steps\nAll the sections have steps.\n"), put.stderr)
+            built = run(repo, "build", folder)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            self.assertRegex(built.stdout.rstrip("\n").split("\n")[-1],
+                             r"^Version 1 \(feature at [0-9a-f]{7}\): 1 commit, 6 steps, 8 items \(0 approved, 0 disapproved, 8 open\)\.$")
+            shown = run(repo, "show", folder, "c1.s4")
+            self.assertIn("  src/new name.py p1 (renamed from lib/old name.py; line 20 after the commit; removes 1 line)\n",
+                          shown.stdout)
+            review = review_file.load(folder)
+            review.update(format=1, name="old")
+            review["sections"][0]["steps"] = []
+            old = os.path.join(os.path.dirname(folder), "old")
+            os.makedirs(old)
+            review_file.save(old, review)
+            parts = run(repo, "parts", old)
+            self.assertEqual(parts.returncode, 0, parts.stderr)
+            self.assertIn("\n  lib/old name.py (D, 1 part)\n    p1 at line 1: -87 +0\n", parts.stdout)
+            self.assertIn("\n  src/new name.py (A, 1 part)\n    p1 at line 1: -0 +87 (lines 1-87 after)\n", parts.stdout)
+
     def test_check_and_update_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             shas, folder = fixture.make_review(os.path.realpath(tmp))

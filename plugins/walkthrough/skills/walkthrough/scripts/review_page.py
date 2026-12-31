@@ -208,8 +208,9 @@ def page_data(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], rep
                 start = {"after": touched[path]}
             else:
                 start = {"text": text_index(diff.old)}
+            # For a file with a new path, diff.old is the text at the old path, so the start is that text.
             out["files"][path] = {"start": start, "parts": _parts(list(diff.parts)), "summary": diff.summary,
-                                  "mode": diff.mode, "status": diff.status}
+                                  "mode": diff.mode, "status": diff.status, "old_path": diff.old_path}
             stat.append([path, sum(len(p.new) for p in diff.parts), sum(len(p.old) for p in diff.parts), diff.summary])
             if not diff.summary:
                 touched[path] = sid

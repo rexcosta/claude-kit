@@ -12,7 +12,10 @@ from review_diff import EditError, lines, parse_piece
 from review_git import (Commit, FileDiff, GitError, commit_files, commits, default_base_ref, git, ignore_reviews,
                         is_ancestor, is_branch_name, merge_base, option_result, pr_info, resolve, toplevel)
 
-FORMAT = 1
+# The format of review.json that `start` writes. In a review with format 2, a file that a commit gives a new path is
+# one file (FileDiff.old_path). Format 1 is a review of version 0.1.7 or earlier: such a file is a removed file and a
+# new file, and the steps of the review name these two files. Thus, the scripts read each review with its own rule.
+FORMAT = 2
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
 # A name of a review: one folder, and one word in the first line of the answers (m10)
 _NAME = re.compile(r"[^\s/\\]+")
@@ -107,6 +110,8 @@ def _not_a_review(review: Any) -> Optional[str]:
             return "section %d has no ID c<k>" % n
         if not (isinstance(section.get("commit"), str) and _HASH.fullmatch(section["commit"])):
             return "the commit of %s is not a full commit hash" % section["id"]
+    if type(review.get("format")) is not int or review["format"] not in (1, FORMAT):  # not True, and not 2.0
+        return "its format is not 1 or %d" % FORMAT  # a subsequent version of the plugin can have other rules
     return None
 
 
@@ -139,11 +144,14 @@ def repo_of(folder: str) -> str:
 
 
 def section_files(review: Dict[str, Any], repo: str) -> Dict[str, Dict[str, FileDiff]]:
+    """The files of the commit of each section, by path. In a review with format 2, a file with a new path is one
+    file at that path (refer to FORMAT)."""
+    renames = review.get("format", 1) >= 2
     found = {}  # type: Dict[str, Dict[str, FileDiff]]
     for section in review["sections"]:
         sha = section["commit"]
         parent = git(repo, "rev-parse", sha + "^1").strip()
-        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha)}
+        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, renames)}
     return found
 
 
@@ -209,7 +217,8 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
         for path, f in files[sid].items():
             n = len(f.parts)
             mode = f.mode if f.mode and not (f.summary or "").startswith("mode ") else None  # not two times for a mode change
-            out.append("  %s (%s, %d part%s" % (path, f.status, n, "" if n == 1 else "s")
+            status = "R from %s" % f.old_path if f.old_path else f.status
+            out.append("  %s (%s, %d part%s" % (path, status, n, "" if n == 1 else "s")
                        + (", %s" % f.summary if f.summary else "") + (", mode %s" % mode if mode else "") + ")")
             starts = part_starts(f)  # where each part is in the file after the commit (S2)
             new_lines = lines(f.new or "")
@@ -531,7 +540,10 @@ def hashes(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
             for part, a, b in step_pieces(step, files[sid]):
                 p = diff.parts[part]
                 pieces.append([p.at, list(p.old) if a == 0 else [], list(p.new[a:b])])
-            found[step["id"]] = content_hash({"file": step["file"], "pieces": pieces, "summary": diff.summary})
+            content = {"file": step["file"], "pieces": pieces, "summary": diff.summary}  # type: Dict[str, Any]
+            if diff.old_path:  # only for a file with a new path: the hash of each other step is as in format 1
+                content["old_path"] = diff.old_path
+            found[step["id"]] = content_hash(content)
         found[sid] = content_hash({"message": commits[sid].message})
     return found
 
@@ -546,6 +558,8 @@ def _picked_by(review: Dict[str, Any], repo: str, parent: str, commit: str) -> O
             result = option_result(repo, parent, applied["picked"])
         except (EditError, KeyError):
             continue
+        # The files without renamed files, also in a review with format 2: an option removes no file, so a commit
+        # that removes a file (as a commit that gives a file a new path does) is not the commit of an option.
         if {f.path: f.new for f in commit_files(repo, parent, commit)} == result:
             return item_id, applied
     return None

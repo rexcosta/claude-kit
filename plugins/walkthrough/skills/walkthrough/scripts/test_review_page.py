@@ -37,6 +37,53 @@ class PageCase(unittest.TestCase):
         self.repo = self.shas["repo"]
 
 
+class RenamedFilesTest(unittest.TestCase):
+    """The page data of a review with a commit that gives files a new path (fixture.make_rename_review)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.shas, self.folder, self.page = fixture.make_rename_page(os.path.realpath(self._tmp.name))
+        self.repo = self.shas["repo"]
+        self.data = read_data(self.page)[1]
+        self.files = {s["id"]: s["files"] for s in self.data["sections"]}
+
+    def text_at(self, commit, path):
+        return blob_at(self.repo, self.shas[commit], path).decode("utf-8")
+
+    def test_each_file_has_its_old_path(self):
+        self.assertEqual({path: f["old_path"] for path, f in self.files["c6"].items()}, {
+            "copy.txt": None, "moved.txt": "same.txt", "pic2.bin": "pic.bin", "src/new name.py": "lib/old name.py",
+            "start.sh": "tool.sh", "thé.md": "café.md"})
+        self.assertEqual({path: f["status"] for path, f in self.files["c6"].items()}, {
+            "copy.txt": "A", "moved.txt": "R", "pic2.bin": "R", "src/new name.py": "R", "start.sh": "R", "thé.md": "R"})
+        for sid in ("c1", "c3", "c5", "c7"):  # the old paths are files only of the commit that adds them
+            self.assertEqual({f["old_path"] for f in self.files[sid].values()}, {None}, sid)
+        self.assertEqual(self.files["c6"]["moved.txt"]["summary"], "no other changes")
+        self.assertEqual(self.files["c6"]["start.sh"]["summary"], "mode 100644 → 100755")
+
+    def test_a_renamed_file_starts_from_the_text_at_its_old_path(self):
+        file = self.files["c6"]["src/new name.py"]
+        self.assertEqual(list(file["start"]), ["text"])
+        self.assertEqual(self.data["texts"][file["start"]["text"]], self.text_at("c5", "lib/old name.py"))
+        self.assertEqual(file["parts"], [{"at": 19, "del": 1, "add": ["    return 70\n"]}])
+        self.assertEqual("".join(review_page.rebuild(self.data, "c6", "src/new name.py")), self.text_at("c6", "src/new name.py"))
+        self.assertEqual("".join(review_page.rebuild(self.data, "c6", "src/new name.py", 3)), self.text_at("c5", "lib/old name.py"),
+                         "before its step, the file has the text at the old path")
+        self.assertIsNone(self.files["c6"]["moved.txt"]["start"])  # a summary file has no text
+
+    def test_the_next_commit_starts_from_the_renamed_file(self):
+        self.assertEqual(self.files["c7"]["src/new name.py"]["start"], {"after": "c6"})
+        self.assertEqual("".join(review_page.rebuild(self.data, "c7", "src/new name.py")), self.text_at("c7", "src/new name.py"))
+
+    def test_the_stat_of_the_commit_has_the_new_paths(self):
+        c6 = next(s for s in self.data["sections"] if s["id"] == "c6")
+        self.assertEqual(c6["commit"]["stat"], [
+            ["copy.txt", 30, 0, None], ["moved.txt", 0, 0, "no other changes"], ["pic2.bin", 0, 0, "no other changes"],
+            ["src/new name.py", 1, 1, None], ["start.sh", 0, 0, "mode 100644 → 100755"], ["thé.md", 1, 1, None]])
+        self.assertEqual([step["file"] for step in c6["steps"]], [row[0] for row in c6["commit"]["stat"]])
+
+
 class BuildTest(PageCase):
     def test_build_writes_the_page_with_its_data(self):
         d = self.data

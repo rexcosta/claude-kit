@@ -14,6 +14,7 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
   - Shell scripts
 
   Other files show with no colors. In a file with more than 40,000 characters, the lines show first, and the colors show a short time after them. A file with more than 200,000 characters, or with a line of more than 2,000 characters, shows with no colors. Thus, the page stays fast.
+- If a commit gives a new path to a file, the page shows one file at the new path. The top of the code panel shows `renamed from` and the previous path, and the panel highlights only the lines that changed. A review that you started with version 0.1.7 or a lower version shows such a file as before: a removed file and a new file.
 - If a step has two or more changes, the top of the code panel shows the number of the change. The down arrow shows the next change, and the up arrow shows the change before it.
 - The page also shows the name of the branch and the message of each commit as items.
 - The page shows one item at a time. The list at the top of the page gives all the items, with the state of each item. To show an item, select it in the list.

@@ -184,18 +184,10 @@ def make_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
     return shas, folder, page
 
 
-def make_rename_review(tmp: str) -> Tuple[Dict[str, str], str]:
-    """`make_review`, then three commits on `feature`, and their sections with steps: c5 adds the files of
-    `add_rename_base`, c6 gives them a new path (`add_renames`), and c7 changes line 2 of `src/new name.py`.
-    Each file of these sections is one step, in the sequence of the sorted paths: in c6, copy.txt is c6.s1,
-    moved.txt c6.s2, pic2.bin c6.s3, `src/new name.py` c6.s4, start.sh c6.s5, and thé.md c6.s6.
-    Return the shas (with c5, c6, and c7) and the folder."""
+def _one_step_for_each_file(folder: str, repo: str) -> None:
+    """Add the new commits of the branch to the review of `make_review`. Each file of their sections is one step,
+    in the sequence of the sorted paths."""
     import review_file
-    shas, folder = make_review(tmp)
-    repo = shas["repo"]
-    shas = dict(shas, c5=add_rename_base(repo), c6=add_renames(repo))
-    _edit_line(repo, "src/new name.py", 2, "    return 10")
-    shas["c7"] = _commit(repo, "Change g1 after the new path")
     review = review_file.load(folder)
     review_file.update(review, repo)
     files = review_file.section_files(review, repo)
@@ -205,6 +197,20 @@ def make_rename_review(tmp: str) -> Tuple[Dict[str, str], str]:
                              "text": "Step %s.s%d." % (section["id"], n)} for n, path in enumerate(paths, 1)]
         section["next"] = len(paths) + 1
     review_file.save(folder, review)
+
+
+def make_rename_review(tmp: str) -> Tuple[Dict[str, str], str]:
+    """`make_review`, then three commits on `feature`, and their sections with steps: c5 adds the files of
+    `add_rename_base`, c6 gives them a new path (`add_renames`), and c7 changes line 2 of `src/new name.py`.
+    Each file of these sections is one step, in the sequence of the sorted paths: in c6, copy.txt is c6.s1,
+    moved.txt c6.s2, pic2.bin c6.s3, `src/new name.py` c6.s4, start.sh c6.s5, and thé.md c6.s6.
+    Return the shas (with c5, c6, and c7) and the folder."""
+    shas, folder = make_review(tmp)
+    repo = shas["repo"]
+    shas = dict(shas, c5=add_rename_base(repo), c6=add_renames(repo))
+    _edit_line(repo, "src/new name.py", 2, "    return 10")
+    shas["c7"] = _commit(repo, "Change g1 after the new path")
+    _one_step_for_each_file(folder, repo)
     return shas, folder
 
 
@@ -214,6 +220,36 @@ def make_rename_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
     shas, folder = make_rename_review(tmp)
     page, _ = review_page.build(folder)
     return shas, folder, page
+
+
+# The paths of two files before and after `make_long_path_page`, as long as the paths of a Java project and of this
+# plugin. In the row of each file, the path with `renamed from` and the old path is wider than the code panel.
+LONG_RENAMED = ("app/src/main/java/com/example/billing/internal/legacy/InvoiceLineItemTaxCalculatorServiceImpl.java",
+                "app/src/main/java/com/example/billing/tax/InvoiceLineItemTaxCalculator.java")
+LONG_MOVED = ("plugins/walkthrough/skills/walkthrough/references/review-file.md",
+              "plugins/walkthrough/skills/walkthrough/docs/review-file.md")
+
+
+def make_long_path_page(tmp: str) -> str:
+    """`make_review`, then two commits on `feature`, and the page: c5 adds three files, and c6 gives them new paths.
+    The file of LONG_RENAMED and a.txt (which becomes b.txt) also change one line. The file of LONG_MOVED keeps its
+    content. Return the path of review.html."""
+    import review_page
+    shas, folder = make_review(tmp)
+    repo = shas["repo"]
+    # Each file has its own word: git must not find the text of one file at the old path of a different file
+    renamed = ((LONG_RENAMED, "line", True), (("a.txt", "b.txt"), "row", True), (LONG_MOVED, "note", False))
+    for (old, _), word, _ in renamed:
+        _write(repo, old, "".join("%s %d\n" % (word, i) for i in range(1, 41)).encode())
+    _commit(repo, "Add three files")
+    for (old, new), word, changes in renamed:
+        _write(repo, new, _read(repo, old).encode())
+        os.remove(os.path.join(repo, old))
+        if changes:
+            _edit_line(repo, new, 5, word.upper() + " 5")
+    _commit(repo, "Give a new path to three files")
+    _one_step_for_each_file(folder, repo)
+    return review_page.build(folder)[0]
 
 
 def with_options(folder: str) -> str:

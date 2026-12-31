@@ -280,7 +280,10 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 #code-lines .list { margin: 0; padding: 0 1rem; list-style: none; }
 #code-lines .list li { display: flex; gap: 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
 #code-lines .list li:last-child { border-bottom: 0; }
-#code-lines .list .path, #code-lines .list .subject { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#code-lines .list .paths, #code-lines .list .subject { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The path of a file and, for a file with a new path, its old path. If the two do not fit on one line, the old path
+   goes below the path: the path keeps its width, and the numbers of the row stay on the first line. */
+#code-lines .list .paths { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 0.75rem; }
 #code-lines .list .hash, #code-lines .list .what { color: var(--muted); }
 #code-lines .list .plus { color: var(--ok); }
 #code-lines .list .minus { color: var(--no); }
@@ -891,8 +894,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     if (kind === "commit") {
       const rows = item.stat.map(([path, added, removed, summary]) => {
         const from = renamedFrom(section.files[path]);
-        return [make("span", "path", path), ...(from ? [make("span", "what", from)] : []),
-          ...(summary ? [make("span", "what", summary)] : [make("span", "plus", "+" + added), make("span", "minus", MINUS + removed)])];
+        const paths = make("span", "paths");  // one cell: a long old path goes below the path, not into its width
+        paths.append(make("span", "path", path), ...(from ? [" ", make("span", "what", from)] : []));
+        return [paths, ...(summary ? [make("span", "what", summary)] : [make("span", "plus", "+" + added), make("span", "minus", MINUS + removed)])];
       });
       return {name: item.sha.slice(0, 7), notes: [plural(item.stat.length, "file")], write: () => showList(rows)};
     }

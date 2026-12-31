@@ -19,6 +19,44 @@ def run(cwd, *args):
 
 
 class TestCommandLine(unittest.TestCase):
+    def test_a_review_file_with_a_git_option_as_a_hash_writes_no_file(self):
+        # A review.json that the scripts did not write: one of its hashes is an option of git that names an output
+        # file. Without a check, `status`, `parts`, `show`, and `check` made that file empty. Each command must stop,
+        # and the folder must have the same files with the same text.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            shas, folder = fixture.make_review(tmp)
+            good = review_file.load(folder)
+            victim = os.path.join(tmp, "victim.txt")
+            with open(victim, "w", encoding="utf-8") as f:
+                f.write("the text of the user\n")
+            other = os.path.join(tmp, "other.json")
+            with open(other, "w", encoding="utf-8") as f:
+                json.dump({"c1": []}, f)
+            option = "--output=" + victim
+            reviews = {"the commit of c1": lambda r: r["sections"][0].update(commit=option),
+                       "branch.base": lambda r: r["branch"].update(base=option),
+                       "branch.head": lambda r: r["branch"].update(head=option)}
+            for n, (name, change) in enumerate(reviews.items(), 1):
+                bad = os.path.join(os.path.dirname(folder), "bad-%d" % n)
+                os.makedirs(bad)
+                review = json.loads(json.dumps(good))
+                change(review)
+                with open(os.path.join(bad, "review.json"), "w", encoding="utf-8") as f:
+                    json.dump(review, f)
+                before = sorted(os.listdir(tmp))
+                for command in (["status"], ["parts"], ["show", "c1"], ["check"], ["build"], ["update"],
+                                ["steps", other], ["reply", other], ["answers", other], ["apply", "c1.s1"], ["reword"],
+                                ["try", other, "--", "true"]):
+                    with self.subTest(review=name, command=command[0]):
+                        done = run(shas["repo"], command[0], bad, *command[1:])
+                        self.assertEqual(done.returncode, 1, done.stdout)
+                        self.assertRegex(done.stderr, r"^Error: .*review\.json is not a review file of this skill: ")
+                        with open(victim, encoding="utf-8") as f:
+                            self.assertEqual(f.read(), "the text of the user\n")
+                        self.assertEqual(sorted(os.listdir(tmp)), before, "a command made a new file")
+                        self.assertEqual(os.listdir(bad), ["review.json"])
+
     def test_start_and_parts_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = fixture.make_repo(os.path.realpath(tmp))["repo"]

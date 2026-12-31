@@ -95,6 +95,79 @@ class TestStart(FixtureCase):
         self.assertEqual(review_file.repo_of(folder), os.path.realpath(self.repo))
 
 
+class TestLoad(FixtureCase):
+    """load takes only a review file with the values that the scripts write. The hashes, the branch name, and the PR
+    number go into commands of git and gh, where a value that starts with "-" is an option: `--output=FILE` as a hash
+    made the commands write into FILE."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = review_file.start(self.repo, branch="feature", name="fixture")
+        self.review = review_file.load(self.folder)
+
+    def loaded(self, change):
+        """Load a copy of the review file after `change`, from a second review folder."""
+        review = copy.deepcopy(self.review)
+        change(review)
+        folder = os.path.join(os.path.dirname(self.folder), "changed")
+        os.makedirs(folder, exist_ok=True)
+        review_file.save(folder, review)
+        return review_file.load(folder)
+
+    def refuses(self, changes, why):
+        for name, change in changes.items():
+            with self.subTest(name):
+                with self.assertRaises(review_file.ReviewError) as caught:
+                    self.loaded(change)
+                self.assertRegex(str(caught.exception), r"review\.json is not a review file of this skill: %s\.$" % why)
+
+    def test_load_takes_the_file_of_start(self):
+        self.assertEqual(self.loaded(lambda review: None), self.review)
+        self.assertEqual(self.loaded(lambda review: review["branch"].update(pr=7))["branch"]["pr"], 7)
+
+    def test_load_takes_the_hashes_of_a_sha256_repository(self):
+        long = "0123456789abcdef" * 4
+        review = self.loaded(lambda review: (review["branch"].update(base=long, head=long), review["sections"][0].update(commit=long)))
+        self.assertEqual(review["branch"]["base"], long)
+
+    def test_load_refuses_a_hash_that_is_not_a_full_commit_hash(self):
+        option = "--output=" + os.path.join(self.tmp, "victim.txt")
+        head = self.review["branch"]["head"]
+        for value in (option, head[:7], "HEAD", head.upper(), head + "\n", " " + head, "", None, 7):
+            self.refuses({"branch.base %r" % (value,): lambda r, v=value: r["branch"].update(base=v)},
+                         "branch.base is not a full commit hash")
+            self.refuses({"branch.head %r" % (value,): lambda r, v=value: r["branch"].update(head=v)},
+                         "branch.head is not a full commit hash")
+            self.refuses({"commit %r" % (value,): lambda r, v=value: r["sections"][1].update(commit=v)},
+                         "the commit of c2 is not a full commit hash")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "victim.txt")))
+
+    def test_load_refuses_other_values_that_go_into_commands(self):
+        self.refuses({"name %r" % (value,): lambda r, v=value: r["branch"].update(name=v) for value in ("-D", "--force", "", None, 5)},
+                     "branch.name is not a branch name")
+        self.refuses({"pr %r" % (value,): lambda r, v=value: r["branch"].update(pr=v) for value in ("--web", "12", 0, -1, True, 1.5)},
+                     "branch.pr is not the number of a PR")
+
+    def test_load_refuses_a_file_without_the_parts_of_a_review(self):
+        for name, value in (("a list", []), ("a list with a review in it", [self.review]), ("a text", "review"), ("null", None)):
+            with self.subTest(name):  # the file is not an object
+                folder = os.path.join(os.path.dirname(self.folder), "not-an-object")
+                os.makedirs(folder, exist_ok=True)
+                with open(os.path.join(folder, "review.json"), "w", encoding="utf-8") as f:
+                    json.dump(value, f)
+                with self.assertRaisesRegex(review_file.ReviewError,
+                                            r"review\.json is not a review file of this skill: it has no branch\.$"):
+                    review_file.load(folder)
+        self.refuses({"an empty object": lambda r: r.clear()}, "it has no branch")
+        self.refuses({"no branch": lambda r: r.pop("branch"), "branch is a text": lambda r: r.update(branch="feature")},
+                     "it has no branch")
+        self.refuses({"no sections": lambda r: r.pop("sections"), "sections is an object": lambda r: r.update(sections={})},
+                     "it has no sections")
+        self.refuses({"a section is a text": lambda r: r["sections"].insert(0, "c1"),
+                      "an ID that is not c<k>": lambda r: r["sections"][0].update(id="--output=x"),
+                      "no ID": lambda r: r["sections"][0].pop("id")}, "section 1 has no ID c<k>")
+
+
 class TestListing(FixtureCase):
     def setUp(self):
         super().setUp()

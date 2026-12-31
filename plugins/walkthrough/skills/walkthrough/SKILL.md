@@ -283,7 +283,7 @@ These rules are for the steps of a section. Make steps that the reader can exami
   - The script does the changes of a step in their sequence. Each `old` text must not be empty, and it must occur one time only in the text that the previous changes give. Thus, make each `old` text an accurate copy of the lines of the file, with their spaces.
   - A step on a file starts from the result of the previous steps of the alternative on that file.
   - An alternative must have all the changes that its code makes necessary. Examples are the changes of the tests, and of the code that calls a changed function. The commit of a selected alternative has only the steps of the alternative.
-  - An alternative cannot remove a file. If the change must remove a file, tell this to the user in the `reply`.
+  - An alternative cannot remove a file, and it cannot give a file a new path. If the change must do one of these, tell this to the user in the `reply`. Do not write the file again at a different path with `new`, because the first file stays.
 - An alternative of a commit item is the full new message: `{"text": "Change f1 and add extra()\n\nf1 returns 100. extra() returns 0."}`. Use the line length of the other messages of the branch. Do not put a new line at the end of the text.
 - An alternative of the branch item is a new name for the branch: `{"text": "f1-and-extra"}`. The name must be a correct branch name for git.
 

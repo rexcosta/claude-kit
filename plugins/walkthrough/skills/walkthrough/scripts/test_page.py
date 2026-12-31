@@ -54,8 +54,15 @@ OPACITY = "selector => getComputedStyle(document.querySelector(selector)).opacit
 # The path at the top of the code panel, and the notes after it
 HEAD_PATH = "#code-file .path"
 HEAD_NOTES = "#code-file .code-note"
-# The rows of the list of a commit item: the class and the text of each cell
-LIST_ROWS = "rows => rows.map(row => [...row.children].map(cell => [cell.className, cell.textContent]))"
+# The rows of the list of a commit item: the class and the text of each text of the row. The path and the old path of
+# a file are in one cell.
+LIST_ROWS = ("rows => rows.map(row => [...row.querySelectorAll('span')].filter(cell => !cell.children.length)"
+             ".map(cell => [cell.className, cell.textContent]))")
+# For each row of a list, the box of each text of the row, in the sequence of LIST_ROWS: left, top, right, and bottom
+# in pixels
+LIST_BOXES = """rows => rows.map(row => [...row.querySelectorAll('span')].filter(cell => !cell.children.length)
+    .map(cell => { const box = cell.getBoundingClientRect();
+                   return [box.left, box.top, box.right, box.bottom].map(Math.round); }))"""
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
 DISAPPROVE = ITEM + " button.disapprove"
@@ -865,6 +872,38 @@ class RenameTest(PageTest):
         self.show(page, "c1")  # a commit without a renamed file: the rows of today
         self.assertEqual(page.eval_on_selector_all("#code-lines .list li", LIST_ROWS),
                          [[["path", "app.py"], ["plus", "+4"], ["minus", "−1"]]])
+
+    def test_a_long_old_path_goes_below_the_path(self):
+        # `renamed from` with a long path is wider than the panel. Before, it took all the width of the row: the
+        # path had no width (one character on each line), and the panel moved sideways.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = fixture.make_long_path_page(os.path.realpath(tmp.name))
+        (long_old, long_new), (moved_old, moved_new) = fixture.LONG_RENAMED, fixture.LONG_MOVED
+        for size, least in ((WIDE, 300), (NARROW, 150)):
+            with self.subTest(size=size):
+                page = self.open(path, size=size)
+                self.show(page, "c6")
+                self.assertEqual(page.eval_on_selector_all("#code-lines .list li", LIST_ROWS), [
+                    [["path", long_new], ["what", "renamed from " + long_old], ["plus", "+1"], ["minus", "−1"]],
+                    [["path", "b.txt"], ["what", "renamed from a.txt"], ["plus", "+1"], ["minus", "−1"]],
+                    [["path", moved_new], ["what", "renamed from " + moved_old], ["what", "no other changes"]]])
+                long, short, moved = page.eval_on_selector_all("#code-lines .list li", LIST_BOXES)
+                # A row with numbers and a row with a summary: the old path is below the path, at its left side,
+                # and the other texts of the row stay on the first line
+                for row in (long, moved):
+                    (left, top, right, bottom), old, *rest = row
+                    self.assertGreaterEqual(right - left, least, "the width of the path")
+                    self.assertGreaterEqual(old[1], bottom, "the old path is below the path")
+                    self.assertEqual(old[0], left, "the old path starts where the path starts")
+                    self.assertEqual([box[1] for box in rest], [top] * len(rest), "the first line of the row")
+                self.assertTrue(page.evaluate("() => { const c = document.getElementById('code-lines');"
+                                              " return c.scrollWidth <= c.clientWidth; }"), "the panel moves sideways")
+                # A row that has the space keeps one line: the path, then the old path at the numbers
+                path_box, old, plus, minus = short
+                self.assertEqual((old[1], plus[1], minus[1]), (path_box[1],) * 3)
+                self.assertLess(path_box[2], old[0])
+                self.assertTrue(0 <= plus[0] - old[2] <= 16, short)
 
     def test_check_page_on_a_page_with_renamed_files(self):
         # The browser and the Python rebuild give the same lines, also for c7, which starts from the renamed file.

@@ -37,56 +37,6 @@ Only the user can start this skill, with the command `/walkthrough:walkthrough`.
 
 The last section of this skill is "The Commands". A summary of the session can remove a part of this skill. If you cannot see that section, read `${CLAUDE_SKILL_DIR}/SKILL.md` again before you continue. In that file, each command has a text that starts with `$` at the position of the folder of this skill. Replace that text with `${CLAUDE_SKILL_DIR}`.
 
-## The Page
-
-- **The header** gives the name of the review, `Branch review`, the version (`Version 2`), the list of the items, and the number of items in each state. It also has the `Send` button.
-- **The list at the top of the page** gives all the items in their sequence, with the state of each item. When the user selects an item in the list, the page shows that item.
-- **The items**, in this sequence:
-  - The branch item: the name of the branch, the commit where the review starts, and the PR number.
-  - One section for each commit that is not a merge commit, from the first commit to the last commit. A section has the steps of the commit, and then the commit item with the full message.
-- **One item at a time.** The page shows only one item: the title of its commit, and then the item. For the branch item, the page shows no title. The code panel is adjacent to the item.
-- **A step** shows its text and its file. The code panel shows the full file after the step, and highlights the lines that the step adds. Where the step removes lines, the panel shows a mark, and the removed lines below the mark. When the user selects `Removed lines` at the top of the code panel, the panel shows only the marks, for all the steps. A second selection shows the removed lines again. The browser keeps this selection.
-- **The commit item** shows the full message of the commit. The code panel shows the files of the commit, with the number of added lines and removed lines. For the branch item, the code panel shows the commits.
-- **The buttons.** Each item has an `Approve` button and a `Disapprove` button. `Approve` gives the mark, and then the page shows the next item in the sequence, also when that item is approved. `Disapprove` shows a text box for a note, and the page keeps the item. A `Disapprove` mark counts only when its note has text.
-- **`Submit` and `Submit and end walkthrough`** are below the text box of a `Disapprove` mark. They operate only when the note has text. `Submit` shows the next item in the sequence, also when that item is approved. `Submit and end walkthrough` does the same as `Send`. The last item has no `Submit` button.
-- **`Back` and `Next`** are on each item. `Next` shows the item after it, and `Back` shows the item before it. The first item has no `Back` button. The last item has no `Next` button, but it has a line that tells the user to select `Send`.
-- **The keys.** The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`. When the list at the top of the page has the focus, the page ignores these keys.
-- **The marks** are only for the version of the page that shows them. The browser keeps the marks until the user selects `Send`, also when the user refreshes the page. If the browser cannot keep them, the page shows a warning. After a refresh, the page shows the same item.
-- **`Send`** shows the text of the marks, and makes a copy of it. The user puts this text into the session. The first line of the text is `walkthrough-answers <name> branch v<N> <build>`. `<build>` identifies the build of the page.
-- **The label** of each item shows its state: `Open`, `Approved`, `Approved: option N`, `Approved: option N (in cK)`, `Approved: you picked this code`, `Disapproved`, or `Changed since you approved: look again`. An approval stays in the subsequent versions while the code of the item does not change. Thus, in each version, the user gives marks only to the items that are not approved.
-- **Below an item**, the thread shows the notes of the user, your `reply` texts, and the number of each selected alternative, with their versions. Then the page shows your alternatives for this version, each with a `Pick option N` button. A selected alternative replaces `Approve` and `Disapprove`. It counts as an approval. Thus, the page then shows the next item.
-- **The texts.** The page shows each text of a step, of a `reply`, and of an alternative as plain text. It does not change Markdown into format, and it keeps each new line.
-- **The steps of an alternative.** When the user selects a step of an alternative, the code panel shows that step. It shows the file at the last commit of the branch, with the change of the step.
-- **The versions.** When `answers` records the marks of a version, the review goes to the next version. Each version has a new page, which starts with no marks. A new page opens at the first item that is not approved.
-
-## The Files of This Skill
-
-- `scripts/walkthrough.py`: the commands of the review:
-  - `start`: makes the review folder and `review.json` for a branch or a PR, and gives the path of the folder.
-  - `parts`: shows the changed lines of each commit as parts with numbers.
-  - `steps`: puts your steps from a file into the review, and finds their errors.
-  - `build`: gives an ID to each new step, does the check, and writes `review.html`.
-  - `answers`: records the marks of a text in `review.json`, and starts the next version.
-  - `apply`: writes the alternative that the user selected for a step into the files of the branch.
-  - `update`: adds a section for each new commit of the branch.
-  - `reply`: puts your `reply` texts and your alternatives from a file into the review, and finds their errors.
-  - `try`: does a command, for example the tests of the project, on the files of each alternative.
-  - `status`: shows the items that are not approved, and the work that you must do.
-  - `show`: shows the data of an item (its commit, its file, its lines, and its text), and its thread.
-  - `reword`: puts the commit messages and the branch name that the user selected on the branch.
-  - `check`: finds the errors in all your steps and alternatives. `build` also does this check.
-- `scripts/check_page.py`: an optional check of the page in a browser. It uses `Playwright` with `Chromium`. It makes sure that each step shows the correct file.
-- `scripts/test_*.py` and `scripts/fixture.py`: the tests of the scripts. A review does not use them.
-- `scripts/make_prism.py`: makes `assets/prism.js` from the package of Prism. A review does not use it.
-- `assets/walkthrough-template.html`: the page. `build` writes the data of the review and the code of `assets/prism.js` into a copy of it. Do not change the template.
-- `assets/prism.js`: the code of Prism 1.30.0, which gives the colors of the code on the page. Do not change it.
-- `references/errors.md`: the steps for each `Error: …` line of a command. Read it when a command stops with an error.
-- `references/review-file.md`: the fields of `review.json`, and the format of the text of the marks. Read it only to find the cause of an error that `references/errors.md` does not give.
-
-In the commands of this skill, `FOLDER` is the review folder that `start` gives. Keep the `"` characters around the path of each script. Then, in the turn that starts this skill, the approval of the user is not necessary for most commands of the scripts. These are the commands that only read git and write into the review folder. The commands `apply`, `try`, and `reword` always obey the settings of the user.
-
-`start` makes the review folder `docs/superpowers/reviews/<date>-<branch>` in the top folder of the worktree where it operates. If git does not ignore this folder, `start` adds it to the `info/exclude` file of the repository. Thus, no file of the project changes.
-
 ## The Procedure
 
 The procedure has two parts:
@@ -95,6 +45,10 @@ The procedure has two parts:
 - **Each subsequent version** (steps 6 to 10). The user gives you the marks. You record them, make the selected alternatives, write a `reply` to each note, and build the next version.
 
 Do steps 6 to 10 again for each text of marks. When `status` shows that the review is completed, do step 11.
+
+In the commands of this skill, `FOLDER` is the review folder that `start` gives. Keep the `"` characters around the path of each script. Then, in the turn that starts this skill, the approval of the user is not necessary for most commands of the scripts. These are the commands that only read git and write into the review folder. The commands `apply`, `try`, and `reword` always obey the settings of the user.
+
+`start` makes the review folder `docs/superpowers/reviews/<date>-<branch>` in the top folder of the worktree where it operates. If git does not ignore this folder, `start` adds it to the `info/exclude` file of the repository. Thus, no file of the project changes.
 
 1. **Start the review.** Do this command in a folder of the repository:
 
@@ -351,6 +305,52 @@ The scripts and the page stop these errors. Thus, obey these rules:
 - Do not change `review.html` or `review.json`. Put your steps and your entries into the review only with `steps` and `reply`.
 - Record the marks only with `answers`.
 - If you find one of these errors, stop, and tell the user.
+
+## The Page
+
+- **The header** gives the name of the review, `Branch review`, the version (`Version 2`), the list of the items, and the number of items in each state. It also has the `Send` button.
+- **The list at the top of the page** gives all the items in their sequence, with the state of each item. When the user selects an item in the list, the page shows that item.
+- **The items**, in this sequence:
+  - The branch item: the name of the branch, the commit where the review starts, and the PR number.
+  - One section for each commit that is not a merge commit, from the first commit to the last commit. A section has the steps of the commit, and then the commit item with the full message.
+- **One item at a time.** The page shows only one item: the title of its commit, and then the item. For the branch item, the page shows no title. The code panel is adjacent to the item.
+- **A step** shows its text and its file. The code panel shows the full file after the step, and highlights the lines that the step adds. Where the step removes lines, the panel shows a mark, and the removed lines below the mark. When the user selects `Removed lines` at the top of the code panel, the panel shows only the marks, for all the steps. A second selection shows the removed lines again. The browser keeps this selection.
+- **The commit item** shows the full message of the commit. The code panel shows the files of the commit, with the number of added lines and removed lines. For the branch item, the code panel shows the commits.
+- **The buttons.** Each item has an `Approve` button and a `Disapprove` button. `Approve` gives the mark, and then the page shows the next item in the sequence, also when that item is approved. `Disapprove` shows a text box for a note, and the page keeps the item. A `Disapprove` mark counts only when its note has text.
+- **`Submit` and `Submit and end walkthrough`** are below the text box of a `Disapprove` mark. They operate only when the note has text. `Submit` shows the next item in the sequence, also when that item is approved. `Submit and end walkthrough` does the same as `Send`. The last item has no `Submit` button.
+- **`Back` and `Next`** are on each item. `Next` shows the item after it, and `Back` shows the item before it. The first item has no `Back` button. The last item has no `Next` button, but it has a line that tells the user to select `Send`.
+- **The keys.** The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`. When the list at the top of the page has the focus, the page ignores these keys.
+- **The marks** are only for the version of the page that shows them. The browser keeps the marks until the user selects `Send`, also when the user refreshes the page. If the browser cannot keep them, the page shows a warning. After a refresh, the page shows the same item.
+- **`Send`** shows the text of the marks, and makes a copy of it. The user puts this text into the session. The first line of the text is `walkthrough-answers <name> branch v<N> <build>`. `<build>` identifies the build of the page.
+- **The label** of each item shows its state: `Open`, `Approved`, `Approved: option N`, `Approved: option N (in cK)`, `Approved: you picked this code`, `Disapproved`, or `Changed since you approved: look again`. An approval stays in the subsequent versions while the code of the item does not change. Thus, in each version, the user gives marks only to the items that are not approved.
+- **Below an item**, the thread shows the notes of the user, your `reply` texts, and the number of each selected alternative, with their versions. Then the page shows your alternatives for this version, each with a `Pick option N` button. A selected alternative replaces `Approve` and `Disapprove`. It counts as an approval. Thus, the page then shows the next item.
+- **The texts.** The page shows each text of a step, of a `reply`, and of an alternative as plain text. It does not change Markdown into format, and it keeps each new line.
+- **The steps of an alternative.** When the user selects a step of an alternative, the code panel shows that step. It shows the file at the last commit of the branch, with the change of the step.
+- **The versions.** When `answers` records the marks of a version, the review goes to the next version. Each version has a new page, which starts with no marks. A new page opens at the first item that is not approved.
+
+## The Files of This Skill
+
+- `scripts/walkthrough.py`: the commands of the review:
+  - `start`: makes the review folder and `review.json` for a branch or a PR, and gives the path of the folder.
+  - `parts`: shows the changed lines of each commit as parts with numbers.
+  - `steps`: puts your steps from a file into the review, and finds their errors.
+  - `build`: gives an ID to each new step, does the check, and writes `review.html`.
+  - `answers`: records the marks of a text in `review.json`, and starts the next version.
+  - `apply`: writes the alternative that the user selected for a step into the files of the branch.
+  - `update`: adds a section for each new commit of the branch.
+  - `reply`: puts your `reply` texts and your alternatives from a file into the review, and finds their errors.
+  - `try`: does a command, for example the tests of the project, on the files of each alternative.
+  - `status`: shows the items that are not approved, and the work that you must do.
+  - `show`: shows the data of an item (its commit, its file, its lines, and its text), and its thread.
+  - `reword`: puts the commit messages and the branch name that the user selected on the branch.
+  - `check`: finds the errors in all your steps and alternatives. `build` also does this check.
+- `scripts/check_page.py`: an optional check of the page in a browser. It uses `Playwright` with `Chromium`. It makes sure that each step shows the correct file.
+- `scripts/test_*.py` and `scripts/fixture.py`: the tests of the scripts. A review does not use them.
+- `scripts/make_prism.py`: makes `assets/prism.js` from the package of Prism. A review does not use it.
+- `assets/walkthrough-template.html`: the page. `build` writes the data of the review and the code of `assets/prism.js` into a copy of it. Do not change the template.
+- `assets/prism.js`: the code of Prism 1.30.0, which gives the colors of the code on the page. Do not change it.
+- `references/errors.md`: the steps for each `Error: …` line of a command. Read it when a command stops with an error.
+- `references/review-file.md`: the fields of `review.json`, and the format of the text of the marks. Read it only to find the cause of an error that `references/errors.md` does not give.
 
 ## The Commands
 

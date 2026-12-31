@@ -1,4 +1,5 @@
-"""Tests of the text of the skill: the script commands of SKILL.md agree with its `allowed-tools` rules.
+"""Tests of the text of the skill: the script commands of SKILL.md agree with its `allowed-tools` rules, and the
+procedure is in the first part of the text.
 
 Claude Code replaces ${CLAUDE_SKILL_DIR} in the text of the skill and in the rules with the folder of the skill. A
 command that starts with the text of a rule needs no approval in the turn that starts the skill. Thus a command of the
@@ -7,6 +8,9 @@ text that does not agree with its rule brings the question for approval back, wi
 The rules are only for the commands that read git and write into the review folder. `try` does a command that
 Claude gives, `apply` writes into the files of the branch, and `reword` makes new commits: these three commands
 must have no rule, and no rule can end with the script and `*` only.
+
+After the summary of a long session, Claude Code keeps only the start of a skill (5,000 tokens). The user gives the
+marks after that summary. Thus the procedure is before the description of the page and the list of the files.
 
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
@@ -28,6 +32,11 @@ FREE = ["start", "parts", "steps", "build", "answers", "update", "reply", "statu
 ASK = ["apply", "try", "reword"]
 # A python3 command of the text that names one of the two scripts, to the end of the name of the script
 COMMAND = re.compile(r'python3 [^\n`]*?(?:walkthrough|check_page)\.py"?')
+# The titles of the sections, in their sequence. "The Commands" is the last section: the skill tells Claude to read
+# SKILL.md again when that section is not in view.
+SECTIONS = ["# Walkthrough", "## How the User Starts This Skill", "## The Procedure", "## New Commits on the Branch",
+            "## Rules for Steps", "## Rules for Alternatives", "## Errors That the User Must Not See", "## The Page",
+            "## The Files of This Skill", "## The Commands"]
 
 
 def front_and_body():
@@ -59,6 +68,26 @@ class SkillTextTest(unittest.TestCase):
         _, body = front_and_body()
         used = re.findall(re.escape(WALKTHROUGH) + r" ([a-z]+)", body)
         self.assertEqual(sorted(set(used)), sorted(FREE + ASK))
+
+    def test_the_sections_are_in_the_order_of_use(self):
+        _, body = front_and_body()
+        self.assertEqual(re.findall(r"^##? .*$", body, re.M), SECTIONS)
+
+    def test_the_procedure_is_in_the_first_part_of_the_text(self):
+        # The numbers are characters of SKILL.md: the procedure starts after the two short sections, and step 6
+        # (the first step for the marks of the user) starts in the first 12,000 characters.
+        _, body = front_and_body()
+        self.assertLess(body.index("\n## The Procedure\n"), 3500)
+        self.assertLess(body.index("\n6. **Record the marks.**"), 12000)
+
+    def test_each_named_section_is_a_section(self):
+        # Outside code, the text has `"` characters only around the name of a section.
+        _, body = front_and_body()
+        plain = re.sub(r"`[^`\n]*`", "", re.sub(r"```.*?```", "", body, flags=re.S))
+        titles = re.findall(r"^#{1,3} (.*)$", body, re.M)
+        named = set(re.findall(r'"([^"\n]+)"', plain))
+        self.assertEqual(named, {"One Step", "Rules for Alternatives", "Rules for Steps", "The Commands"})
+        self.assertEqual([name for name in sorted(named) if name not in titles], [])
 
 
 if __name__ == "__main__":

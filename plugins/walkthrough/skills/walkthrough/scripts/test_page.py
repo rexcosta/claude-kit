@@ -61,6 +61,12 @@ FINISH = ITEM + " button.finish"
 SUBMITS = """id => { const row = document.querySelector(`article[data-id="${id}"] > .submits`);
   const submit = row.querySelector('.submit'), finish = row.querySelector('.finish');
   return {row: !row.hidden, submit: submit.hidden ? null : !submit.disabled, finish: !finish.disabled}; }"""
+# The text of the message of a commit item
+MESSAGE = ITEM + " > .message > pre"
+# The font of a message: its family, its size in px, and the number of lines that the element shows
+FONT = """pre => { const style = getComputedStyle(pre);
+  return {family: style.fontFamily, size: parseFloat(style.fontSize),
+          lines: Math.round(pre.getBoundingClientRect().height / parseFloat(style.lineHeight))}; }"""
 OPTION = ITEM + ' .option[data-n="%d"]'
 OSTEP = OPTION + ' .ostep[data-k="%d"]'
 PICK = OPTION + " button.pick"
@@ -568,6 +574,38 @@ class PanelTest(PageTest):
         self.show(page, "branch")
         self.assertEqual(page.locator("#code-lines li").count(), 4)
         self.assertEqual(page.text_content('article[data-id="branch"] .text'), "feature, from " + self.data["branch"]["base"][:7])
+
+    def test_a_commit_message_shows_in_the_monospace_font(self):
+        # Two more commits on the fixture branch: a message with lines of 72 and 78 columns (c5), and a message of one
+        # line of 99 columns (c6).
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shas, folder = fixture.make_review(os.path.realpath(tmp.name))
+        body = "Wrap the message\n\n" + "a" * 72 + "\n" + "b" * 78
+        for n, message in enumerate((body, "c" * 99), 1):
+            with open(os.path.join(shas["repo"], "notes.txt"), "ab") as f:
+                f.write(b"\nmore %d" % n)
+            fixture.run_git(shas["repo"], "commit", "--quiet", "-am", message)
+        review = review_file.load(folder)
+        review_file.update(review, shas["repo"])
+        for k in (5, 6):
+            review["sections"][k - 1].update(steps=[{"id": "c%d.s1" % k, "file": "notes.txt", "parts": ["p1"],
+                                                    "text": "Step c%d.s1." % k}], next=2)
+        review_file.save(folder, review)
+        page = self.open(review_page.build(folder)[0], size=(1728, 1000))
+        self.show(page, "c5")
+        font = page.eval_on_selector(MESSAGE % "c5", FONT)
+        self.assertTrue(font["family"].startswith("ui-monospace"), font["family"])
+        self.assertEqual((font["size"], font["lines"]), (13, 4), "the largest size, and no second line end, at 1728 px")
+        self.assertEqual(page.text_content(MESSAGE % "c5"), body)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        font = page.eval_on_selector(MESSAGE % "c5", FONT)
+        self.assertEqual(font["lines"], 4, "no second line end at 1440 px")
+        self.assertTrue(10.5 <= font["size"] < 13, font["size"])
+        self.show(page, "c6")  # 99 columns: the size is for 80 columns, and the line continues on a second line
+        self.assertEqual(page.eval_on_selector(MESSAGE % "c6", FONT), dict(font, size=10.5, lines=2))
+        self.show(page, "c1")  # a short message: the largest size
+        self.assertEqual(page.eval_on_selector(MESSAGE % "c1", FONT)["size"], 13)
 
     def test_only_the_current_item_shows(self):
         page = self.open()
@@ -1499,8 +1537,11 @@ class OptionTest(PageTest):
 
     def test_options_of_a_commit_message_and_a_branch_name(self):
         page = self.open()
-        self.assertEqual(page.eval_on_selector_all(ITEM % "c1" + " .option > pre.text", TEXTS),
+        messages = ITEM % "c1" + " .option > .message > pre"
+        self.assertEqual(page.eval_on_selector_all(messages, TEXTS),
                          ["Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.", "Update app.py"])
+        self.assertTrue(page.eval_on_selector(messages, FONT)["family"].startswith("ui-monospace"),
+                        "an alternative of a commit message shows in the font of the code")
         self.assertEqual(page.eval_on_selector_all(ITEM % "branch" + " .option > .text", TEXTS), ["f1-and-extra", "app-changes"])
         self.assertEqual(page.locator(".option .ostep").count(), 3, "only the options of a step have steps")
         self.on(page, PICK, "c1", 1)

@@ -132,7 +132,16 @@ section.commit h2 .n { color: var(--muted); }
 .item[data-state=disapproved] > .head > .label { color: var(--no); }
 .item[data-state=changed] > .head > .label { color: var(--warn); }
 .item > .text { margin: 0; overflow-wrap: anywhere; }
-.item > .message { white-space: pre-wrap; }
+/* A commit message, in a commit item or in an option of Claude: the font of the code, with the line ends of git. The
+   font is as large as the longest line lets it (--cols columns, 80 at most), from 10.5 px to 13 px, so that a line
+   gets no second line end from the page. A longer line continues on the next line. 0.61: one column of a monospace
+   font is 0.61 of the font size at most. */
+.message { container-type: inline-size; }
+.message > pre {
+  margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 0.75rem/1.6 var(--mono);   /* for a browser without the cqi unit */
+  font: clamp(0.65625rem, calc(100cqi / (var(--cols) * 0.61)), 0.8125rem)/1.6 var(--mono);
+}
 .item > .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
 .item > .actions > button, .item > .submits > button {
   padding: 0.3rem 0.95rem; border: 1px solid var(--line); border-radius: 999px;
@@ -173,7 +182,6 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 .item > .options > .option + .option { margin-top: 0.55rem; }
 .item > .options > .option > .oname { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .item > .options > .option > .text { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
-.item > .options > .option > pre.text { font: inherit; white-space: pre-wrap; }
 .item > .options > .option > .text.name { font-family: var(--mono); font-size: 0.9375rem; }
 .item > .options > .option > .ostep {
   display: block; width: 100%; margin-top: 0.5rem; padding: 0.4rem 0.7rem; text-align: left;
@@ -426,6 +434,15 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     return line;
   }
 
+  // A commit message: a box with the text in a pre element. --cols is the number of columns of its longest line, 80
+  // at most: the CSS makes the font as large as these columns let it.
+  function messageBox(text) {
+    const box = make("div", "text message"), pre = make("pre", null, text);
+    pre.style.setProperty("--cols", String(Math.min(80, Math.max(1, ...text.split("\n").map(line => line.length)))));
+    box.append(pre);
+    return box;
+  }
+
   // The options of Claude for an item: for a step, each option has its own steps; for a commit, a message; for the
   // branch, a name. `picks` gets the Pick button of each option, by its number.
   function optionBoxes(kind, item, picks) {
@@ -436,7 +453,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       const el = make("div", "option");
       el.dataset.n = option.n;
       el.append(make("span", "oname", "Option " + option.n),
-                make(kind === "commit" ? "pre" : "p", kind === "branch" ? "text name" : "text", option.text));
+                kind === "commit" ? messageBox(option.text) : make("p", kind === "branch" ? "text name" : "text", option.text));
       (option.steps || []).forEach((step, i) => {
         const button = make("button", "ostep");
         button.type = "button";
@@ -464,7 +481,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     head.append(make("span", "pos", pos));
     if (extra) head.append(extra);
     head.append(make("span", "label", item.label));
-    const body = make(kind === "commit" ? "div" : "p", kind === "commit" ? "text message" : "text", text);
+    const body = kind === "commit" ? messageBox(text) : make("p", "text", text);
     const actions = make("div", "actions"), buttons = {};
     for (const [name, word] of [["approve", "Approve"], ["disapprove", "Disapprove"], ["back", "Back"], ["next", "Next"]]) {
       const button = make("button", name, word);

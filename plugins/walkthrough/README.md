@@ -93,6 +93,8 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: Only you can start the skill, and only with this command. If you give no branch and no PR, Claude uses the branch of the session. Claude opens the page in your browser, and gives you the path of the page.
 
+   NOTE: In the turn that starts with this command, the scripts of the skill read git and write into the review folder without your approval. For a PR, they also read the PR with `gh`, and they can get its commits from the server with `git fetch`. All the other commands obey your settings. These include the commands of the skill that write into the files of your branch, change your commits, or do the tests of your project.
+
 3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note. Then select `Submit`.
 
    NOTE: After `Approve`, the page shows the next item. The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
@@ -103,7 +105,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
 5. Put the text into the session.
 
-   NOTE: In a new session, type `/walkthrough:walkthrough` before the text. Without the command, Claude does not know the text.
+   NOTE: In a new session, type `/walkthrough:walkthrough` before the text. Without the command, Claude does not know the text. In the same session, the command before the text is optional. With the command, the note of step 2 about your approval also applies to that turn.
 
 6. Claude writes its texts and alternatives, and opens the next version of the page. Do steps 3 to 5 again until all the items are approved.
 

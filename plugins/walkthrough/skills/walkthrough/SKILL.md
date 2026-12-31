@@ -46,7 +46,14 @@ The procedure has two parts:
 
 Do steps 6 to 10 again for each text of marks. When `status` shows that the review is completed, do step 11.
 
-In the commands of this skill, `FOLDER` is the review folder that `start` gives. Keep the `"` characters around the path of each script. Then, in the turn that starts this skill, the approval of the user is not necessary for most commands of the scripts. These are the commands that only read git and write into the review folder. The commands `apply`, `try`, and `reword` always obey the settings of the user.
+In the commands of this skill, `FOLDER` is the review folder that `start` gives. Obey these rules for each command of the scripts:
+
+- Write the full path of the script in the command, with the `"` characters around it.
+- Do not give a path a short name in the shell, for example `S=…` and then `"$S"`.
+- Do only one command in each call of the `Bash` tool. Do not add a different command with `;` or `&&`.
+- Write each file with the Write tool, not with a command of the shell.
+
+Then, in the turn that starts this skill, the approval of the user is not necessary for most commands of the scripts. These are the commands that only read git and write into the review folder. If a command does not obey these rules, the approval of the user is necessary. The commands `apply`, `try`, and `reword` always obey the settings of the user.
 
 `start` makes the review folder `docs/superpowers/reviews/<date>-<branch>` in the top folder of the worktree where it operates. If git does not ignore this folder, `start` adds it to the `info/exclude` file of the repository. Thus, no file of the project changes.
 

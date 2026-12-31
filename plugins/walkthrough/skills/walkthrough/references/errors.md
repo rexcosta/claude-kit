@@ -11,6 +11,7 @@ Do not correct the repository of the user to remove an error. These commands cha
 | `These answers are from another build of version N` or `These answers are for version N, but the review is at version M` | Tell the user to refresh the page and to send the marks again. |
 | `line N: …` from `answers` | Tell the user to select `Send` again, and to give you all the text. |
 | `Cannot read FILE: …` from `steps`, `try`, or `reply` | The file is not correct JSON. Correct the file, and do the command again. |
+| `… is not a review file of this skill: …` | The scripts did not write this `review.json`, or a person or a program changed it. Do not use this folder, and do not correct the file. Tell the user. |
 | `… is a commit message or the branch name: use reword` from `apply` | Do not do `apply` for this item. `reword` makes it in step 11. |
 | `There is no branch …`, `… has no commits after its base …`, or `gh pr view … failed` | Tell the user. |
 | An error about the steps from `status` or `build`, for example `c1: p2 of app.py is in no step` | Write the steps of the section again (step 3). |

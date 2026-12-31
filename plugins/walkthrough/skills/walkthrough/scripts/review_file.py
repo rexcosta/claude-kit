@@ -16,6 +16,9 @@ FORMAT = 1
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
 # A name of a review: one folder, and one word in the first line of the answers (m10)
 _NAME = re.compile(r"[^\s/\\]+")
+# A full commit hash, as git gives it: 40 characters, or 64 in a repository with SHA-256
+_HASH = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+_SECTION = re.compile(r"c[1-9][0-9]*")
 
 
 class ReviewError(RuntimeError):
@@ -80,13 +83,46 @@ def _own_base(repo: str, rev: str, branch: str, head: str) -> str:
     return sha
 
 
+def _not_a_review(review: Any) -> Optional[str]:
+    """Why `review` is not a review file that the scripts wrote, or None. The hashes, the branch name, and the PR
+    number of the file go into commands of git and gh, where a value that starts with "-" is an option: with
+    `--output=FILE` as the commit of a section, `git diff-tree` made FILE empty. Thus the scripts take only full
+    commit hashes, a branch name that does not start with "-", and a number for the PR."""
+    branch = review.get("branch") if isinstance(review, dict) else None
+    if not isinstance(branch, dict):
+        return "it has no branch"
+    for key in ("base", "head"):
+        if not (isinstance(branch.get(key), str) and _HASH.fullmatch(branch[key])):
+            return "branch.%s is not a full commit hash" % key
+    name, pr = branch.get("name"), branch.get("pr")
+    if not isinstance(name, str) or not name or name.startswith("-"):
+        return "branch.name is not a branch name"
+    if pr is not None and (type(pr) is not int or pr < 1):  # not True, which is an int in Python
+        return "branch.pr is not the number of a PR"
+    sections = review.get("sections")
+    if not isinstance(sections, list):
+        return "it has no sections"
+    for n, section in enumerate(sections, 1):
+        if not (isinstance(section, dict) and isinstance(section.get("id"), str) and _SECTION.fullmatch(section["id"])):
+            return "section %d has no ID c<k>" % n
+        if not (isinstance(section.get("commit"), str) and _HASH.fullmatch(section["commit"])):
+            return "the commit of %s is not a full commit hash" % section["id"]
+    return None
+
+
 def load(folder: str) -> Dict[str, Any]:
+    """Read review.json. Raise ReviewError for a file that the scripts did not write: each command reads the review
+    with this function, before it gives a value of the file to git or gh."""
     path = os.path.join(folder, "review.json")
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            review = json.load(f)
     except (OSError, ValueError) as e:
         raise ReviewError("Cannot read %s: %s" % (path, e))
+    why = _not_a_review(review)
+    if why:
+        raise ReviewError("%s is not a review file of this skill: %s." % (path, why))
+    return review
 
 
 def save(folder: str, review: Dict[str, Any]) -> None:

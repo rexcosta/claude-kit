@@ -76,6 +76,15 @@ The example shows a review at version 3:
 | `pages` | For each version that has a page: the hash of each item of the page, and the build token. Refer to "Hashes". |
 | `rounds` | The text of the marks of each version that `answers` recorded: `{"version": 1, "text": "…"}`. |
 
+Each command reads `review.json` before it does its work. The command stops with `… is not a review file of this skill: …` in these conditions:
+
+- `branch.base`, `branch.head`, or the `commit` of a section is not a full commit hash.
+- `branch.name` is empty, or it starts with `-`.
+- `branch.pr` is not a number and not `null`.
+- A section has no `id` of the form `c<k>`.
+
+The scripts give these values to `git` and to `gh`. These programs read a value that starts with `-` as an instruction, not as a hash or a name. Thus, the scripts do not give them a value that is not correct.
+
 ## The Branch
 
 | Field | Information |

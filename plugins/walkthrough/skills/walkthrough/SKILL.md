@@ -3,6 +3,18 @@ name: walkthrough
 description: Show the commits of a branch or a PR as steps on an HTML page, with `Approve` and `Disapprove` buttons. Then give alternatives for each change that the user does not accept. Only the user can start this skill.
 argument-hint: "[BRANCH | PR NUMBER | text of the marks]"
 disable-model-invocation: true
+allowed-tools:
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" start *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" parts *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" steps *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" build *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" answers *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" update *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reply *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" status *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" show *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" check *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" *)
 ---
 
 # Walkthrough
@@ -23,7 +35,7 @@ Only the user can start this skill, with the command `/walkthrough:walkthrough`.
   - The session is on the default branch, or on no branch.
   - `docs/superpowers/reviews` has a review folder for this branch. Then it is possible that the user continues that review. The user can give you the marks of its page (`review.html` in that folder), or tell you to start a new review.
 
-The last section of this skill is "The Commands". A summary of the session can remove a part of this skill. If you cannot see that section, read `SKILL.md` in the `Base directory` of this skill again.
+The last section of this skill is "The Commands". A summary of the session can remove a part of this skill. If you cannot see that section, read `${CLAUDE_SKILL_DIR}/SKILL.md` again before you continue. In that file, each command has a text that starts with `$` at the position of the folder of this skill. Replace that text with `${CLAUDE_SKILL_DIR}`.
 
 ## The Page
 
@@ -71,7 +83,7 @@ The last section of this skill is "The Commands". A summary of the session can r
 - `references/errors.md`: the steps for each `Error: …` line of a command. Read it when a command stops with an error.
 - `references/review-file.md`: the fields of `review.json`, and the format of the text of the marks. Read it only to find the cause of an error that `references/errors.md` does not give.
 
-In the commands of this skill, `<skill>` is the folder of this skill (the `Base directory` that shows when the skill loads). `FOLDER` is the review folder that `start` gives.
+In the commands of this skill, `FOLDER` is the review folder that `start` gives. Keep the `"` characters around the path of each script. Then, in the turn that starts this skill, the approval of the user is not necessary for most commands of the scripts. These are the commands that only read git and write into the review folder. The commands `apply`, `try`, and `reword` always obey the settings of the user.
 
 `start` makes the review folder `docs/superpowers/reviews/<date>-<branch>` in the top folder of the worktree where it operates. If git does not ignore this folder, `start` adds it to the `info/exclude` file of the repository. Thus, no file of the project changes.
 
@@ -87,7 +99,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
 1. **Start the review.** Do this command in a folder of the repository:
 
    ```bash
-   python3 -I <skill>/scripts/walkthrough.py start BRANCH
+   python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" start BRANCH
    ```
 
    - For a PR, use `start --pr NUMBER`. The script uses `gh` to get the branch and the commits of the PR.
@@ -97,7 +109,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`. The name must not start with `.`, and it must not have spaces, `/`, `\`, or `..`.
    - The output is the path of the review folder. Merge commits do not get a section.
    - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review.
-2. **Get the parts:** `python3 -I <skill>/scripts/walkthrough.py parts FOLDER`
+2. **Get the parts:** `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" parts FOLDER`
    - The output gives each section that has no steps, with its commit and its subject. Each file has its status (`A`, `M`, `D`, or `T`) and its number of parts. If all the sections have steps, the output is `All the sections have steps.`
    - Each part (`p1 at line 2: -1 +1 (line 2 after) in: def f1():`) is a group of changed lines. The removed lines start with `-`. The added lines have a number from 1, and then `+`.
    - `at line 2` is the line in the file before the commit (`git show COMMIT^:PATH`). `(line 2 after)` or `(lines 5-9 after)` gives the numbers of the added lines in the file after the commit (`git show COMMIT:PATH`). These numbers are not the lines in the file at the last commit of the branch.
@@ -115,7 +127,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    Then put the steps into the review:
 
    ```bash
-   python3 -I <skill>/scripts/walkthrough.py steps FOLDER FOLDER/steps-c1.json
+   python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" steps FOLDER FOLDER/steps-c1.json
    ```
 
    - A file can have the steps of one section or of many sections. For a large branch, write one file for each section.
@@ -129,10 +141,10 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    - A step has no ID before `build`. The output identifies such a step by its position: `c1.step3` is step 3 in the list of `c1`.
    - The last line gives the sections that have no steps (`No steps: c3, c4.`), or it is `All the sections have steps.`
    - To change the steps of a section after `build`, write all its steps again, and do `steps` again. A step with the same `file` and the same `parts` keeps its ID and its marks.
-4. **Build the page:** `python3 -I <skill>/scripts/walkthrough.py build FOLDER`
+4. **Build the page:** `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" build FOLDER`
    - The script gives an ID to each step that has no ID. Then it does the check of all the review, and stops if the check finds errors. It also makes sure that the steps of each commit give the files of that commit in git.
    - The output gives the `warning` lines of the check, and then `Wrote FOLDER/review.html (54.8 KB)`. The last line gives the numbers of the review: `Version 1 (feature at 548d083): 3 commits, 23 steps, 27 items (0 approved, 0 disapproved, 27 open).`
-   - Then do the check of the page in a browser: `python3 <skill>/scripts/check_page.py FOLDER/review.html`. The browser has no window. The check makes sure that the page shows the correct file for each step. The output must show `No script errors. No network requests.` The first number of the output must be the number of steps of the review.
+   - Then do the check of the page in a browser: `python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" FOLDER/review.html`. The browser has no window. The check makes sure that the page shows the correct file for each step. The output must show `No script errors. No network requests.` The first number of the output must be the number of steps of the review.
    - If `check_page.py` shows a difference (exit code 1), stop. Do not give the page to the user. Tell the user about the difference.
    - If `check_page.py` stops because `Playwright` is not installed (exit code 2), continue without this check. Do not install `Playwright` if the user did not tell you to install it.
 5. **Open the page:** `open FOLDER/review.html` on macOS, or `xdg-open FOLDER/review.html` on Linux. If the session cannot open a page, give only the path. Tell the user the path of the page, and the number of commits, steps, and items (the last line of `build`). Tell the user each commit that has more than 20 steps. Then tell the user these steps:
@@ -144,7 +156,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
 6. **Record the marks.** When the user gives you a text that starts with `walkthrough-answers `, do these steps:
    1. Get the name and the version from the first line: `walkthrough-answers <name> branch v<N> <build>`. The review folder is `docs/superpowers/reviews/<name>` in the worktree where you did `start`. If the session is in a different worktree, find the folder by its name in the worktrees that `git worktree list` gives.
    2. Write the text into `FOLDER/answers-v<N>.txt` with the Write tool. Do not change the text. A new line at the end of the file is optional.
-   3. Do `python3 -I <skill>/scripts/walkthrough.py answers FOLDER FOLDER/answers-v<N>.txt`.
+   3. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" answers FOLDER FOLDER/answers-v<N>.txt`.
    4. If this session did not do step 1, do `show FOLDER branch`. If its first line has a PR (`PR 12`), get the state of the PR as in step 1.
 
    The first line of the output gives the number of marks of each type and the new version (`The page is now version 2.`). Then it gives one `no <id>: <note>` line for each `Disapprove` mark, and one `pick <id>: option <n>` line for each selected alternative. A note can have more than one line. Then one line gives the number of items that have no mark.
@@ -157,10 +169,10 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    - If the PR of the review is merged or closed (step 1), do not do this step. Tell the user that the review records the selected alternatives, but does not change the code.
 
    Do these steps for one `pick` line at a time:
-   1. Do `python3 -I <skill>/scripts/walkthrough.py apply FOLDER ID`. The script writes the files of the alternative into the worktree of the branch: `Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.`
+   1. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" apply FOLDER ID`. The script writes the files of the alternative into the worktree of the branch: `Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.`
    2. If you know the command for the tests of the project, do the tests in that worktree (`git worktree list` gives its folder). If a test gives an error, do not commit. Stop, and tell the user.
    3. Commit these files in that worktree. Use `git add` with each path of the output, because an alternative can add a new file. Write a commit message that tells the change. Use the format of the other commit messages of the branch. If a rule of the session or of the project adds a line to each commit message, obey that rule. The user examines your message as an item of the next version.
-   4. Do `python3 -I <skill>/scripts/walkthrough.py update FOLDER`. The output tells the new section, for example `Added c5: Use a constant for f1` and `c5 is option 2 of c1.s1.`
+   4. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" update FOLDER`. The output tells the new section, for example `Added c5: Use a constant for f1` and `c5 is option 2 of c1.s1.`
    5. Divide the new section into steps (steps 2 and 3). You can use the steps and the texts of the alternative: `show FOLDER ID` gives them for the item of the `pick`.
 
    If the commit has only the change of the alternative, `build` gives an approval to the steps of the new section automatically. Their label is `Approved: you picked this code`. Thus, do not add other changes to this commit.
@@ -184,7 +196,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    If the file has alternatives for a step, and you know the command for the tests of the project, do that command on each alternative:
 
    ```bash
-   python3 -I <skill>/scripts/walkthrough.py try FOLDER FOLDER/replies-v2.json -- python3 -m unittest discover -s tests
+   python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" try FOLDER FOLDER/replies-v2.json -- python3 -m unittest discover -s tests
    ```
 
    - `try` does the command in a temporary copy of the last commit of the branch, and then in a copy with each alternative. The worktree of the branch does not change.
@@ -194,14 +206,14 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
    Then put the entries into the review:
 
    ```bash
-   python3 -I <skill>/scripts/walkthrough.py reply FOLDER FOLDER/replies-v2.json
+   python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reply FOLDER FOLDER/replies-v2.json
    ```
 
    - The command gives the version of the review to each entry.
    - If the output has `error` lines, the command saved no entries. An example is `error: c1.s1 option 2 step 2: edit 1: the old text occurs 0 times in app.py`. Correct the file, and do the command again.
    - A second entry for an item in the same version replaces the first entry. Thus, you can correct an entry and do `reply` again, until the user sends the marks of this version. If you did `build` for this version, do `build` again (step 4).
    - The last line is `All the notes of version 1 have a reply.`, or it gives the items that have none (`No reply to the note: c1.`).
-9. **Get the state of the review:** `python3 -I <skill>/scripts/walkthrough.py status FOLDER`
+9. **Get the state of the review:** `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" status FOLDER`
    - The first line gives the version, the branch with its last commit, and the numbers of the review: `Version 3 (feature at 548d083): 4 commits, 22 steps, 27 items (26 approved, 0 disapproved, 1 open).`
    - For a PR, the first line also gives the number of the PR: `feature at 548d083, PR 12`.
    - The last line is `All the items are approved.` or `Not all the items are approved.`
@@ -248,7 +260,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
     3. If the branch is on a server (`git branch -r` shows a branch with its name), tell the user that the server then has different commits.
     4. If the branch gets a new name, tell the user that the server and the PR keep the previous name. If the user sends the branch with the new name, the server gets a second branch.
     5. Get the approval of the user.
-    6. Do `python3 -I <skill>/scripts/walkthrough.py reword FOLDER`. The output gives one line for each changed commit (`c1: 2450611 → 6f8b7ee`), then the new name of the branch, then `Not pushed.`
+    6. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reword FOLDER`. The output gives one line for each changed commit (`c1: 2450611 → 6f8b7ee`), then the new name of the branch, then `Not pushed.`
     7. Build the page again (step 4), and open it again. Then the page shows the new messages and the new hashes.
     8. Tell the user the new commits and the new name of the branch.
 
@@ -256,7 +268,7 @@ Do steps 6 to 10 again for each text of marks. When `status` shows that the revi
 
 ## New Commits on the Branch
 
-When the user tells you that the branch has new commits, do `python3 -I <skill>/scripts/walkthrough.py update FOLDER`. Then divide each new section into steps (steps 2 and 3), and do step 10.
+When the user tells you that the branch has new commits, do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" update FOLDER`. Then divide each new section into steps (steps 2 and 3), and do step 10.
 
 - Step 7 does `update` for your commits. Do this procedure only for the commits of the user.
 - `update` adds no section for a commit of the default branch, for example when a merge adds commits of `main` to the branch. For a PR, `update` adds no section for a commit of the branch that gets the changes of the PR.
@@ -345,21 +357,21 @@ The scripts and the page stop these errors. Thus, obey these rules:
 Use `python3 -I` for `walkthrough.py`. With `-I`, Python ignores the environment variables of the user and the libraries that `pip` installs for the user. Use `python3` without `-I` for `check_page.py`, because `Playwright` is one of these libraries.
 
 ```bash
-python3 -I <skill>/scripts/walkthrough.py start BRANCH [--base REVISION] [--name NAME]
-python3 -I <skill>/scripts/walkthrough.py start --pr NUMBER [--base REVISION] [--name NAME]
-python3 -I <skill>/scripts/walkthrough.py parts FOLDER [SECTION ...]
-python3 -I <skill>/scripts/walkthrough.py steps FOLDER FILE
-python3 -I <skill>/scripts/walkthrough.py build FOLDER
-python3 -I <skill>/scripts/walkthrough.py answers FOLDER FILE
-python3 -I <skill>/scripts/walkthrough.py apply FOLDER ID
-python3 -I <skill>/scripts/walkthrough.py update FOLDER
-python3 -I <skill>/scripts/walkthrough.py try FOLDER FILE -- COMMAND
-python3 -I <skill>/scripts/walkthrough.py reply FOLDER FILE
-python3 -I <skill>/scripts/walkthrough.py status FOLDER
-python3 -I <skill>/scripts/walkthrough.py show FOLDER ID [ID ...]
-python3 -I <skill>/scripts/walkthrough.py reword FOLDER
-python3 -I <skill>/scripts/walkthrough.py check FOLDER
-python3 <skill>/scripts/check_page.py FOLDER/review.html
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" start BRANCH [--base REVISION] [--name NAME]
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" start --pr NUMBER [--base REVISION] [--name NAME]
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" parts FOLDER [SECTION ...]
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" steps FOLDER FILE
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" build FOLDER
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" answers FOLDER FILE
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" apply FOLDER ID
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" update FOLDER
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" try FOLDER FILE -- COMMAND
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reply FOLDER FILE
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" status FOLDER
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" show FOLDER ID [ID ...]
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reword FOLDER
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" check FOLDER
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" FOLDER/review.html
 ```
 
 If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for two lines of `update` that are not errors.

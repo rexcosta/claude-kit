@@ -92,6 +92,21 @@ HL_PIECES = "() => [...document.querySelectorAll('#code-lines .ln.hl .src span')
 # The color of the first element of a selector
 COLOR = "selector => getComputedStyle(document.querySelector(selector)).color"
 SPANS = "#code-lines .src span"
+# A browser that keeps each animation frame until RUN_FRAMES: the page shows the lines of a large file, and the work
+# for its colors waits. RUN_FRAMES gives the frames to the page, and then the browser has its frames again.
+HOLD_FRAMES = """window.held = []; window.realFrame = window.requestAnimationFrame;
+window.requestAnimationFrame = f => { held.push(f); return 0; };"""
+RUN_FRAMES = "() => { window.requestAnimationFrame = window.realFrame; for (const f of held.splice(0)) f(performance.now()); }"
+# Whether each row of the code panel has a colored piece
+ALL_COLORED = "() => [...document.querySelectorAll('#code-lines .ln .src')].every(s => s.querySelector('span'))"
+# Count the calls of Prism.tokenize in `tokenized`
+COUNT_TOKENIZE = """() => { window.tokenized = 0; const real = Prism.tokenize;
+  Prism.tokenize = (...args) => { tokenized += 1; return real.apply(Prism, args); }; }"""
+# A file with more characters has no colors (LATER_LIMIT in the template)
+LATER_LIMIT = 200000
+# The milliseconds of a wait for the work on a large file: the page needs much less, but a computer with much other
+# work can make this work slow
+SLOW = 30000
 # The tables of the languages in the template (spec §3.4): file extension, file name, and #! program → Prism name
 LANGUAGES = {"rb": "ruby", "rake": "ruby", "gemspec": "ruby", "ru": "ruby", "swift": "swift", "kt": "kotlin",
              "kts": "kotlin", "php": "php", "phtml": "php", "java": "java", "cs": "csharp", "csx": "csharp", "cpp": "cpp",
@@ -116,6 +131,7 @@ COLOR_FILES = {"doc.py": b'def f():\n    """One.\n    Two.\n    """\n    return 
                "view.py": b"@property\ndef name(self):\n    return 1\n",
                "widget.java": b'@Override\npublic String toString() { return "x"; }\n'}
 BIG_LINE = "var a = 1;\n"
+HUGE_LINE = "var a = " + "1 + " * 24 + "1;\n"  # 107 characters: zz-huge.js has few rows, thus the page shows it quickly
 
 
 def read(path):
@@ -176,12 +192,19 @@ def wide_md():
     return "# Wide\n\n" + "x" * (line_limit() + 1) + "\n"
 
 
+def huge_js():
+    """The text of zz-huge.js: lines of HUGE_LINE, with more than LATER_LIMIT characters when the panel joins its rows."""
+    return HUGE_LINE * ((LATER_LIMIT + 1) // len(HUGE_LINE) + 1)
+
+
 def make_color_page(tmp):
-    """The fixture review with a fifth commit that adds COLOR_FILES, big.js, and wide.md: section c5, with one step for
-    each file in the sequence of their sorted names (Gemfile c5.s1, big.js c5.s2, … tool c5.s7, view.py c5.s8,
-    wide.md c5.s9, widget.java c5.s10). Return the built page."""
+    """The fixture review with a fifth commit that adds COLOR_FILES, big.js, wide.md, and zz-huge.js: section c5, with
+    one step for each file in the sequence of their sorted names (Gemfile c5.s1, big.js c5.s2, … tool c5.s7,
+    view.py c5.s8, wide.md c5.s9, widget.java c5.s10, zz-huge.js c5.s11). A sixth commit changes the first line of
+    big.js: section c6, with the step c6.s1. Return the built page."""
     shas, folder = fixture.make_review(tmp)
-    files = dict(COLOR_FILES, **{"big.js": big_js().encode(), "wide.md": wide_md().encode()})
+    files = dict(COLOR_FILES, **{"big.js": big_js().encode(), "wide.md": wide_md().encode(),
+                                 "zz-huge.js": huge_js().encode()})
     for path, data in files.items():
         with open(os.path.join(shas["repo"], path), "wb") as f:
             f.write(data)
@@ -191,6 +214,11 @@ def make_color_page(tmp):
     review_file.update(review, shas["repo"])
     review["sections"][4].update(steps=[{"id": "c5.s%d" % n, "file": path, "parts": ["p1"], "text": "Step c5.s%d." % n}
                                         for n, path in enumerate(sorted(files), 1)], next=len(files) + 1)
+    with open(os.path.join(shas["repo"], "big.js"), "wb") as f:
+        f.write(big_js().replace(BIG_LINE, "var b = 2;\n", 1).encode())
+    fixture.run_git(shas["repo"], "commit", "--quiet", "-am", "Change the first line of big.js")
+    review_file.update(review, shas["repo"])
+    review["sections"][5].update(steps=[{"id": "c6.s1", "file": "big.js", "parts": ["p1"], "text": "Step c6.s1."}], next=2)
     review_file.save(folder, review)
     return review_page.build(folder)[0]
 
@@ -734,13 +762,60 @@ class ColorTest(PageTest):
         self.assertEqual(page.evaluate(PANEL)["src"], ["x = 1"])
         self.assertEqual(page.locator(SPANS).count(), 0)
 
-    def test_a_file_above_the_limit_has_no_colors(self):
+    def test_a_file_above_the_limit_gets_its_colors_after_the_lines(self):
         self.assertGreater(len(big_js()) - 1, color_limit())  # the rows joined with "\n", without the last "\n"
-        page = self.open(self.color_path)
-        self.show(page, "c5.s2")
+        page = self.open(self.color_path, before=HOLD_FRAMES)
+        self.show(page, "c5.s2")  # big.js
         self.assertEqual(page.locator("#code-lines .ln").count(), big_js().count("\n"))
         self.assertEqual(page.evaluate(PANEL)["src"][0], "var a = 1;")
+        self.assertEqual(page.locator(SPANS).count(), 0, "the lines show before the colors")
+        page.evaluate(RUN_FRAMES)
+        page.wait_for_function(ALL_COLORED, timeout=SLOW)
+        self.assertIn(["t-keyword", "var"], self.pieces(page, 1))
+        self.assertIn(["t-number", "1"], self.pieces(page, big_js().count("\n")))
+        self.assertEqual(page.evaluate(PANEL)["src"], big_js().splitlines(), "the colors do not change the text")
+
+    def test_a_file_above_the_second_limit_has_no_colors(self):
+        self.assertIn("const LATER_LIMIT = %d;" % LATER_LIMIT, read(review_page.TEMPLATE))
+        self.assertGreater(len(huge_js()) - 1, LATER_LIMIT)
+        page = self.open(self.color_path, before=HOLD_FRAMES)
+        self.show(page, "c5.s11")  # zz-huge.js
+        self.assertEqual(page.locator("#code-lines .ln").count(), huge_js().count("\n"))
+        self.assertEqual(page.evaluate("held.length"), 0, "no work for the colors of this file")
         self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_a_new_view_stops_the_colors_of_the_view_before_it(self):
+        page = self.open(self.color_path, before=HOLD_FRAMES)
+        page.evaluate(COUNT_TOKENIZE)
+        self.show(page, "c5.s2")  # big.js: the work for its colors waits for a frame
+        self.show(page, "c5.s4")  # doc.py: colors at once
+        self.assertEqual(page.evaluate("tokenized"), 1, "only doc.py")
+        pieces = self.pieces(page, 1)
+        self.assertIn(["t-keyword", "def"], pieces)
+        page.evaluate(RUN_FRAMES)
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate("tokenized"), 1, "no work for big.js, which the panel does not show")
+        self.assertEqual(self.pieces(page, 1), pieces)
+
+    def test_an_error_of_prism_in_a_large_file_gives_plain_rows(self):
+        page = self.open(self.color_path)  # open() fails the test on a script error
+        page.evaluate("() => { window.tokenized = 0; Prism.tokenize = () => { tokenized += 1; throw new Error('test'); }; }")
+        self.show(page, "c5.s2")
+        page.wait_for_function("tokenized > 0", timeout=SLOW)
+        page.wait_for_timeout(50)
+        self.assertEqual(page.evaluate(PANEL)["src"][0], "var a = 1;")
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_the_removed_lines_of_a_large_file_get_colors(self):
+        page = self.open(self.color_path)
+        self.show(page, "c6.s1")  # big.js: the first line changes
+        page.wait_for_function(ALL_COLORED, timeout=SLOW)
+        self.assertIn(["t-number", "2"], self.pieces(page, 1))
+        page.click("#code-lines button.cut")
+        page.wait_for_function("document.querySelector('#code-lines .removed .src span')", timeout=SLOW)
+        self.assertIn(["t-keyword", "var"], page.evaluate(REMOVED_PIECES))
+        self.assertIn(["t-number", "1"], page.evaluate(REMOVED_PIECES))
+        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["var a = 1;"])
 
     def test_a_file_with_a_long_line_has_no_colors(self):
         # Prism needs a time that grows with the square of the length of one line (for example in Markdown).

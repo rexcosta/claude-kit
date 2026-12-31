@@ -548,9 +548,17 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   const INTERPRETERS = {"sh": "bash", "bash": "bash", "zsh": "bash", "python": "python", "python3": "python",
     "ruby": "ruby", "node": "javascript"};
   const SHEBANG = /^#!\s*(?:\S*\/)?(?:env\s+)?(\S+)/;  // #!/bin/sh, #!/usr/bin/env python3: the program
-  // A file with more characters shows with no colors, so that a step shows in less than about 100 ms (measured in
-  // Chromium on an Apple M4 Max: 65 ms for JavaScript and 89 ms for Python at 40,000 characters, 108 ms at 50,000).
+  // A file with more characters shows its lines first, and gets its colors after them (colorLater), so that a step
+  // shows in less than about 100 ms. Measured in Chromium on an Apple M4 Max, with the colors in one piece of work:
+  // 65 ms for JavaScript and 89 ms for Python at 40,000 characters of short lines, 108 ms at 50,000, and 137 ms for a
+  // real HTML file of 131,000 characters. With the colors after the lines, the lines of a step of that HTML file show
+  // in about 40 ms (24 ms with no colors on the page), and the colors of its changed lines come about 40 ms later.
   const COLOR_LIMIT = 40000;
+  // A file with more characters has no colors. Prism.tokenize is one call that the page cannot stop: at 200,000
+  // characters it needs 5 to 22 ms in most languages, 44 ms in Ruby, and 95 ms in C#; at 400,000 characters, 157 ms in
+  // Ruby and 353 ms in C#.
+  const LATER_LIMIT = 200000;
+  const SLICE = 8;  // the milliseconds of one piece of the work for the colors of a file above COLOR_LIMIT
   // A file with a longer line also shows with no colors: in some languages Prism needs a time that grows with the
   // square of the length of one line (Markdown: 9 ms at 2,000 characters, 222 ms at 10,000; a long name in TypeScript:
   // 66 ms at 2,000, 1.7 s at 10,000). An image in base64 in a Markdown file can have such a line.
@@ -567,72 +575,107 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     return shebang ? own(INTERPRETERS, shebang[1]) : null;
   }
 
-  // The rows of the pieces of Prism.tokenize (on the lines joined with "\n"). Each leaf text gets a chain of spans, one
-  // for each piece around it, so that a piece over a line end (a long comment or string) has a span on each of its
-  // lines. The text goes in as text nodes, never as HTML. A punctuation or operator piece at the top level has the
-  // color of the text, thus it gets no span: in Python, this is two thirds of the spans, and the page stays faster.
+  // The rows of the pieces of Prism.tokenize (on the lines joined with "\n"), as data: for each row, a list of
+  // [chain, text]. The chain is the list of the class names of the pieces around the text, the outer piece first, so
+  // that a piece over a line end (a long comment or string) is in the chain of each of its lines. A punctuation or
+  // operator piece at the top level has the color of the text, thus it has no chain: in Python, this is two thirds of
+  // the spans, and the page stays faster.
   function tokenRows(tokens) {
-    const rows = [document.createDocumentFragment()];
-    const put = (token, parents) => {
-      if (typeof token !== "string" && !parents.length && PLAIN_PIECES.has(token.type) && !token.alias
+    const rows = [[]];
+    const put = (token, chain) => {
+      if (typeof token !== "string" && !chain.length && PLAIN_PIECES.has(token.type) && !token.alias
           && typeof token.content === "string") {
         token = token.content;
       }
       if (typeof token !== "string") {
         const names = [token.type, ...[].concat(token.alias || [])].map(name => "t-" + name).join(" ");
-        for (const inner of [].concat(token.content)) put(inner, [...parents, names]);
+        const inside = [...chain, names];
+        for (const inner of [].concat(token.content)) put(inner, inside);
         return;
       }
       token.split("\n").forEach((part, i) => {
-        if (i > 0) rows.push(document.createDocumentFragment());
-        if (!part) return;
-        let into = rows[rows.length - 1];
-        for (const names of parents) {
-          const span = make("span", names);
-          into.append(span);
-          into = span;
-        }
-        into.append(part);
+        if (i > 0) rows.push([]);
+        if (part) rows[rows.length - 1].push([chain, part]);
       });
     };
     for (const token of tokens) put(token, []);
     return rows;
   }
 
-  // The rows of a file in the colors of its language: one fragment for each line, with new nodes at each call (a
-  // fragment is empty after the page appends it). Null for no colors: no language, no Prism, a file above COLOR_LIMIT
-  // or with a line above LINE_LIMIT, or an error of Prism. Only Prism.tokenize: it gives the pieces as data, and runs
-  // no hooks of Prism.
-  function colorRows(path, lines) {
+  // The elements of one row of tokenRows: each text gets a chain of spans, one for each piece around it. The text goes
+  // in as text nodes, never as HTML.
+  function rowNodes(pieces) {
+    const out = document.createDocumentFragment();
+    for (const [chain, text] of pieces) {
+      let into = out;
+      for (const names of chain) {
+        const span = make("span", names);
+        into.append(span);
+        into = span;
+      }
+      into.append(text);
+    }
+    return out;
+  }
+
+  // The colors of the lines of a file. `when` tells when its rows get them: "now" (with the lines), "later" (after the
+  // lines: a file above COLOR_LIMIT), or null for no colors (no language, no Prism, a file above LATER_LIMIT, or a
+  // line above LINE_LIMIT). `rows()` gives the rows of tokenRows, made one time, or null after an error of Prism.
+  // Only Prism.tokenize: it gives the pieces as data, and runs no hooks of Prism.
+  function colorsOf(path, lines) {
     const texts = lines.map(lineText), text = texts.join("\n");
     const prism = window.Prism, name = languageOf(path, texts.length ? texts[0] : "");
     const grammar = name && prism && prism.languages && prism.languages[name];
-    if (!grammar || text.length > COLOR_LIMIT || texts.some(line => line.length > LINE_LIMIT)) return null;
-    try {
-      const rows = tokenRows(prism.tokenize(text, grammar));
-      return rows.length === lines.length ? rows : null;
-    } catch {
-      return null;
-    }
+    const when = !grammar || text.length > LATER_LIMIT || texts.some(line => line.length > LINE_LIMIT) ? null
+      : text.length > COLOR_LIMIT ? "later" : "now";
+    let found;
+    const rows = () => {
+      if (found === undefined) {
+        try {
+          found = tokenRows(prism.tokenize(text, grammar));
+          if (found.length !== lines.length) found = null;
+        } catch {
+          found = null;
+        }
+      }
+      return found;
+    };
+    return {when, rows};
   }
 
-  // The colors of the removed lines of a mark: rows at to at + count of the file before the change, at each call.
-  const removedColors = (path, before, at, count) => () => {
-    const rows = colorRows(path, before);
-    return rows && rows.slice(at, at + count);
-  };
-
   // The text of a line in the code panel: the colored pieces of its row, or else the plain text.
-  function srcOf(line, colored) {
+  function srcOf(line, pieces) {
     const src = make("span", "src");
-    if (colored) src.append(colored);
+    if (pieces) src.append(rowNodes(pieces));
     else src.textContent = lineText(line);
     return src;
   }
 
+  // The rows of a file above COLOR_LIMIT get their colors here, after the browser has shown their lines: in pieces of
+  // work of SLICE milliseconds, the rows nearest to the middle of the panel first. `todo` is a list of
+  // [row, colors (of colorsOf), index of the row in colors.rows()].
+  function colorLater(todo) {
+    if (!todo.length) return;
+    let order = null, next = 0;
+    const work = () => {
+      if (!order) {
+        const middle = codeLines.scrollTop + codeLines.clientHeight / 2;
+        order = todo.filter(([row]) => row.isConnected)
+          .map(entry => [Math.abs(entry[0].offsetTop - middle), entry]).sort((a, b) => a[0] - b[0]);
+      }
+      const end = performance.now() + SLICE;
+      while (next < order.length && performance.now() < end) {
+        const [row, colors, i] = order[next++][1], rows = colors.rows();
+        if (rows && row.isConnected) row.lastChild.replaceChildren(rowNodes(rows[i]));
+      }
+      if (next < order.length) setTimeout(work, 0);
+    };
+    requestAnimationFrame(() => setTimeout(work, 0));
+  }
+
   /* ---- The code panel ---- */
 
-  const removedLines = new WeakMap();  // a mark → its cut: the removed lines that it stands for, and their colors
+  const removedLines = new WeakMap();  // a mark → its cut: the removed lines that it stands for, and where they were
   let changes = [];                    // the first row or mark of each run of highlighted rows and marks
   let change = 0;
 
@@ -654,14 +697,14 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     const file = section.files[step.file];
     const {lines, rows} = rebuild(section.id, step.file, section.steps.indexOf(step) + 1);
     const marked = new Set(), cuts = [];
-    let before = null;  // the file at the start of the section
+    let before = null, colors = null;  // the file at the start of the section, and its colors
     for (const [p, a, b] of step.pieces) {
       const row = rows.get(p), part = file.parts[p];
       for (let i = row + a; i < row + b; i++) marked.add(i);
       if (a === 0 && part.del > 0) {
         before = before || rebuild(section.id, step.file, 0).lines;
-        cuts.push({row, removed: before.slice(part.at, part.at + part.del),
-                   colors: removedColors(step.file, before, part.at, part.del)});
+        colors = colors || colorsOf(step.file, before);
+        cuts.push({row, removed: before.slice(part.at, part.at + part.del), at: part.at, colors});
       }
     }
     return {lines, marked, cuts};
@@ -679,20 +722,24 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     return button;
   }
 
-  // The lines of a file (`path`), in the colors of its language when it has them.
+  // The lines of a file (`path`), in the colors of its language when it has them. The rows of a file above COLOR_LIMIT
+  // get their colors after the lines.
   function showLines({lines, marked, cuts}, path) {
-    const out = document.createDocumentFragment(), colors = colorRows(path, lines);
+    const out = document.createDocumentFragment(), colors = colorsOf(path, lines);
+    const now = colors.when === "now" ? colors.rows() : null, later = [];
     const cutsAt = row => { for (const cut of cuts) if (cut.row === row) out.append(cutButton(cut)); };
     lines.forEach((line, i) => {
       cutsAt(i);
       const row = make("div", marked.has(i) ? "ln hl" : "ln");
       row.dataset.n = i + 1;
-      row.append(make("span", "num", String(i + 1)), srcOf(line, colors && colors[i]));
+      row.append(make("span", "num", String(i + 1)), srcOf(line, now && now[i]));
+      if (colors.when === "later") later.push([row, colors, i]);
       out.append(row);
     });
     cutsAt(lines.length);
     codeLines.style.setProperty("--digits", String(Math.max(2, String(lines.length).length)));
     codeLines.replaceChildren(out);
+    colorLater(later);
   }
 
   function showList(rows) {  // the files of a commit, or the commits of the branch
@@ -705,6 +752,19 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     codeLines.replaceChildren(list);
   }
 
+  // The rows of the removed lines of a cut: rows `at` and after it of the file before the change, with its colors.
+  // The rows of a file above COLOR_LIMIT go into `later`, for colorLater.
+  function removedRows({removed, at, colors}, later) {
+    const out = document.createDocumentFragment(), now = colors.when === "now" ? colors.rows() : null;
+    removed.forEach((line, i) => {
+      const row = make("div", "removed");
+      row.append(make("span", "num"), srcOf(line, now && now[at + i]));
+      if (colors.when === "later") later.push([row, colors, at + i]);
+      out.append(row);
+    });
+    return out;
+  }
+
   function toggleCut(button) {
     const open = !button.classList.contains("open");
     button.classList.toggle("open", open);
@@ -713,14 +773,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       while (button.nextElementSibling && button.nextElementSibling.classList.contains("removed")) button.nextElementSibling.remove();
       return;
     }
-    const out = document.createDocumentFragment(), {removed, colors} = removedLines.get(button);
-    const colored = colors ? colors() : null;  // new nodes each time that the mark opens
-    removed.forEach((line, i) => {
-      const row = make("div", "removed");
-      row.append(make("span", "num"), srcOf(line, colored && colored[i]));
-      out.append(row);
-    });
-    button.after(out);
+    const later = [];
+    button.after(removedRows(removedLines.get(button), later));
+    colorLater(later);
   }
 
   function findChanges() {
@@ -792,11 +847,12 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   function optionPanel(option, k) {
     const step = option.steps[k - 1], before = optionStart(option, k);
     const {lines, order, rows} = applyAll(before, step.parts), marked = new Set(), cuts = [];
+    let colors = null;  // the colors of the file before the step
     order.forEach((part, i) => {
       for (let row = rows[i]; row < rows[i] + part.add.length; row++) marked.add(row);
       if (part.del > 0) {
-        cuts.push({row: rows[i], removed: before.slice(part.at, part.at + part.del),
-                   colors: removedColors(step.file, before, part.at, part.del)});
+        colors = colors || colorsOf(step.file, before);
+        cuts.push({row: rows[i], removed: before.slice(part.at, part.at + part.del), at: part.at, colors});
       }
     });
     const notes = [`option ${option.n}, step ${k} of ${option.steps.length}`, ...(step.start ? [] : ["new file"])];

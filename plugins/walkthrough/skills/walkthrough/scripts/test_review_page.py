@@ -84,6 +84,49 @@ class RenamedFilesTest(unittest.TestCase):
         self.assertEqual([step["file"] for step in c6["steps"]], [row[0] for row in c6["commit"]["stat"]])
 
 
+class PathHistoryTest(unittest.TestCase):
+    """The page data when a commit gives a file a path that an earlier section changed or removed
+    (fixture.make_path_history_page)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.shas, self.folder, self.page = fixture.make_path_history_page(os.path.realpath(self._tmp.name))
+        self.repo = self.shas["repo"]
+        self.data = read_data(self.page)[1]
+
+    def test_each_file_has_the_texts_of_git_before_and_after_its_commit(self):
+        for section in self.data["sections"][4:]:
+            sid, sha = section["id"], section["sha"]
+            for path, file in section["files"].items():
+                with self.subTest(sid + " " + path):
+                    before = blob_at(self.repo, sha + "^", file["old_path"] or path) or b""
+                    after = blob_at(self.repo, sha, path) or b""
+                    self.assertEqual("".join(review_page.rebuild(self.data, sid, path, 0)), before.decode("utf-8"))
+                    self.assertEqual("".join(review_page.rebuild(self.data, sid, path)), after.decode("utf-8"))
+
+    def test_a_file_starts_after_an_earlier_section_only_at_the_same_path_and_text(self):
+        def start(file):
+            return file["start"] and ("after " + file["start"]["after"] if "after" in file["start"] else "a text")
+
+        found = {s["id"]: {path: (file["old_path"], start(file)) for path, file in s["files"].items()}
+                 for s in self.data["sections"][5:]}
+        self.assertEqual(found, {
+            "c6": {"first.py": (None, "after c5")},
+            "c7": {"lib/second.py": ("first.py", "a text")},
+            "c8": {"lib/second.py": (None, "after c7")},
+            "c9": {"first.py": ("lib/second.py", "a text")},  # not after c6, which changed a file at this path
+            "c10": {"first.py": (None, "after c9")},
+            "c11": {"gone.py": (None, "after c5")},
+            "c12": {"gone.py": ("other.py", "a text")},  # not after c11, which removed the file at this path
+            "c13": {"gone.py": (None, "after c12")}})
+        texts = self.data["texts"]
+        self.assertEqual(texts[self.data["sections"][8]["files"]["first.py"]["start"]["text"]],
+                         blob_at(self.repo, self.shas["c8"], "lib/second.py").decode("utf-8"))
+        self.assertEqual(texts[self.data["sections"][11]["files"]["gone.py"]["start"]["text"]],
+                         blob_at(self.repo, self.shas["c11"], "other.py").decode("utf-8"))
+
+
 class BuildTest(PageCase):
     def test_build_writes_the_page_with_its_data(self):
         d = self.data

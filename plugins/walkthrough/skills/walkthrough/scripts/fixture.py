@@ -5,8 +5,10 @@ import stat
 import subprocess
 from typing import Any, Dict, Optional, Tuple
 
+# Without maintenance.auto=false, each commit starts `git maintenance run --auto` in the background. In a repository
+# with many files, that program can write into .git while a test removes the repository, and the removal fails.
 GIT_OPTIONS = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
-               "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false")
+               "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false")
 DATE = "2026-01-01T12:00:00 +0000"
 
 
@@ -133,6 +135,62 @@ def add_renames(repo: str) -> str:
     return _commit(repo, "Give a new path to five files")
 
 
+def add_half_changed(repo: str) -> Tuple[str, str]:
+    """Commit two files of 40 lines, where all the lines of a file have the same length. Then commit a new path for
+    each of them, with different lines: most.txt becomes most2.txt with 19 different lines (52% of its text stays),
+    and least.txt becomes least2.txt with 21 different lines (47% stays). Return the two commits."""
+    for name, word in (("most.txt", "first"), ("least.txt", "other")):
+        _write(repo, name, "".join("%s text, line %02d\n" % (word, i) for i in range(1, 41)).encode())
+    before = _commit(repo, "Add two files of 40 lines")
+    for name, different in (("most.txt", 19), ("least.txt", 21)):
+        text = _read(repo, name).split("\n")
+        text[:different] = [line.upper() for line in text[:different]]
+        os.remove(os.path.join(repo, name))
+        _write(repo, name.replace(".txt", "2.txt"), "\n".join(text).encode())
+    return before, _commit(repo, "Give a new path to two files with many different lines")
+
+
+def add_many_renames(repo: str, count: int, same: int = 2) -> Tuple[str, str, str]:
+    """Commit `same` + `count` + 1 files in the folder `many`. Then commit a new path, in the folder `more` and with
+    a different name, for each file but the last one: the first `same` files keep their text, and each other file
+    gets one different line. Then commit the same for the last file. Return the three commits. Thus, from the first
+    commit, the second commit has `count` files with a new path and a different text, and the third one has
+    `count` + 1 such files."""
+    total = same + count + 1
+    for i in range(total):
+        _write(repo, "many/f%04d.txt" % i, "".join("file %d, line %d\n" % (i, k) for k in range(1, 9)).encode())
+    commits = [_commit(repo, "Add %d files" % total)]
+    for last in (range(total - 1), range(total - 1, total)):
+        for i in last:
+            text = _read(repo, "many/f%04d.txt" % i)
+            os.remove(os.path.join(repo, "many/f%04d.txt" % i))
+            _write(repo, "more/g%04d.txt" % i, (text if i < same else text.replace("line 3\n", "LINE 3\n")).encode())
+        commits.append(_commit(repo, "Give a new path to %d file%s" % (len(last), "" if len(last) == 1 else "s")))
+    return commits[0], commits[1], commits[2]
+
+
+def add_moved_links(repo: str) -> Tuple[str, str]:
+    """Commit a link, a submodule, and plain.txt. Then commit a new path for the link and for the submodule, and a
+    link at the path of plain.txt (a change of the type of the file). Return the two commits. The submodule is only
+    an entry in the tree, with no `.gitmodules` file and no folder: `git add -A` would remove it."""
+    module = run_git(repo, "rev-parse", "HEAD")
+    os.symlink("app.py", os.path.join(repo, "link"))
+    _write(repo, "plain.txt", b"plain\n")
+    run_git(repo, "add", "-A")
+    run_git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,module" % module)
+    run_git(repo, "commit", "--quiet", "-m", "Add a link, a submodule, and a file")
+    before = run_git(repo, "rev-parse", "HEAD")
+    os.makedirs(os.path.join(repo, "links"))
+    os.rename(os.path.join(repo, "link"), os.path.join(repo, "links", "link2"))
+    os.remove(os.path.join(repo, "plain.txt"))
+    os.symlink("run.sh", os.path.join(repo, "plain.txt"))
+    run_git(repo, "add", "-A")
+    run_git(repo, "update-index", "--force-remove", "module")
+    run_git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,modules/module2" % module)
+    run_git(repo, "commit", "--quiet", "-m", "Give a new path to a link and to a submodule")
+    return before, run_git(repo, "rev-parse", "HEAD")
+
+
 def fake_gh(tmp: str, payload: Any) -> str:
     """Write an executable `gh` that prints `payload` as JSON into a new folder. Return the folder."""
     folder = os.path.join(tmp, "fake-gh-%d" % len(os.listdir(tmp)))
@@ -220,6 +278,44 @@ def make_rename_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
     shas, folder = make_rename_review(tmp)
     page, _ = review_page.build(folder)
     return shas, folder, page
+
+
+def make_path_history_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
+    """`make_review`, then nine commits on `feature`, and the page. c5 adds first.py, gone.py, and other.py. Then
+    first.py changes (c6), gets the path `lib/second.py` (c7), changes (c8), gets its first path again (c9), and
+    changes (c10). c11 removes gone.py, c12 gives its path to other.py, and c13 changes the file. A commit that gives
+    a file a new path also changes one line of the file. Each file of these sections is one step.
+    Return the shas (with c5 to c13), the folder, and the path of review.html."""
+    import review_page
+    shas, folder = make_review(tmp)
+    repo = shas["repo"]
+
+    def move(old: str, new: str, number: int, text: str) -> None:
+        _write(repo, new, _read(repo, old).encode())
+        os.remove(os.path.join(repo, old))
+        _edit_line(repo, new, number, text)
+
+    for name in ("first", "gone", "other"):
+        _write(repo, name + ".py", "".join("def %s%d():\n    return %d\n\n" % (name, i, i) for i in range(1, 21)).encode())
+    shas = dict(shas, c5=_commit(repo, "Add three files"))
+    _edit_line(repo, "first.py", 2, "    return 100")
+    shas["c6"] = _commit(repo, "Change first.py")
+    move("first.py", "lib/second.py", 5, "    return 200")
+    shas["c7"] = _commit(repo, "Give first.py a new path")
+    _edit_line(repo, "lib/second.py", 8, "    return 300")
+    shas["c8"] = _commit(repo, "Change the file at its new path")
+    move("lib/second.py", "first.py", 11, "    return 400")
+    shas["c9"] = _commit(repo, "Give the file its first path again")
+    _edit_line(repo, "first.py", 14, "    return 500")
+    shas["c10"] = _commit(repo, "Change first.py again")
+    os.remove(os.path.join(repo, "gone.py"))
+    shas["c11"] = _commit(repo, "Remove gone.py")
+    move("other.py", "gone.py", 2, "    return 600")
+    shas["c12"] = _commit(repo, "Give other.py the path of the removed file")
+    _edit_line(repo, "gone.py", 5, "    return 700")
+    shas["c13"] = _commit(repo, "Change gone.py")
+    _one_step_for_each_file(folder, repo)
+    return shas, folder, review_page.build(folder)[0]
 
 
 # The paths of two files before and after `make_long_path_page`, as long as the paths of a Java project and of this

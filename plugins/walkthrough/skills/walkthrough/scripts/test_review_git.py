@@ -3,6 +3,7 @@
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
 """
+import collections
 import os
 import subprocess
 import tempfile
@@ -140,6 +141,64 @@ class TestRenamedFiles(FixtureCase):
             f.write("[diff]\n\trenames = false\n\trenameLimit = 1\n")
         with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config}):
             self.assertEqual(self.files(renames=True), expected)
+
+    def test_an_entry_with_a_status_that_the_scripts_do_not_know_stops_the_command(self):
+        # The scripts do not ask git for copies. When git looks for them, copy.txt has the status C, and two paths as
+        # a file with a new path has. With a number of paths that is not known, the paths of each later entry are in
+        # the wrong fields: the files of the commit would not all be in the review, with no error.
+        with mock.patch.object(review_git, "FIND_RENAMES", review_git.FIND_RENAMES + ("--find-copies-harder",)):
+            with self.assertRaisesRegex(review_git.GitError, r"^git diff-tree gave an entry that the scripts cannot "
+                                                             r"read, for commit %s: :100644 100644 [0-9a-f]{40} "
+                                                             r"[0-9a-f]{40} C100$" % self.commit[:7]):
+                self.files(renames=True)
+
+    def test_output_of_git_that_is_not_a_list_of_entries_stops_the_command(self):
+        entry = b":100644 100644 " + b"1" * 40 + b" " + b"2" * 40 + b" M\x00"
+        for name, out in (("an entry with no path", entry),
+                          ("an entry with one path of two", entry.replace(b" M\x00", b" R090\x00") + b"a.txt\x00"),
+                          ("a line that is not an entry", b"warning: too many files\x00"),
+                          ("an entry with four values", b":100644 100644 " + b"1" * 40 + b" M\x00a.txt\x00"),
+                          ("an entry with no status", entry.replace(b" M\x00", b" \x00") + b"a.txt\x00"),
+                          ("text after the last path", entry + b"a.txt\x00more")):
+            with self.subTest(name), mock.patch.object(review_git, "git_bytes", return_value=out):
+                with self.assertRaisesRegex(review_git.GitError, "^git diff-tree gave an entry that the scripts cannot read"):
+                    review_git.commit_files(self.repo, self.before, self.commit, renames=True)
+
+
+class TestTheSearchForNewPaths(FixtureCase):
+    """Which files git finds at a new path with the two values of FIND_RENAMES, and the other kinds of entries."""
+
+    def test_a_file_has_a_new_path_when_half_of_its_text_stays(self):
+        before, commit = fixture.add_half_changed(self.repo)
+        files = review_git.commit_files(self.repo, before, commit, renames=True)
+        self.assertEqual({f.path: (f.status, f.old_path) for f in files}, {
+            "most2.txt": ("R", "most.txt"), "least.txt": ("D", None), "least2.txt": ("A", None)})
+        self.assertEqual([len(part.new) for part in files[-1].parts], [19])  # most2.txt: only its different lines
+
+    def test_git_compares_the_texts_of_1000_files_with_1000_files_and_not_of_more(self):
+        # commit_files reads the text of each file, which is slow for 2000 files. Thus this test reads the entries.
+        before, at_limit, above = fixture.add_many_renames(self.repo, 1000)
+
+        def entries(commit):
+            found = review_git._raw_entries(self.repo, before, commit, True)
+            return collections.Counter(e[1] for e in found), {e[0]: e[6] for e in found if e[1] == "R"}
+
+        self.assertEqual(entries(at_limit)[0], {"R": 1002})
+        # Above the limit, git compares no texts, and gives a warning but no error. A file that keeps its text has a
+        # new path. Each other file is a removed file and a new file, as in a review with format 1.
+        statuses, old_paths = entries(above)
+        self.assertEqual(statuses, {"R": 2, "A": 1001, "D": 1001})
+        self.assertEqual(old_paths, {"more/g0000.txt": "many/f0000.txt", "more/g0001.txt": "many/f0001.txt"})
+
+    def test_a_link_and_a_submodule_with_a_new_path_and_a_file_that_becomes_a_link(self):
+        before, commit = fixture.add_moved_links(self.repo)
+        module = self.r["c4"][:7]
+        files = review_git.commit_files(self.repo, before, commit, renames=True)
+        self.assertEqual({f.path: (f.status, f.old_path, f.summary, f.mode) for f in files}, {
+            "links/link2": ("R", "link", "symbolic link", None),
+            "modules/module2": ("R", "module", "submodule %s → %s" % (module, module), None),
+            "plain.txt": ("T", None, "symbolic link", "100644 → 120000")})
+        self.assertEqual({f.parts for f in files}, {(Part(0, (), ()),)})
 
 
 class TestOptions(FixtureCase):

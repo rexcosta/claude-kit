@@ -6,14 +6,14 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 
 - Each commit of the branch is a section of the page. Merge commits do not show.
 - Claude divides each commit into small steps: one function, one group of tests, or one section of a document. Each step has a short text.
-- The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. Select the mark to see the removed lines.
+- The code panel shows the full file after the step, and highlights the lines that the step adds. Where the step removes lines, the panel shows a mark, and the removed lines below the mark. If you select `Removed lines` at the top of the code panel, the panel shows only the marks, for all the steps. To show the removed lines again, select `Removed lines` again. The browser keeps this selection. If you select a mark, the panel does not show the removed lines of that mark. If you select the mark again, the panel shows them again.
 - The code panel shows these types of code in colors:
   - C, C++, C#, Java, Kotlin, and Swift
   - JavaScript, TypeScript, PHP, Python, and Ruby
   - HTML, XML, CSS, JSON, YAML, and Markdown
   - Shell scripts
 
-  Other files show with no colors. A file with more than 40,000 characters, or with a line of more than 2,000 characters, also shows with no colors. Thus, the page stays fast.
+  Other files show with no colors. In a file with more than 40,000 characters, the lines show first, and the colors show a short time after them. A file with more than 200,000 characters, or with a line of more than 2,000 characters, shows with no colors. Thus, the page stays fast.
 - If a step has two or more changes, the top of the code panel shows the number of the change. The down arrow shows the next change, and the up arrow shows the change before it.
 - The page also shows the name of the branch and the message of each commit as items.
 - The page shows one item at a time. The list at the top of the page gives all the items, with the state of each item. To show an item, select it in the list.

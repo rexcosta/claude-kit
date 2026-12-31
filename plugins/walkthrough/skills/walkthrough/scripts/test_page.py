@@ -47,6 +47,9 @@ IN_VIEW = """row => { const r = row.getBoundingClientRect();
 ARROWS = """() => [document.getElementById('code-count').textContent,
                    ...['code-prev', 'code-next'].map(id => document.getElementById(id).getAttribute('aria-disabled'))]"""
 SCROLL_TOP = "document.getElementById('code-lines').scrollTop"
+# The switch of the removed lines at the top of the code panel, and the rows of the removed lines
+SWITCH = "#code-removed"
+REMOVED = "#code-lines .removed"
 OPACITY = "selector => getComputedStyle(document.querySelector(selector)).opacity"
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
@@ -58,6 +61,12 @@ FINISH = ITEM + " button.finish"
 SUBMITS = """id => { const row = document.querySelector(`article[data-id="${id}"] > .submits`);
   const submit = row.querySelector('.submit'), finish = row.querySelector('.finish');
   return {row: !row.hidden, submit: submit.hidden ? null : !submit.disabled, finish: !finish.disabled}; }"""
+# The text of the message of a commit item
+MESSAGE = ITEM + " > .message > pre"
+# The font of a message: its family, its size in px, and the number of lines that the element shows
+FONT = """pre => { const style = getComputedStyle(pre);
+  return {family: style.fontFamily, size: parseFloat(style.fontSize),
+          lines: Math.round(pre.getBoundingClientRect().height / parseFloat(style.lineHeight))}; }"""
 OPTION = ITEM + ' .option[data-n="%d"]'
 OSTEP = OPTION + ' .ostep[data-k="%d"]'
 PICK = OPTION + " button.pick"
@@ -92,6 +101,21 @@ HL_PIECES = "() => [...document.querySelectorAll('#code-lines .ln.hl .src span')
 # The color of the first element of a selector
 COLOR = "selector => getComputedStyle(document.querySelector(selector)).color"
 SPANS = "#code-lines .src span"
+# A browser that keeps each animation frame until RUN_FRAMES: the page shows the lines of a large file, and the work
+# for its colors waits. RUN_FRAMES gives the frames to the page, and then the browser has its frames again.
+HOLD_FRAMES = """window.held = []; window.realFrame = window.requestAnimationFrame;
+window.requestAnimationFrame = f => { held.push(f); return 0; };"""
+RUN_FRAMES = "() => { window.requestAnimationFrame = window.realFrame; for (const f of held.splice(0)) f(performance.now()); }"
+# Whether each row of the code panel has a colored piece
+ALL_COLORED = "() => [...document.querySelectorAll('#code-lines .ln .src')].every(s => s.querySelector('span'))"
+# Count the calls of Prism.tokenize in `tokenized`
+COUNT_TOKENIZE = """() => { window.tokenized = 0; const real = Prism.tokenize;
+  Prism.tokenize = (...args) => { tokenized += 1; return real.apply(Prism, args); }; }"""
+# A file with more characters has no colors (LATER_LIMIT in the template)
+LATER_LIMIT = 200000
+# The milliseconds of a wait for the work on a large file: the page needs much less, but a computer with much other
+# work can make this work slow
+SLOW = 30000
 # The tables of the languages in the template (spec §3.4): file extension, file name, and #! program → Prism name
 LANGUAGES = {"rb": "ruby", "rake": "ruby", "gemspec": "ruby", "ru": "ruby", "swift": "swift", "kt": "kotlin",
              "kts": "kotlin", "php": "php", "phtml": "php", "java": "java", "cs": "csharp", "csx": "csharp", "cpp": "cpp",
@@ -116,6 +140,7 @@ COLOR_FILES = {"doc.py": b'def f():\n    """One.\n    Two.\n    """\n    return 
                "view.py": b"@property\ndef name(self):\n    return 1\n",
                "widget.java": b'@Override\npublic String toString() { return "x"; }\n'}
 BIG_LINE = "var a = 1;\n"
+HUGE_LINE = "var a = " + "1 + " * 24 + "1;\n"  # 107 characters: zz-huge.js has few rows, thus the page shows it quickly
 
 
 def read(path):
@@ -176,12 +201,19 @@ def wide_md():
     return "# Wide\n\n" + "x" * (line_limit() + 1) + "\n"
 
 
+def huge_js():
+    """The text of zz-huge.js: lines of HUGE_LINE, with more than LATER_LIMIT characters when the panel joins its rows."""
+    return HUGE_LINE * ((LATER_LIMIT + 1) // len(HUGE_LINE) + 1)
+
+
 def make_color_page(tmp):
-    """The fixture review with a fifth commit that adds COLOR_FILES, big.js, and wide.md: section c5, with one step for
-    each file in the sequence of their sorted names (Gemfile c5.s1, big.js c5.s2, … tool c5.s7, view.py c5.s8,
-    wide.md c5.s9, widget.java c5.s10). Return the built page."""
+    """The fixture review with a fifth commit that adds COLOR_FILES, big.js, wide.md, and zz-huge.js: section c5, with
+    one step for each file in the sequence of their sorted names (Gemfile c5.s1, big.js c5.s2, … tool c5.s7,
+    view.py c5.s8, wide.md c5.s9, widget.java c5.s10, zz-huge.js c5.s11). A sixth commit changes the first line of
+    big.js: section c6, with the step c6.s1. Return the built page."""
     shas, folder = fixture.make_review(tmp)
-    files = dict(COLOR_FILES, **{"big.js": big_js().encode(), "wide.md": wide_md().encode()})
+    files = dict(COLOR_FILES, **{"big.js": big_js().encode(), "wide.md": wide_md().encode(),
+                                 "zz-huge.js": huge_js().encode()})
     for path, data in files.items():
         with open(os.path.join(shas["repo"], path), "wb") as f:
             f.write(data)
@@ -191,6 +223,11 @@ def make_color_page(tmp):
     review_file.update(review, shas["repo"])
     review["sections"][4].update(steps=[{"id": "c5.s%d" % n, "file": path, "parts": ["p1"], "text": "Step c5.s%d." % n}
                                         for n, path in enumerate(sorted(files), 1)], next=len(files) + 1)
+    with open(os.path.join(shas["repo"], "big.js"), "wb") as f:
+        f.write(big_js().replace(BIG_LINE, "var b = 2;\n", 1).encode())
+    fixture.run_git(shas["repo"], "commit", "--quiet", "-am", "Change the first line of big.js")
+    review_file.update(review, shas["repo"])
+    review["sections"][5].update(steps=[{"id": "c6.s1", "file": "big.js", "parts": ["p1"], "text": "Step c6.s1."}], next=2)
     review_file.save(folder, review)
     return review_page.build(folder)[0]
 
@@ -371,24 +408,108 @@ class PanelTest(PageTest):
                     self.assertEqual(panel["src"], [shown(line) for line in want])
                     self.assertEqual(panel["hl"], sum(b - a for _, a, b in step["pieces"]))
 
-    def test_removed_lines_show_as_a_mark(self):
+    def test_removed_lines_show_below_their_mark(self):
         page = self.open()
         self.show(page, "c1.s1")
         cut = page.locator("#code-lines button.cut")
-        self.assertEqual(cut.count(), 1)
-        self.assertEqual(cut.get_attribute("data-lines"), "1")
-        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.ln.hl')"), "the mark is not just before the highlighted line")
+        self.assertEqual((cut.count(), cut.get_attribute("data-lines"), cut.get_attribute("aria-expanded")), (1, "1", "true"))
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 1"])
+        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.removed')"
+                                     " && b.nextElementSibling.nextElementSibling.matches('.ln.hl')"),
+                        "the removed line is not between the mark and the highlighted line")
         cut.click()
-        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["    return 1"])
-        self.assertIn("open", cut.get_attribute("class").split())
+        self.assertEqual((page.locator(REMOVED).count(), cut.get_attribute("aria-expanded")), (0, "false"),
+                         "a click on the mark hides its removed lines")
+        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.ln.hl')"))
         cut.click()
-        self.assertEqual(page.locator("#code-lines .removed").count(), 0, "a second click hides the removed lines")
-        self.show(page, "c3.s6")
+        self.assertEqual((page.eval_on_selector_all(REMOVED, TEXTS), cut.get_attribute("aria-expanded")), (["    return 1"], "true"))
+        self.show(page, "c3.s6")  # old.txt: the commit removes the file
         self.assertIn("File removed", page.text_content("#code-file"))
         self.assertEqual(page.locator('#code-lines button.cut[data-lines="3"]').count(), 1)
         self.assertEqual(page.locator("#code-lines .ln").count(), 0)
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["x", "y", "z"])
+
+    def test_the_switch_hides_the_removed_lines(self):
+        page = self.open()
+        self.show(page, "c1.s1")
+        self.assertEqual((page.is_visible(SWITCH), page.get_attribute(SWITCH, "aria-pressed"), page.text_content(SWITCH)),
+                         (True, "true", "Removed lines"))
+        self.assertEqual(page.get_by_role("button", name="Removed lines", exact=True, pressed=True).count(), 1)
+        page.click(SWITCH)
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        cut = page.locator("#code-lines button.cut")
+        self.assertEqual((cut.count(), cut.get_attribute("aria-expanded")), (1, "false"), "the mark stays")
+        self.show(page, "c3.s6")
+        self.assertEqual(page.locator(REMOVED).count(), 0, "the next view starts from the switch")
         page.click("#code-lines button.cut")
-        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["x", "y", "z"])
+        self.assertEqual(page.locator(REMOVED).count(), 3, "a mark shows its own lines")
+        self.assertEqual(page.get_attribute(SWITCH, "aria-pressed"), "false", "a mark does not change the switch")
+        page.click(SWITCH)
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("true", 3),
+                         "the switch does not show the lines of an open mark a second time")
+        self.show(page, "c1.s1")
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 1"])
+
+    def test_a_view_without_removed_lines_has_no_switch(self):
+        page = self.open()
+        for item_id in ("branch", "c1.s2", "c1", "c3.s4"):  # the branch, a step that only adds lines, a commit, a binary file
+            with self.subTest(item_id):
+                self.show(page, item_id)
+                self.assertEqual(page.locator("#code-lines button.cut").count(), 0)
+                self.assertFalse(page.is_visible(SWITCH))
+        self.show(page, "c1.s1")
+        self.assertTrue(page.is_visible(SWITCH))
+
+    def test_the_switch_stays_after_a_reload(self):
+        page = self.open()
+        self.assertIsNone(page.evaluate("localStorage.getItem('walkthrough:removed')"))
+        self.show(page, "c1.s1")
+        page.click(SWITCH)
+        self.assertEqual(page.evaluate("localStorage.getItem('walkthrough:removed')"), "0")
+        page.reload()
+        self.assertEqual((self.current(page), page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()),
+                         ("c1.s1", "false", 0))
+        page.goto("file://" + self.variant("other-review", lambda review: None))  # the switch is for all the reviews
+        self.show(page, "c1.s1")
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        page.click(SWITCH)
+        self.assertEqual(page.evaluate("localStorage.getItem('walkthrough:removed')"), "1")
+        self.assertEqual(page.locator(REMOVED).count(), 1)
+
+    def test_the_switch_without_storage(self):
+        # A browser that cannot keep the state of the switch: the switch operates, with no warning and no script error.
+        for name, script in (("no storage", NO_STORAGE), ("full storage", FULL_STORAGE)):
+            with self.subTest(name):
+                page = self.open(before=script)
+                warning = page.is_visible("#store-warning")
+                self.show(page, "c1.s1")
+                self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("true", 1))
+                page.click(SWITCH)
+                self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+                page.click(SWITCH)
+                self.assertEqual(page.locator(REMOVED).count(), 1)
+                self.assertEqual(page.is_visible("#store-warning"), warning, "the warning is about the marks, not the switch")
+
+    def test_the_switch_keeps_the_change_in_view(self):
+        page = self.open(self.variant("two-changes-switch", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        page.click("#code-next")
+        second = page.locator("#code-lines .ln.hl").nth(1)
+        self.assertTrue(second.evaluate(IN_VIEW))
+        for pressed in ("false", "true"):
+            page.click(SWITCH)
+            self.assertEqual(page.get_attribute(SWITCH, "aria-pressed"), pressed)
+            self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
+            self.assertTrue(second.evaluate(IN_VIEW))
+
+    def test_the_keys_operate_with_the_focus_on_the_switch(self):
+        page = self.open()
+        self.show(page, "c1.s1")
+        page.focus(SWITCH)
+        page.keyboard.press("Enter")
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        page.keyboard.press("j")
+        self.assertEqual(self.current(page), "c1.s2")
 
     def test_a_file_that_a_commit_empties_is_not_removed(self):
         # A commit that writes "" to win.txt keeps the file (git status M): its step shows the mark, not "File removed".
@@ -453,6 +574,38 @@ class PanelTest(PageTest):
         self.show(page, "branch")
         self.assertEqual(page.locator("#code-lines li").count(), 4)
         self.assertEqual(page.text_content('article[data-id="branch"] .text'), "feature, from " + self.data["branch"]["base"][:7])
+
+    def test_a_commit_message_shows_in_the_monospace_font(self):
+        # Two more commits on the fixture branch: a message with lines of 72 and 78 columns (c5), and a message of one
+        # line of 99 columns (c6).
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shas, folder = fixture.make_review(os.path.realpath(tmp.name))
+        body = "Wrap the message\n\n" + "a" * 72 + "\n" + "b" * 78
+        for n, message in enumerate((body, "c" * 99), 1):
+            with open(os.path.join(shas["repo"], "notes.txt"), "ab") as f:
+                f.write(b"\nmore %d" % n)
+            fixture.run_git(shas["repo"], "commit", "--quiet", "-am", message)
+        review = review_file.load(folder)
+        review_file.update(review, shas["repo"])
+        for k in (5, 6):
+            review["sections"][k - 1].update(steps=[{"id": "c%d.s1" % k, "file": "notes.txt", "parts": ["p1"],
+                                                    "text": "Step c%d.s1." % k}], next=2)
+        review_file.save(folder, review)
+        page = self.open(review_page.build(folder)[0], size=(1728, 1000))
+        self.show(page, "c5")
+        font = page.eval_on_selector(MESSAGE % "c5", FONT)
+        self.assertTrue(font["family"].startswith("ui-monospace"), font["family"])
+        self.assertEqual((font["size"], font["lines"]), (13, 4), "the largest size, and no second line end, at 1728 px")
+        self.assertEqual(page.text_content(MESSAGE % "c5"), body)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        font = page.eval_on_selector(MESSAGE % "c5", FONT)
+        self.assertEqual(font["lines"], 4, "no second line end at 1440 px")
+        self.assertTrue(10.5 <= font["size"] < 13, font["size"])
+        self.show(page, "c6")  # 99 columns: the size is for 80 columns, and the line continues on a second line
+        self.assertEqual(page.eval_on_selector(MESSAGE % "c6", FONT), dict(font, size=10.5, lines=2))
+        self.show(page, "c1")  # a short message: the largest size
+        self.assertEqual(page.eval_on_selector(MESSAGE % "c1", FONT)["size"], 13)
 
     def test_only_the_current_item_shows(self):
         page = self.open()
@@ -734,13 +887,64 @@ class ColorTest(PageTest):
         self.assertEqual(page.evaluate(PANEL)["src"], ["x = 1"])
         self.assertEqual(page.locator(SPANS).count(), 0)
 
-    def test_a_file_above_the_limit_has_no_colors(self):
+    def test_a_file_above_the_limit_gets_its_colors_after_the_lines(self):
         self.assertGreater(len(big_js()) - 1, color_limit())  # the rows joined with "\n", without the last "\n"
-        page = self.open(self.color_path)
-        self.show(page, "c5.s2")
+        page = self.open(self.color_path, before=HOLD_FRAMES)
+        self.show(page, "c5.s2")  # big.js
         self.assertEqual(page.locator("#code-lines .ln").count(), big_js().count("\n"))
         self.assertEqual(page.evaluate(PANEL)["src"][0], "var a = 1;")
+        self.assertEqual(page.locator(SPANS).count(), 0, "the lines show before the colors")
+        page.evaluate(RUN_FRAMES)
+        page.wait_for_function(ALL_COLORED, timeout=SLOW)
+        self.assertIn(["t-keyword", "var"], self.pieces(page, 1))
+        self.assertIn(["t-number", "1"], self.pieces(page, big_js().count("\n")))
+        self.assertEqual(page.evaluate(PANEL)["src"], big_js().splitlines(), "the colors do not change the text")
+
+    def test_a_file_above_the_second_limit_has_no_colors(self):
+        self.assertIn("const LATER_LIMIT = %d;" % LATER_LIMIT, read(review_page.TEMPLATE))
+        self.assertGreater(len(huge_js()) - 1, LATER_LIMIT)
+        page = self.open(self.color_path, before=HOLD_FRAMES)
+        self.show(page, "c5.s11")  # zz-huge.js
+        self.assertEqual(page.locator("#code-lines .ln").count(), huge_js().count("\n"))
+        self.assertEqual(page.evaluate("held.length"), 0, "no work for the colors of this file")
         self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_a_new_view_stops_the_colors_of_the_view_before_it(self):
+        page = self.open(self.color_path, before=HOLD_FRAMES)
+        page.evaluate(COUNT_TOKENIZE)
+        self.show(page, "c5.s2")  # big.js: the work for its colors waits for a frame
+        self.show(page, "c5.s4")  # doc.py: colors at once
+        self.assertEqual(page.evaluate("tokenized"), 1, "only doc.py")
+        pieces = self.pieces(page, 1)
+        self.assertIn(["t-keyword", "def"], pieces)
+        page.evaluate(RUN_FRAMES)
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate("tokenized"), 1, "no work for big.js, which the panel does not show")
+        self.assertEqual(self.pieces(page, 1), pieces)
+
+    def test_an_error_of_prism_in_a_large_file_gives_plain_rows(self):
+        page = self.open(self.color_path)  # open() fails the test on a script error
+        page.evaluate("() => { window.tokenized = 0; Prism.tokenize = () => { tokenized += 1; throw new Error('test'); }; }")
+        self.show(page, "c5.s2")
+        page.wait_for_function("tokenized > 0", timeout=SLOW)
+        page.wait_for_timeout(50)
+        self.assertEqual(page.evaluate(PANEL)["src"][0], "var a = 1;")
+        self.assertEqual(page.locator(SPANS).count(), 0)
+
+    def test_the_removed_lines_of_a_large_file_get_colors(self):
+        page = self.open(self.color_path)
+        self.show(page, "c6.s1")  # big.js: the first line changes
+        page.wait_for_function(ALL_COLORED, timeout=SLOW)
+        self.assertIn(["t-number", "2"], self.pieces(page, 1))
+        page.wait_for_function("document.querySelector('#code-lines .removed .src span')", timeout=SLOW)
+        self.assertIn(["t-keyword", "var"], page.evaluate(REMOVED_PIECES))
+        self.assertIn(["t-number", "1"], page.evaluate(REMOVED_PIECES))
+        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["var a = 1;"])
+        cut = page.locator("#code-lines button.cut")
+        cut.click()
+        cut.click()  # the removed lines that a click on the mark shows get their colors too
+        page.wait_for_function("document.querySelector('#code-lines .removed .src span')", timeout=SLOW)
+        self.assertIn(["t-keyword", "var"], page.evaluate(REMOVED_PIECES))
 
     def test_a_file_with_a_long_line_has_no_colors(self):
         # Prism needs a time that grows with the square of the length of one line (for example in Markdown).
@@ -761,13 +965,13 @@ class ColorTest(PageTest):
         page = self.open()
         self.show(page, "c1.s1")
         cut = page.locator("#code-lines button.cut")
-        for _ in range(2):  # the second time, after a click that closes the mark, the colors show again
-            cut.click()
+        for _ in range(2):  # the second time, after a click that hides them and a click that shows them again
             self.assertIn(["t-keyword", "return"], page.evaluate(REMOVED_PIECES))
             self.assertIn(["t-number", "1"], page.evaluate(REMOVED_PIECES))
             self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["    return 1"])
             cut.click()
             self.assertEqual(page.locator("#code-lines .removed").count(), 0)
+            cut.click()
 
     def test_the_page_has_each_language(self):
         page = self.open()
@@ -1333,8 +1537,11 @@ class OptionTest(PageTest):
 
     def test_options_of_a_commit_message_and_a_branch_name(self):
         page = self.open()
-        self.assertEqual(page.eval_on_selector_all(ITEM % "c1" + " .option > pre.text", TEXTS),
+        messages = ITEM % "c1" + " .option > .message > pre"
+        self.assertEqual(page.eval_on_selector_all(messages, TEXTS),
                          ["Change f1 and add extra()\n\nf1 returns 100. extra() returns 0.", "Update app.py"])
+        self.assertTrue(page.eval_on_selector(messages, FONT)["family"].startswith("ui-monospace"),
+                        "an alternative of a commit message shows in the font of the code")
         self.assertEqual(page.eval_on_selector_all(ITEM % "branch" + " .option > .text", TEXTS), ["f1-and-extra", "app-changes"])
         self.assertEqual(page.locator(".option .ostep").count(), 3, "only the options of a step have steps")
         self.on(page, PICK, "c1", 1)
@@ -1371,8 +1578,16 @@ class OptionTest(PageTest):
         self.on(page, OSTEP, "c1.s1", 1, 1)  # option 1: return 1000
         self.assertIn(["t-number", "1000"], page.evaluate(HL_PIECES))
         self.on(page, OSTEP, "c1.s1", 2, 2)  # option 2, step 2: return ONE, where the file had return 100
-        page.click("#code-lines button.cut")
         self.assertIn(["t-number", "100"], page.evaluate(REMOVED_PIECES))
+
+    def test_the_switch_is_also_for_an_option_step(self):
+        page = self.open()
+        self.on(page, OSTEP, "c1.s1", 2, 2)  # option 2, step 2: return ONE, where the file had return 100
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 100"])
+        page.click(SWITCH)
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        self.on(page, OSTEP, "c1.s1", 1, 1)  # option 1: return 1000
+        self.assertEqual(page.locator(REMOVED).count(), 0, "the step of an option starts from the switch")
 
     def test_option_steps_from_a_text_and_from_nothing(self):
         # The page and rebuild_option agree for each start of an option step: after a section, from a text

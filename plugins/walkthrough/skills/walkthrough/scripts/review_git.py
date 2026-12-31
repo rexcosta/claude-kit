@@ -13,6 +13,9 @@ REVIEWS_PATH = "docs/superpowers/reviews/"
 # How diff-tree finds the files that a commit gives a new path. The two values are the defaults of git. They are in
 # the command, because diff.renameLimit in the config of the user changes the files that git finds.
 FIND_RENAMES = ("--find-renames=50%", "-l1000")
+# The number of paths of an entry of diff-tree, for each status that the commands of the scripts can get: a file with
+# a new path (R) has its old path and its new path. C (a copy) also has two paths, but no command asks for copies.
+_PATHS = {"A": 1, "D": 1, "M": 1, "T": 1, "R": 2}
 _ZERO = "0" * 40
 
 
@@ -122,20 +125,30 @@ def blob_at(repo: str, rev: str, path: str) -> Optional[bytes]:
 def _raw_entries(repo: str, parent: str, commit: str,
                  renames: bool) -> List[Tuple[str, str, str, str, str, str, Optional[str]]]:
     """The entries of diff-tree: (path, status, old mode, new mode, old sha, new sha, old path). The old path is
-    None, but not for a file with a new path (status R), which diff-tree gives only with `renames`."""
+    None, but not for a file with a new path (status R), which diff-tree gives only with `renames`.
+    Raise GitError for an entry with a status that is not in _PATHS, or with no paths."""
     find = FIND_RENAMES if renames else ("--no-renames",)
     out = git_bytes(repo, "diff-tree", "-r", "-z", *find, "--raw", parent, commit).decode("utf-8", "replace")
     fields = out.split("\x00")
+    if fields[-1] == "":  # a NUL ends each field
+        fields.pop()
     entries = []  # type: List[Tuple[str, str, str, str, str, str, Optional[str]]]
     i = 0
-    while i + 1 < len(fields) and fields[i].startswith(":"):
-        om, nm, osha, nsha, status = fields[i][1:].split(" ")
-        if status[0] == "R":  # "R098", then two paths: the old path and the new path
-            entries.append((fields[i + 2], "R", om, nm, osha, nsha, fields[i + 1]))
-            i += 3
+    while i < len(fields):
+        meta = fields[i].split(" ")
+        status = meta[4][:1] if len(meta) == 5 and meta[0].startswith(":") else ""
+        paths = _PATHS.get(status, 0)
+        if not paths or i + paths >= len(fields):
+            # With a number of paths that is not known, each later entry would come from the wrong fields, or not at
+            # all: a file of the commit would not be in the review, and no check of the scripts can find that.
+            raise GitError("git diff-tree gave an entry that the scripts cannot read, for commit %s: %s"
+                           % (commit[:7], fields[i]))
+        om, nm, osha, nsha = meta[0][1:], meta[1], meta[2], meta[3]
+        if paths == 2:  # "R098", then two paths: the old path and the new path
+            entries.append((fields[i + 2], status, om, nm, osha, nsha, fields[i + 1]))
         else:
-            entries.append((fields[i + 1], status[0], om, nm, osha, nsha, None))
-            i += 2
+            entries.append((fields[i + 1], status, om, nm, osha, nsha, None))
+        i += 1 + paths
     return entries
 
 

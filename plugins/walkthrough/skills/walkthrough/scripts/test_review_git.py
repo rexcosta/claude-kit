@@ -141,6 +141,28 @@ class TestRenamedFiles(FixtureCase):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config}):
             self.assertEqual(self.files(renames=True), expected)
 
+    def test_an_entry_with_a_status_that_the_scripts_do_not_know_stops_the_command(self):
+        # The scripts do not ask git for copies. When git looks for them, copy.txt has the status C, and two paths as
+        # a file with a new path has. With a number of paths that is not known, the paths of each later entry are in
+        # the wrong fields: the files of the commit would not all be in the review, with no error.
+        with mock.patch.object(review_git, "FIND_RENAMES", review_git.FIND_RENAMES + ("--find-copies-harder",)):
+            with self.assertRaisesRegex(review_git.GitError, r"^git diff-tree gave an entry that the scripts cannot "
+                                                             r"read, for commit %s: :100644 100644 [0-9a-f]{40} "
+                                                             r"[0-9a-f]{40} C100$" % self.commit[:7]):
+                self.files(renames=True)
+
+    def test_output_of_git_that_is_not_a_list_of_entries_stops_the_command(self):
+        entry = b":100644 100644 " + b"1" * 40 + b" " + b"2" * 40 + b" M\x00"
+        for name, out in (("an entry with no path", entry),
+                          ("an entry with one path of two", entry.replace(b" M\x00", b" R090\x00") + b"a.txt\x00"),
+                          ("a line that is not an entry", b"warning: too many files\x00"),
+                          ("an entry with four values", b":100644 100644 " + b"1" * 40 + b" M\x00a.txt\x00"),
+                          ("an entry with no status", entry.replace(b" M\x00", b" \x00") + b"a.txt\x00"),
+                          ("text after the last path", entry + b"a.txt\x00more")):
+            with self.subTest(name), mock.patch.object(review_git, "git_bytes", return_value=out):
+                with self.assertRaisesRegex(review_git.GitError, "^git diff-tree gave an entry that the scripts cannot read"):
+                    review_git.commit_files(self.repo, self.before, self.commit, renames=True)
+
 
 class TestOptions(FixtureCase):
     def test_option_steps_start_at_the_revision(self):

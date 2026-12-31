@@ -98,6 +98,41 @@ def make_repo(tmp: str) -> Dict[str, str]:
     return {"repo": repo, "base": base, "main": main, "c1": c1, "c2": c2, "c3": c3, "merge": merge, "c4": c4}
 
 
+# The files that `add_renames` gives a new path: the old path, then the new path
+RENAMED = (("lib/old name.py", "src/new name.py"), ("same.txt", "moved.txt"), ("tool.sh", "start.sh"),
+           ("pic.bin", "pic2.bin"), ("café.md", "thé.md"))
+
+
+def add_rename_base(repo: str) -> str:
+    """Commit, on the branch that is checked out, the files that `add_renames` gives a new path, and keep.txt.
+    Return the commit."""
+    _write(repo, "lib/old name.py", "".join("def g%d():\n    return %d\n\n" % (i, i) for i in range(1, 30)).encode())
+    _write(repo, "same.txt", b"one\ntwo\nthree\nfour\nfive\nsix\n")
+    _write(repo, "tool.sh", b"#!/bin/sh\necho one\necho two\necho three\n")
+    _write(repo, "pic.bin", bytes(range(256)) * 4)
+    _write(repo, "café.md", ("# Café\n\n" + "".join("line %d\n" % i for i in range(1, 41))).encode("utf-8"))
+    _write(repo, "keep.txt", "".join("row %d\n" % i for i in range(1, 31)).encode())
+    return _commit(repo, "Add files for the renames")
+
+
+def add_renames(repo: str) -> str:
+    """Commit a new path for each file of RENAMED. `lib/old name.py` and `café.md` also change one line, and
+    `tool.sh` also gets the mode 100755. The two other files keep their content. `copy.txt` is a copy of keep.txt,
+    which stays. Return the commit."""
+    for old, new in RENAMED:
+        with open(os.path.join(repo, old), "rb") as f:
+            data = f.read()
+        os.remove(os.path.join(repo, old))
+        _write(repo, new, data)
+    _edit_line(repo, "src/new name.py", 20, "    return 70")
+    _edit_line(repo, "thé.md", 7, "LINE 5")
+    _write(repo, "copy.txt", _read(repo, "keep.txt").encode())
+    os.chmod(os.path.join(repo, "start.sh"), 0o755 | stat.S_IRUSR)
+    run_git(repo, "add", "-A")
+    run_git(repo, "update-index", "--chmod=+x", "start.sh")
+    return _commit(repo, "Give a new path to five files")
+
+
 def fake_gh(tmp: str, payload: Any) -> str:
     """Write an executable `gh` that prints `payload` as JSON into a new folder. Return the folder."""
     folder = os.path.join(tmp, "fake-gh-%d" % len(os.listdir(tmp)))
@@ -145,6 +180,38 @@ def make_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
     """`make_review`, then `build`. Return the shas, the folder, and the path of review.html."""
     import review_page
     shas, folder = make_review(tmp)
+    page, _ = review_page.build(folder)
+    return shas, folder, page
+
+
+def make_rename_review(tmp: str) -> Tuple[Dict[str, str], str]:
+    """`make_review`, then three commits on `feature`, and their sections with steps: c5 adds the files of
+    `add_rename_base`, c6 gives them a new path (`add_renames`), and c7 changes line 2 of `src/new name.py`.
+    Each file of these sections is one step, in the sequence of the sorted paths: in c6, copy.txt is c6.s1,
+    moved.txt c6.s2, pic2.bin c6.s3, `src/new name.py` c6.s4, start.sh c6.s5, and thé.md c6.s6.
+    Return the shas (with c5, c6, and c7) and the folder."""
+    import review_file
+    shas, folder = make_review(tmp)
+    repo = shas["repo"]
+    shas = dict(shas, c5=add_rename_base(repo), c6=add_renames(repo))
+    _edit_line(repo, "src/new name.py", 2, "    return 10")
+    shas["c7"] = _commit(repo, "Change g1 after the new path")
+    review = review_file.load(folder)
+    review_file.update(review, repo)
+    files = review_file.section_files(review, repo)
+    for section in review["sections"][4:]:
+        paths = sorted(files[section["id"]])
+        section["steps"] = [{"id": "%s.s%d" % (section["id"], n), "file": path, "parts": ["p1"],
+                             "text": "Step %s.s%d." % (section["id"], n)} for n, path in enumerate(paths, 1)]
+        section["next"] = len(paths) + 1
+    review_file.save(folder, review)
+    return shas, folder
+
+
+def make_rename_page(tmp: str) -> Tuple[Dict[str, str], str, str]:
+    """`make_rename_review`, then `build`. Return the shas, the folder, and the path of review.html."""
+    import review_page
+    shas, folder = make_rename_review(tmp)
     page, _ = review_page.build(folder)
     return shas, folder, page
 

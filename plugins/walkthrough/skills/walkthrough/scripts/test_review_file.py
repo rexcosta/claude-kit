@@ -43,7 +43,7 @@ class TestStart(FixtureCase):
         self.assertTrue(text.endswith("}\n"))
         review = json.loads(text)
         r = self.r
-        self.assertEqual((review["format"], review["kind"], review["version"], review["name"]), (1, "branch", 1, "fixture"))
+        self.assertEqual((review["format"], review["kind"], review["version"], review["name"]), (2, "branch", 1, "fixture"))
         self.assertEqual(review["branch"], {"name": "feature", "base": r["main"], "head": r["c4"], "pr": None})
         self.assertEqual(review["sections"], [
             {"id": "c%d" % k, "commit": r["c%d" % k], "next": 1, "steps": []} for k in (1, 2, 3, 4)])
@@ -147,6 +147,17 @@ class TestLoad(FixtureCase):
                      "branch.name is not a branch name")
         self.refuses({"pr %r" % (value,): lambda r, v=value: r["branch"].update(pr=v) for value in ("--web", "12", 0, -1, True, 1.5)},
                      "branch.pr is not the number of a PR")
+
+    def test_load_takes_the_formats_1_and_2(self):
+        # Format 1 is a review of version 0.1.7 or earlier, which the user can continue.
+        self.assertEqual(self.review["format"], 2)
+        self.assertEqual(self.loaded(lambda review: review.update(format=1))["format"], 1)
+
+    def test_load_refuses_a_format_that_this_version_does_not_read(self):
+        # A review of a subsequent version can have files and parts with different rules. True is 1 in Python.
+        self.refuses({"format %r" % (value,): lambda r, v=value: r.update(format=v) for value in (3, 0, "2", True, 2.0, None)},
+                     "its format is not 1 or 2")
+        self.refuses({"no format": lambda r: r.pop("format")}, "its format is not 1 or 2")
 
     def test_load_refuses_a_file_without_the_parts_of_a_review(self):
         for name, value in (("a list", []), ("a list with a review in it", [self.review]), ("a text", "review"), ("null", None)):
@@ -261,6 +272,85 @@ class TestListing(FixtureCase):
         self.assertEqual(review_file.parts_listing(self.review, self.files, self.commits),
                          "All the sections have steps.\n")
         self.assertTrue(self._listing(["c4"]).startswith("c4 "))
+
+
+class TestRenamedFiles(FixtureCase):
+    """A review with format 2 shows a file that a commit gives a new path as one file, with the changes from the text
+    at its old path. A review with format 1, of version 0.1.7 or earlier, shows it as that version did: the old path
+    with all its lines removed, and the new path with all its lines added."""
+
+    def setUp(self):
+        super().setUp()
+        fixture.add_rename_base(self.repo)  # c5
+        fixture.add_renames(self.repo)      # c6
+        self.folder = review_file.start(self.repo, branch="feature", name="renames")
+        self.review = review_file.load(self.folder)
+        self.files = review_file.section_files(self.review, self.repo)
+        self.commits = review_file.section_commits(self.review, self.repo)
+
+    def cut_c6(self, files):
+        """One step for each file of c6, in the sequence of the sorted paths."""
+        steps = [{"id": "c6.s%d" % n, "file": path, "parts": ["p1"], "text": "Step %d." % n}
+                 for n, path in enumerate(sorted(files["c6"]), 1)]
+        self.review["sections"][5].update(steps=steps, next=len(steps) + 1)
+        return {step["file"]: step["id"] for step in steps}
+
+    def test_a_review_of_format_2_has_the_renamed_files(self):
+        self.assertEqual(self.review["format"], 2)
+        self.assertEqual({path: f.old_path for path, f in self.files["c6"].items()}, {
+            "copy.txt": None, "moved.txt": "same.txt", "pic2.bin": "pic.bin", "src/new name.py": "lib/old name.py",
+            "start.sh": "tool.sh", "thé.md": "café.md"})
+        self.cut_c6(self.files)
+        self.assertEqual(review_file.check_cut(self.review, self.files, only=["c6"]), ([], []))
+
+    def test_a_review_of_format_1_has_the_files_of_version_0_1_7(self):
+        self.review["format"] = 1
+        files = review_file.section_files(self.review, self.repo)
+        self.assertEqual({path: (f.status, f.old_path) for path, f in files["c6"].items()}, {
+            "café.md": ("D", None), "lib/old name.py": ("D", None), "pic.bin": ("D", None), "same.txt": ("D", None),
+            "tool.sh": ("D", None), "copy.txt": ("A", None), "moved.txt": ("A", None), "pic2.bin": ("A", None),
+            "src/new name.py": ("A", None), "start.sh": ("A", None), "thé.md": ("A", None)})
+        # The steps that version 0.1.7 took for these files have no error, and their hashes are those of that version.
+        ids = self.cut_c6(files)
+        self.assertEqual(review_file.check_cut(self.review, files, only=["c6"])[0], [])
+        hashes = review_file.hashes(self.review, files, self.commits)
+        new = files["c6"]["src/new name.py"]
+        self.assertEqual(len(new.parts[0].new), 87)
+        self.assertEqual(hashes[ids["src/new name.py"]], review_file.content_hash({
+            "file": "src/new name.py", "pieces": [[0, [], list(new.parts[0].new)]], "summary": None}))
+        old = files["c6"]["lib/old name.py"]
+        self.assertEqual(hashes[ids["lib/old name.py"]], review_file.content_hash({
+            "file": "lib/old name.py", "pieces": [[0, list(old.parts[0].old), []]], "summary": None}))
+
+    def test_the_parts_listing_of_renamed_files(self):
+        out = review_file.parts_listing(self.review, self.files, self.commits, ["c6"]).split("\n")
+        for line in ("  src/new name.py (R from lib/old name.py, 1 part)",
+                     "    p1 at line 20: -1 +1 (line 20 after) in: def g7():",
+                     "         -     return 7",
+                     "       1 +     return 70",
+                     "  moved.txt (R from same.txt, 1 part, no other changes)",
+                     "  start.sh (R from tool.sh, 1 part, mode 100644 → 100755)",
+                     "  copy.txt (A, 1 part)"):
+            self.assertIn(line, out)
+        self.assertEqual(out.count("    p1 (no lines)"), 3)  # moved.txt, pic2.bin, and start.sh
+
+    def test_the_hash_of_a_step_of_a_renamed_file_has_the_old_path(self):
+        ids = self.cut_c6(self.files)
+        hashes = review_file.hashes(self.review, self.files, self.commits)
+        self.assertEqual(hashes[ids["src/new name.py"]], review_file.content_hash({
+            "file": "src/new name.py", "pieces": [[19, ["    return 7\n"], ["    return 70\n"]]], "summary": None,
+            "old_path": "lib/old name.py"}))
+        self.assertEqual(hashes[ids["moved.txt"]], review_file.content_hash({
+            "file": "moved.txt", "pieces": [[0, [], []]], "summary": "no other changes", "old_path": "same.txt"}))
+        # A file that is not renamed has the hash value of version 0.1.7. Thus, the approvals of that version stay.
+        copy_ = self.files["c6"]["copy.txt"]
+        self.assertEqual(hashes[ids["copy.txt"]], review_file.content_hash({
+            "file": "copy.txt", "pieces": [[0, [], list(copy_.parts[0].new)]], "summary": None}))
+
+    def test_the_old_path_is_not_a_file_of_the_commit(self):
+        self.review["sections"][5]["steps"] = [{"file": "lib/old name.py", "parts": ["p1"], "text": "Step 1."}]
+        errors = review_file.check_cut(self.review, self.files, only=["c6"])[0]
+        self.assertIn("c6.step1: the commit of c6 does not change lib/old name.py", errors)
 
 
 class TestCheck(FixtureCase):

@@ -10,6 +10,9 @@ from review_diff import EditError, Part, apply_edits, diff_parts
 GENERATED = frozenset({"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock",
                        "Gemfile.lock", "go.sum", "composer.lock", "Podfile.lock", "Package.resolved"})
 REVIEWS_PATH = "docs/superpowers/reviews/"
+# How diff-tree finds the files that a commit gives a new path. The two values are the defaults of git. They are in
+# the command, because diff.renameLimit in the config of the user changes the files that git finds.
+FIND_RENAMES = ("--find-renames=50%", "-l1000")
 _ZERO = "0" * 40
 
 
@@ -28,12 +31,13 @@ class Commit:
 @dataclass(frozen=True)
 class FileDiff:
     path: str
-    status: str             # "A", "M", "D" or "T", from diff-tree
+    status: str             # "A", "M", "D" or "T", from diff-tree; "R" for a file with a new path
     old: Optional[str]      # the text before; None when there is no file, or for a summary file
     new: Optional[str]
     parts: Tuple[Part, ...]  # a summary file has one empty part: (Part(0, (), ()),)
     summary: Optional[str]
     mode: Optional[str]     # "100644 → 100755" when both the mode and the text change
+    old_path: Optional[str] = None  # for status R: the path before the commit, where `old` comes from
 
 
 def _run(repo: str, args: Tuple[str, ...], data: Optional[bytes] = None,
@@ -115,15 +119,23 @@ def blob_at(repo: str, rev: str, path: str) -> Optional[bytes]:
     return run.stdout if run.returncode == 0 else None
 
 
-def _raw_entries(repo: str, parent: str, commit: str) -> List[Tuple[str, str, str, str, str, str]]:
-    out = git_bytes(repo, "diff-tree", "-r", "-z", "--no-renames", "--raw", parent, commit).decode("utf-8", "replace")
+def _raw_entries(repo: str, parent: str, commit: str,
+                 renames: bool) -> List[Tuple[str, str, str, str, str, str, Optional[str]]]:
+    """The entries of diff-tree: (path, status, old mode, new mode, old sha, new sha, old path). The old path is
+    None, but not for a file with a new path (status R), which diff-tree gives only with `renames`."""
+    find = FIND_RENAMES if renames else ("--no-renames",)
+    out = git_bytes(repo, "diff-tree", "-r", "-z", *find, "--raw", parent, commit).decode("utf-8", "replace")
     fields = out.split("\x00")
-    entries = []  # type: List[Tuple[str, str, str, str, str, str]]
+    entries = []  # type: List[Tuple[str, str, str, str, str, str, Optional[str]]]
     i = 0
     while i + 1 < len(fields) and fields[i].startswith(":"):
         om, nm, osha, nsha, status = fields[i][1:].split(" ")
-        entries.append((fields[i + 1], status[0], om, nm, osha, nsha))
-        i += 2
+        if status[0] == "R":  # "R098", then two paths: the old path and the new path
+            entries.append((fields[i + 2], "R", om, nm, osha, nsha, fields[i + 1]))
+            i += 3
+        else:
+            entries.append((fields[i + 1], status[0], om, nm, osha, nsha, None))
+            i += 2
     return entries
 
 
@@ -140,22 +152,25 @@ def _text(data: bytes) -> Optional[str]:
         return None
 
 
-def commit_files(repo: str, parent: str, commit: str) -> List[FileDiff]:
-    """The files that `commit` changes from `parent`, sorted by path, with parts or a summary."""
+def commit_files(repo: str, parent: str, commit: str, renames: bool = False) -> List[FileDiff]:
+    """The files that `commit` changes from `parent`, sorted by path, with parts or a summary.
+    With `renames`, a file that git finds at a new path is one file (status R, with `old_path`): its parts are the
+    changes from the text at the old path, and the old path is not a file of the commit. Without `renames`, it is
+    two files: the old path with all its lines removed (D), and the new path with all its lines added (A)."""
     files = []  # type: List[FileDiff]
-    for path, status, om, nm, osha, nsha in sorted(_raw_entries(repo, parent, commit)):
+    for path, status, om, nm, osha, nsha, old_path in sorted(_raw_entries(repo, parent, commit, renames), key=lambda e: e[0]):
         has_old, has_new = om != "000000", nm != "000000"
         mode = "%s → %s" % (om, nm) if has_old and has_new and om != nm else None
 
         def summary_file(summary: str) -> None:
-            files.append(FileDiff(path, status, None, None, (Part(0, (), ()),), summary, mode))
+            files.append(FileDiff(path, status, None, None, (Part(0, (), ()),), summary, mode, old_path))
 
         if "120000" in (om, nm):
             summary_file("symbolic link")
         elif "160000" in (om, nm):
             summary_file("submodule %s → %s" % (osha[:7] if has_old else "none", nsha[:7] if has_new else "none"))
-        elif has_old and has_new and osha == nsha:
-            summary_file("mode %s → %s" % (om, nm))
+        elif has_old and has_new and osha == nsha:  # the same content: a new mode, or only a new path
+            summary_file("mode %s → %s" % (om, nm) if om != nm else "no other changes")
         else:
             old_bytes = _blob(repo, osha) if has_old else None
             new_bytes = _blob(repo, nsha) if has_new else None
@@ -179,7 +194,7 @@ def commit_files(repo: str, parent: str, commit: str) -> List[FileDiff]:
                     removed = sum(len(p.old) for p in parts)
                     summary_file("generated file, +%d −%d lines" % (added, removed))
                 else:
-                    files.append(FileDiff(path, status, old, new, parts, None, mode))
+                    files.append(FileDiff(path, status, old, new, parts, None, mode, old_path))
     return files
 
 

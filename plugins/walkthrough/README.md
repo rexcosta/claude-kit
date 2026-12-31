@@ -6,7 +6,7 @@ The `walkthrough` plugin gives the `walkthrough` skill to Claude Code. With this
 
 - Each commit of the branch is a section of the page. Merge commits do not show.
 - Claude divides each commit into small steps: one function, one group of tests, or one section of a document. Each step has a short text.
-- The code panel shows the full file after the step, and highlights the lines that the step adds. A mark between two lines shows where the step removes lines. Select the mark to see the removed lines.
+- The code panel shows the full file after the step, and highlights the lines that the step adds. Where the step removes lines, the panel shows a mark, and the removed lines below the mark. If you select `Removed lines` at the top of the code panel, the panel shows only the marks, for all the steps. To show the removed lines again, select `Removed lines` again. The browser keeps this selection. If you select a mark, the panel does not show the removed lines of that mark. If you select the mark again, the panel shows them again.
 - The code panel shows these types of code in colors:
   - C, C++, C#, Java, Kotlin, and Swift
   - JavaScript, TypeScript, PHP, Python, and Ruby

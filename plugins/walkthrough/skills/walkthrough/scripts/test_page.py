@@ -47,6 +47,9 @@ IN_VIEW = """row => { const r = row.getBoundingClientRect();
 ARROWS = """() => [document.getElementById('code-count').textContent,
                    ...['code-prev', 'code-next'].map(id => document.getElementById(id).getAttribute('aria-disabled'))]"""
 SCROLL_TOP = "document.getElementById('code-lines').scrollTop"
+# The switch of the removed lines at the top of the code panel, and the rows of the removed lines
+SWITCH = "#code-removed"
+REMOVED = "#code-lines .removed"
 OPACITY = "selector => getComputedStyle(document.querySelector(selector)).opacity"
 ITEM = 'article[data-id="%s"]'
 APPROVE = ITEM + " button.approve"
@@ -399,24 +402,108 @@ class PanelTest(PageTest):
                     self.assertEqual(panel["src"], [shown(line) for line in want])
                     self.assertEqual(panel["hl"], sum(b - a for _, a, b in step["pieces"]))
 
-    def test_removed_lines_show_as_a_mark(self):
+    def test_removed_lines_show_below_their_mark(self):
         page = self.open()
         self.show(page, "c1.s1")
         cut = page.locator("#code-lines button.cut")
-        self.assertEqual(cut.count(), 1)
-        self.assertEqual(cut.get_attribute("data-lines"), "1")
-        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.ln.hl')"), "the mark is not just before the highlighted line")
+        self.assertEqual((cut.count(), cut.get_attribute("data-lines"), cut.get_attribute("aria-expanded")), (1, "1", "true"))
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 1"])
+        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.removed')"
+                                     " && b.nextElementSibling.nextElementSibling.matches('.ln.hl')"),
+                        "the removed line is not between the mark and the highlighted line")
         cut.click()
-        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["    return 1"])
-        self.assertIn("open", cut.get_attribute("class").split())
+        self.assertEqual((page.locator(REMOVED).count(), cut.get_attribute("aria-expanded")), (0, "false"),
+                         "a click on the mark hides its removed lines")
+        self.assertTrue(cut.evaluate("b => b.nextElementSibling.matches('.ln.hl')"))
         cut.click()
-        self.assertEqual(page.locator("#code-lines .removed").count(), 0, "a second click hides the removed lines")
-        self.show(page, "c3.s6")
+        self.assertEqual((page.eval_on_selector_all(REMOVED, TEXTS), cut.get_attribute("aria-expanded")), (["    return 1"], "true"))
+        self.show(page, "c3.s6")  # old.txt: the commit removes the file
         self.assertIn("File removed", page.text_content("#code-file"))
         self.assertEqual(page.locator('#code-lines button.cut[data-lines="3"]').count(), 1)
         self.assertEqual(page.locator("#code-lines .ln").count(), 0)
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["x", "y", "z"])
+
+    def test_the_switch_hides_the_removed_lines(self):
+        page = self.open()
+        self.show(page, "c1.s1")
+        self.assertEqual((page.is_visible(SWITCH), page.get_attribute(SWITCH, "aria-pressed"), page.text_content(SWITCH)),
+                         (True, "true", "Removed lines"))
+        self.assertEqual(page.get_by_role("button", name="Removed lines", exact=True, pressed=True).count(), 1)
+        page.click(SWITCH)
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        cut = page.locator("#code-lines button.cut")
+        self.assertEqual((cut.count(), cut.get_attribute("aria-expanded")), (1, "false"), "the mark stays")
+        self.show(page, "c3.s6")
+        self.assertEqual(page.locator(REMOVED).count(), 0, "the next view starts from the switch")
         page.click("#code-lines button.cut")
-        self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["x", "y", "z"])
+        self.assertEqual(page.locator(REMOVED).count(), 3, "a mark shows its own lines")
+        self.assertEqual(page.get_attribute(SWITCH, "aria-pressed"), "false", "a mark does not change the switch")
+        page.click(SWITCH)
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("true", 3),
+                         "the switch does not show the lines of an open mark a second time")
+        self.show(page, "c1.s1")
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 1"])
+
+    def test_a_view_without_removed_lines_has_no_switch(self):
+        page = self.open()
+        for item_id in ("branch", "c1.s2", "c1", "c3.s4"):  # the branch, a step that only adds lines, a commit, a binary file
+            with self.subTest(item_id):
+                self.show(page, item_id)
+                self.assertEqual(page.locator("#code-lines button.cut").count(), 0)
+                self.assertFalse(page.is_visible(SWITCH))
+        self.show(page, "c1.s1")
+        self.assertTrue(page.is_visible(SWITCH))
+
+    def test_the_switch_stays_after_a_reload(self):
+        page = self.open()
+        self.assertIsNone(page.evaluate("localStorage.getItem('walkthrough:removed')"))
+        self.show(page, "c1.s1")
+        page.click(SWITCH)
+        self.assertEqual(page.evaluate("localStorage.getItem('walkthrough:removed')"), "0")
+        page.reload()
+        self.assertEqual((self.current(page), page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()),
+                         ("c1.s1", "false", 0))
+        page.goto("file://" + self.variant("other-review", lambda review: None))  # the switch is for all the reviews
+        self.show(page, "c1.s1")
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        page.click(SWITCH)
+        self.assertEqual(page.evaluate("localStorage.getItem('walkthrough:removed')"), "1")
+        self.assertEqual(page.locator(REMOVED).count(), 1)
+
+    def test_the_switch_without_storage(self):
+        # A browser that cannot keep the state of the switch: the switch operates, with no warning and no script error.
+        for name, script in (("no storage", NO_STORAGE), ("full storage", FULL_STORAGE)):
+            with self.subTest(name):
+                page = self.open(before=script)
+                warning = page.is_visible("#store-warning")
+                self.show(page, "c1.s1")
+                self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("true", 1))
+                page.click(SWITCH)
+                self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+                page.click(SWITCH)
+                self.assertEqual(page.locator(REMOVED).count(), 1)
+                self.assertEqual(page.is_visible("#store-warning"), warning, "the warning is about the marks, not the switch")
+
+    def test_the_switch_keeps_the_change_in_view(self):
+        page = self.open(self.variant("two-changes-switch", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        page.click("#code-next")
+        second = page.locator("#code-lines .ln.hl").nth(1)
+        self.assertTrue(second.evaluate(IN_VIEW))
+        for pressed in ("false", "true"):
+            page.click(SWITCH)
+            self.assertEqual(page.get_attribute(SWITCH, "aria-pressed"), pressed)
+            self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
+            self.assertTrue(second.evaluate(IN_VIEW))
+
+    def test_the_keys_operate_with_the_focus_on_the_switch(self):
+        page = self.open()
+        self.show(page, "c1.s1")
+        page.focus(SWITCH)
+        page.keyboard.press("Enter")
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        page.keyboard.press("j")
+        self.assertEqual(self.current(page), "c1.s2")
 
     def test_a_file_that_a_commit_empties_is_not_removed(self):
         # A commit that writes "" to win.txt keeps the file (git status M): its step shows the mark, not "File removed".
@@ -811,11 +898,15 @@ class ColorTest(PageTest):
         self.show(page, "c6.s1")  # big.js: the first line changes
         page.wait_for_function(ALL_COLORED, timeout=SLOW)
         self.assertIn(["t-number", "2"], self.pieces(page, 1))
-        page.click("#code-lines button.cut")
         page.wait_for_function("document.querySelector('#code-lines .removed .src span')", timeout=SLOW)
         self.assertIn(["t-keyword", "var"], page.evaluate(REMOVED_PIECES))
         self.assertIn(["t-number", "1"], page.evaluate(REMOVED_PIECES))
         self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["var a = 1;"])
+        cut = page.locator("#code-lines button.cut")
+        cut.click()
+        cut.click()  # the removed lines that a click on the mark shows get their colors too
+        page.wait_for_function("document.querySelector('#code-lines .removed .src span')", timeout=SLOW)
+        self.assertIn(["t-keyword", "var"], page.evaluate(REMOVED_PIECES))
 
     def test_a_file_with_a_long_line_has_no_colors(self):
         # Prism needs a time that grows with the square of the length of one line (for example in Markdown).
@@ -836,13 +927,13 @@ class ColorTest(PageTest):
         page = self.open()
         self.show(page, "c1.s1")
         cut = page.locator("#code-lines button.cut")
-        for _ in range(2):  # the second time, after a click that closes the mark, the colors show again
-            cut.click()
+        for _ in range(2):  # the second time, after a click that hides them and a click that shows them again
             self.assertIn(["t-keyword", "return"], page.evaluate(REMOVED_PIECES))
             self.assertIn(["t-number", "1"], page.evaluate(REMOVED_PIECES))
             self.assertEqual(page.eval_on_selector_all("#code-lines .removed", TEXTS), ["    return 1"])
             cut.click()
             self.assertEqual(page.locator("#code-lines .removed").count(), 0)
+            cut.click()
 
     def test_the_page_has_each_language(self):
         page = self.open()
@@ -1446,8 +1537,16 @@ class OptionTest(PageTest):
         self.on(page, OSTEP, "c1.s1", 1, 1)  # option 1: return 1000
         self.assertIn(["t-number", "1000"], page.evaluate(HL_PIECES))
         self.on(page, OSTEP, "c1.s1", 2, 2)  # option 2, step 2: return ONE, where the file had return 100
-        page.click("#code-lines button.cut")
         self.assertIn(["t-number", "100"], page.evaluate(REMOVED_PIECES))
+
+    def test_the_switch_is_also_for_an_option_step(self):
+        page = self.open()
+        self.on(page, OSTEP, "c1.s1", 2, 2)  # option 2, step 2: return ONE, where the file had return 100
+        self.assertEqual(page.eval_on_selector_all(REMOVED, TEXTS), ["    return 100"])
+        page.click(SWITCH)
+        self.assertEqual((page.get_attribute(SWITCH, "aria-pressed"), page.locator(REMOVED).count()), ("false", 0))
+        self.on(page, OSTEP, "c1.s1", 1, 1)  # option 1: return 1000
+        self.assertEqual(page.locator(REMOVED).count(), 0, "the step of an option starts from the switch")
 
     def test_option_steps_from_a_text_and_from_nothing(self):
         # The page and rebuild_option agree for each start of an option step: after a section, from a text

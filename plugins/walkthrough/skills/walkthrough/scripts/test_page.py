@@ -73,10 +73,12 @@ DISAPPROVE = ITEM + " button.disapprove"
 SUBMIT = ITEM + " button.submit"
 FINISH = ITEM + " button.finish"
 # The row of the two submit buttons of an item: whether it shows, then Submit (null when the item has no Submit, else
-# whether it is enabled), and "Submit and end walkthrough" (whether it is enabled)
+# whether it is enabled), and "Submit and end walkthrough" (whether it is enabled). "Shows" is the `display` of the
+# style, not the `hidden` property: a rule of the page for `display` can make an element with `hidden` show.
 SUBMITS = """id => { const row = document.querySelector(`article[data-id="${id}"] > .submits`);
   const submit = row.querySelector('.submit'), finish = row.querySelector('.finish');
-  return {row: !row.hidden, submit: submit.hidden ? null : !submit.disabled, finish: !finish.disabled}; }"""
+  const shows = element => getComputedStyle(element).display !== 'none';
+  return {row: shows(row), submit: shows(submit) ? !submit.disabled : null, finish: !finish.disabled}; }"""
 # The text of the message of a commit item
 MESSAGE = ITEM + " > .message > pre"
 # The font of a message: its family, its size in px, and the number of lines that the element shows
@@ -491,18 +493,16 @@ class PageTest(unittest.TestCase):
         """The numbers in the header: approved, disapproved, and open."""
         return tuple(int(page.text_content(f'#counts [data-count="{name}"]')) for name in ("approved", "disapproved", "open"))
 
-    def send(self, page):
-        """Click Send, wait until the page has tried to copy the answers, and return their text."""
-        page.click("#send")
+    def send(self, page, button="#send"):
+        """Click Send, or a different button that sends, wait until the page has tried to copy the answers, and
+        return their text."""
+        page.click(button)
         page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
         return page.input_value("#answers")
 
     def finish(self, page, item_id):
-        """Click "Submit and end walkthrough" of an item, wait until the page has tried to copy the answers, and
-        return their text."""
-        page.click(FINISH % item_id)
-        page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
-        return page.input_value("#answers")
+        """Click "Submit and end walkthrough" of an item, and return the text of the answers, as `send`."""
+        return self.send(page, FINISH % item_id)
 
     def answers(self, *lines):
         """The answers text of the page: the first line, which ends with the build of the page and the check value
@@ -895,6 +895,23 @@ class PanelTest(PageTest):
         page.wait_for_function("document.getElementById('code').parentElement.tagName === 'BODY'")
         self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
         self.assertTrue(page.locator("#code-lines .ln.hl").nth(1).evaluate(IN_VIEW), "a change of the width keeps the change")
+
+    def test_the_arrows_go_through_three_changes(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        page = self.open(fixture.make_three_changes_page(os.path.realpath(tmp.name)))
+        self.show(page, "c1.s1")
+        self.assertEqual(page.locator("#code-lines .ln.hl .num").all_text_contents(), ["5", "20", "35"])
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 3", "true", "false"])
+        page.click("#code-next")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 3", "false", "false"], "the two arrows operate at a change in the middle")
+        page.click("#code-next")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 3 of 3", "false", "true"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(2).evaluate(IN_VIEW))
+        page.click("#code-prev")
+        page.click("#code-prev")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 3", "true", "false"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(0).evaluate(IN_VIEW))
 
     def test_the_head_of_the_panel_keeps_its_height_with_the_arrows(self):
         # The arrows are higher than the text of the head. Without a minimum height for them, the head was 3.4 px
@@ -1522,6 +1539,18 @@ class MarkTest(PageTest):
         page.click(APPROVE % "c1.s1")
         self.assertFalse(page.evaluate(SUBMITS, "c1.s1")["row"], "Approve replaces the Disapprove")
 
+    def test_a_submit_button_with_no_note_is_grey(self):
+        # Before this test, only screenshots showed the grey look of the two buttons.
+        page = self.open()
+        self.on(page, DISAPPROVE, "c1.s1")
+        look = "selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.opacity, style.cursor, style.color]; }"
+        grey = [page.evaluate(look, button % "c1.s1") for button in (SUBMIT, FINISH)]
+        self.assertEqual([found[:2] for found in grey], [["0.5", "default"], ["0.5", "default"]])
+        page.keyboard.type("Too big.")
+        ready = [page.evaluate(look, button % "c1.s1") for button in (SUBMIT, FINISH)]
+        self.assertEqual([found[:2] for found in ready], [["1", "pointer"], ["1", "pointer"]])
+        self.assertNotEqual(grey[0][2], ready[0][2], "the text of a grey button has a different color")
+
     def test_submit_goes_to_the_next_item(self):
         page = self.open()
         self.on(page, DISAPPROVE, "c1.s2")
@@ -1930,6 +1959,25 @@ class OptionTest(PageTest):
         self.on(page, APPROVE, "c2.s1")
         self.assertEqual(self.mark(page, "c2.s1")["mark"], "ok")
         self.assertTrue(page.is_hidden("#store-warning"))
+
+    def test_the_arrows_in_the_view_of_an_option_step(self):
+        # The step of option 1 gets one more edit, far from its first edit: its view has two changes.
+        def two_edits(review):
+            step = review["items"]["c1.s1"]["thread"][-1]["options"][0]["steps"][0]
+            step["edits"].append({"old": "    return 130\n", "new": "    return 1300\n"})
+
+        page = self.open(self.variant("option-two-changes", two_edits))
+        self.show(page, "c1.s1")
+        self.assertFalse(page.is_visible("#code-nav"), "the step of the item has one change")
+        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.assertEqual(page.get_attribute("#code", "data-view"), "option")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
+        page.click("#code-next")
+        self.assertEqual((self.current(page), page.evaluate(ARROWS)), ("c1.s1", ["Change 2 of 2", "false", "true"]))
+        self.assertEqual(self.highlighted(page), ["    return 1000", "    return 1300"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(1).evaluate(IN_VIEW))
+        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.assertFalse(page.is_visible("#code-nav"), "the view of the item again")
 
     def test_the_thread_and_the_options(self):
         page = self.open()

@@ -387,6 +387,24 @@ def make_long_path_page(tmp: str) -> str:
     return review_page.build(folder)[0]
 
 
+def make_three_changes_page(tmp: str) -> str:
+    """Make the test repository, and a commit that changes three lines of app.py that are far from each other. Build
+    the page of a review of that commit, with the three parts in one step. Return the path of review.html."""
+    import review_file
+    import review_page
+    repo = make_repo(tmp)["repo"]
+    before = run_git(repo, "rev-parse", "HEAD")
+    for number in (5, 20, 35):
+        _edit_line(repo, "app.py", number, "    return 0")
+    _commit(repo, "Change three functions")
+    folder = review_file.start(repo, branch="feature", base=before, name="three-changes")
+    review = review_file.load(folder)
+    review["sections"][0].update(next=2, steps=[{"id": "c1.s1", "file": "app.py", "parts": ["p1", "p2", "p3"],
+                                                 "text": "Three functions return 0."}])
+    review_file.save(folder, review)
+    return review_page.build(folder)[0]
+
+
 def marks(review: Dict[str, Any], *lines: str) -> str:
     """The text of the marks for the version of `review`, as the page of that version gives it: the first line with
     the build of the page and the check value of `lines`, and then `lines`."""

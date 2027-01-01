@@ -115,7 +115,8 @@ def cmd_show(args: argparse.Namespace) -> int:
 def cmd_try(args: argparse.Namespace) -> int:
     folder = os.path.abspath(args.folder)
     review = review_file.load(folder)
-    lines, failed = review_try.try_options(review, review_file.repo_of(folder), review_put.read_json(args.file), args.command)
+    lines, failed = review_try.try_options(review, review_file.repo_of(folder), review_put.read_json(args.file),
+                                           args.command, args.timeout)
     for line in lines:
         print(line)
     return 1 if failed else 0
@@ -191,6 +192,13 @@ def cmd_answers(args: argparse.Namespace) -> int:
     return 0
 
 
+def _seconds(text: str) -> int:
+    """The value of --timeout: a number of seconds that is 0 or more."""
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError("give a number of seconds that is 0 or more, not %r" % text)
+    return int(text)
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="walkthrough.py", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", metavar="command")
@@ -236,6 +244,8 @@ def make_parser() -> argparse.ArgumentParser:
     show.set_defaults(run=cmd_show)
 
     try_ = commands.add_parser("try", help="run a command, for example the tests of the project, on each option of a file for reply")
+    try_.add_argument("--timeout", type=_seconds, default=review_try.LIMIT, metavar="SECONDS",
+                      help="the time limit of each run of the command (default: %(default)s; 0 is no limit)")
     try_.add_argument("folder", help="the review folder")
     try_.add_argument("file", help="the file with the replies, as for reply")
     try_.add_argument("command", nargs=argparse.REMAINDER, help="-- and then the command, for example -- python3 -m unittest discover -s tests")

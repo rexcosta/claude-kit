@@ -249,6 +249,16 @@ class TestCommandLine(unittest.TestCase):
             no_command = run(repo, "try", folder, os.path.join(folder, "try.json"))
             self.assertEqual(no_command.returncode, 1)
             self.assertTrue(no_command.stderr.startswith("Error: Give the command after --"), no_command.stderr)
+            slow = run(repo, "try", "--timeout", "1", folder, os.path.join(folder, "try.json"), "--",
+                       "python3", "-c", "import time; time.sleep(120)")
+            self.assertEqual((slow.returncode, slow.stdout),
+                             (1, "The last commit of the branch (%s): no result after 1 second\n"
+                                 "The command does not end before the options. Correct the command, or give a larger time limit.\n"
+                              % review["branch"]["head"][:7]), slow.stderr)
+            for value in ("-1", "1.5", "soon"):
+                bad_limit = run(repo, "try", "--timeout", value, folder, os.path.join(folder, "try.json"), "--", "true")
+                self.assertEqual(bad_limit.returncode, 2, value)  # the exit code of argparse for an argument that is not correct
+                self.assertIn("--timeout", bad_limit.stderr, value)
             self.assertEqual(run(repo, "build", folder).returncode, 0)
             self.assertNotIn("The page is older than the review.", run(repo, "status", folder).stdout)
             missing = run(repo, "reply", folder, os.path.join(folder, "none.json"))

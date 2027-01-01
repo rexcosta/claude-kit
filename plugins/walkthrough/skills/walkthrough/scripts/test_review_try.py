@@ -4,12 +4,15 @@ Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
 """
 import os
+import shlex
 import sys
 import tempfile
+import time
 import unittest
 
 import fixture
 import review_file
+import review_try
 from review_file import ReviewError
 from review_try import try_options
 
@@ -78,6 +81,55 @@ class TestTry(unittest.TestCase):
         lines, failed = try_options(self.review, self.repo, {"c1.s1": {"options": self.entry["options"][:1]}}, command)
         self.assertEqual((lines[:4], failed), (["The last commit of the branch (%s): exit code 0" % self.head,
                                                "  first", "  Ran 13 tests", "  OK"], False))
+
+    def test_a_command_that_does_not_end_gets_no_result(self):
+        # The command for the last commit of the branch does not end. Then the command does not end for the options,
+        # and `try` does not do it for them.
+        command = [sys.executable, "-c", "import time; print('started', flush=True); time.sleep(120)"]
+        start = time.monotonic()
+        lines, failed = try_options(self.review, self.repo, {"c1.s1": self.entry}, command, limit=1)
+        self.assertLess(time.monotonic() - start, 60)
+        self.assertEqual(lines, ["The last commit of the branch (%s): no result after 1 second" % self.head,
+                                 "  started",
+                                 "The command does not end before the options. Correct the command, or give a larger time limit."])
+        self.assertTrue(failed)
+        self.assertEqual(fixture.run_git(self.repo, "status", "--porcelain"), "")
+
+    def test_an_option_that_does_not_end_gets_no_result(self):
+        # The command waits only in the copy that has the new file of the first option.
+        slow = {"text": "Add a file.", "steps": [{"file": "slow.txt", "text": "Add it.", "new": "x\n"}]}
+        command = [sys.executable, "-c",
+                   "import os, time; print('here', flush=True); time.sleep(120 if os.path.exists('slow.txt') else 0)"]
+        new = {"c1.s1": {"options": [slow, self.entry["options"][0]]}}
+        lines, failed = try_options(self.review, self.repo, new, command, limit=8)
+        self.assertEqual(lines, ["The last commit of the branch (%s): exit code 0" % self.head, "  here",
+                                 "c1.s1 option 1: no result after 8 seconds", "  here",
+                                 "c1.s1 option 2: exit code 0", "  here"])
+        self.assertTrue(failed)
+
+    def test_the_time_limit_stops_each_program_that_the_command_started(self):
+        # A test program can start other programs. This command starts one that writes a file after 4 seconds.
+        mark = os.path.join(os.path.dirname(self.repo), "mark.txt")
+        command = ["sh", "-c", "(sleep 4; echo late > %s) & echo started; sleep 120" % shlex.quote(mark)]
+        lines, _ = try_options(self.review, self.repo, {"c1.s1": self.entry}, command, limit=1)
+        self.assertEqual(lines[:2], ["The last commit of the branch (%s): no result after 1 second" % self.head, "  started"])
+        time.sleep(6)
+        self.assertFalse(os.path.exists(mark), "a program that the command started continued after the time limit")
+
+    def test_the_copy_of_the_files_is_removed_after_the_time_limit(self):
+        command = [sys.executable, "-c", "import os, time; print(os.getcwd(), flush=True); time.sleep(120)"]
+        lines, _ = try_options(self.review, self.repo, {"c1.s1": self.entry}, command, limit=1)
+        copy = lines[1].strip()
+        self.assertEqual(os.path.basename(copy), "tree", lines)
+        self.assertFalse(os.path.exists(os.path.dirname(copy)))
+
+    def test_the_time_limit_is_600_seconds_and_0_is_no_limit(self):
+        self.assertEqual(review_try.LIMIT, 600)
+        quick = [sys.executable, "-c", "print('fine')"]
+        for limit in (0, None):
+            lines, failed = try_options(self.review, self.repo, {"c1.s1": {"options": self.entry["options"][:1]}}, quick, limit=limit)
+            self.assertEqual((lines, failed), (["The last commit of the branch (%s): exit code 0" % self.head, "  fine",
+                                                "c1.s1 option 1: exit code 0", "  fine"], False))
 
     def test_errors(self):
         with self.assertRaisesRegex(ReviewError, "Give the command after --"):

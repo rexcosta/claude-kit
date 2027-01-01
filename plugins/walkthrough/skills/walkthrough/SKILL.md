@@ -164,6 +164,8 @@ Then, in the turn that starts this skill, the approval of the user is not necess
    ```
 
    - `try` does the command in a temporary copy of the last commit of the branch, and then in a copy with each alternative. The worktree of the branch does not change.
+   - `try` stops a command that continues for more than 600 seconds. Then the output gives `no result after 600 seconds`, and no exit code. For a different time limit, put `--timeout SECONDS` before `FOLDER`.
+   - If the command gets no result for the last commit of the branch, `try` does not do the command on the alternatives.
    - The output gives the exit code of each of these (`c1.s1 option 2: exit code 0`), with the last 3 lines of the output of the command. If the exit code is not 0, it gives the last 15 lines.
    - Give the user only alternatives that have exit code 0. If the exit code for the last commit of the branch is not 0, the error was there before your alternatives. Tell this to the user in step 10.
 
@@ -375,7 +377,7 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" build FOLDER
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" answers FOLDER FILE
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" apply FOLDER ID
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" update FOLDER
-python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" try FOLDER FILE -- COMMAND
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" try [--timeout SECONDS] FOLDER FILE -- COMMAND
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reply FOLDER FILE
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" status FOLDER
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" show FOLDER ID [ID ...]

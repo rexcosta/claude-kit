@@ -381,6 +381,26 @@ class CheckPageCommandTest(unittest.TestCase):
                 result = self.without_playwright(path)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1, check_page.NOT_A_PAGE % path + "\n", ""))
 
+    def test_the_first_piece_of_a_part_removes_its_lines(self):
+        # Page data with one part that removes two lines and adds three lines, in two steps. The piece with the first
+        # added line also removes the lines, as on the page (stepView in the template). The result of `expected` is
+        # the lines of the file, the highlighted lines, and the removed lines.
+        data = {"texts": ["a\nb\r\nc\nd\n"], "sections": [{"id": "c1", "files": {"a.txt": {
+            "start": {"text": 0}, "parts": [{"at": 1, "del": 2, "add": ["B\n", "C\n", "D\n"]}]}},
+            "steps": [{"id": "c1.s1", "file": "a.txt", "n": 1, "pieces": [[0, 0, 2]]},
+                      {"id": "c1.s2", "file": "a.txt", "n": 2, "pieces": [[0, 2, 3]]}]}]}
+        section = data["sections"][0]
+        self.assertEqual(check_page.expected(data, section, section["steps"][0]), (["a", "B", "C", "d"], ["B", "C"], ["b", "c"]))
+        self.assertEqual(check_page.expected(data, section, section["steps"][1]), (["a", "B", "C", "D", "d"], ["D"], []))
+
+    def test_the_removed_lines_of_the_steps_of_the_fixture_page(self):
+        data = page_data(self.page_path)
+        removed = {step["id"]: check_page.expected(data, section, step)[2]
+                   for section in data["sections"] for step in section["steps"]}
+        self.assertEqual({item: lines for item, lines in removed.items() if lines},
+                         {"c1.s1": ["    return 1"], "c3.s5": ["two two\x0c\tthree"], "c3.s6": ["x", "y", "z"],
+                          "c3.s8": ["<html>"], "c3.s10": ["b"], "c4.s1": ["    return 13"]})
+
     def test_own_page_gives_the_data_of_each_page_that_build_writes(self):
         pages = {"the fixture page": self.page_path}
         makers = {"a page with renamed files": lambda tmp: fixture.make_rename_page(tmp)[2],
@@ -900,6 +920,62 @@ class PanelTest(PageTest):
         self.assertIn('c1.s1: line 1 is "changed", not "def f1():"\n', result.stdout)
         self.assertNotIn("steps match", result.stdout)
 
+    def removed_of(self, data):
+        """The removed lines that each step of the page data must show: the ID of the step, then the lines."""
+        found = [(step["id"], check_page.expected(data, section, step)[2])
+                 for section in data["sections"] for step in section["steps"]]
+        return [(item, lines) for item, lines in found if lines]
+
+    def test_check_page_reports_removed_lines_with_a_different_text(self):
+        # A page that shows the text "gone" in each removed line.
+        wrong = ("new MutationObserver(() => { for (const s of document.querySelectorAll('#code-lines .removed .src'))"
+                 " if (s.textContent !== 'gone') s.textContent = 'gone'; })"
+                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});")
+        result = check_page_with(*page_with_script(self.page_path, "gone", wrong))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "".join('%s: removed line 1 is "gone", not %s\n' % (item, json.dumps(lines[0]))
+                                                for item, lines in self.removed_of(self.data)))
+        self.assertIn('c1.s1: removed line 1 is "gone", not "    return 1"\n', result.stdout)
+        self.assertIn('c3.s10: removed line 1 is "gone", not "b"\n', result.stdout)
+
+    def test_check_page_reports_removed_lines_that_do_not_show(self):
+        # A page that takes each removed line out of the panel. The mark of the removed lines stays.
+        wrong = ("new MutationObserver(() => { for (const row of document.querySelectorAll('#code-lines .removed'))"
+                 " row.remove(); }).observe(document.getElementById('code-lines'), {childList: true});")
+        result = check_page_with(*page_with_script(self.page_path, "no-removed", wrong))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "".join("%s: %s, not %d\n" % (item, "0 removed lines", len(lines))
+                                                for item, lines in self.removed_of(self.data)))
+        self.assertIn("c3.s6: 0 removed lines, not 3\n", result.stdout)
+
+    def test_the_removed_lines_of_a_part_in_two_steps(self):
+        # A commit that replaces one line of app.py with three lines, in two steps: the page shows the removed line
+        # only in the step with the first added line, and check_page.py gets the same lines from the page data.
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder, _ = fixture.make_page(os.path.realpath(tmp))
+            repo = shas["repo"]
+            app = os.path.join(repo, "app.py")
+            write(app, read(app).replace("    return 2\n", "    a = 1\n    b = 1\n    return a + b\n", 1))
+            fixture.run_git(repo, "commit", "--quiet", "-am", "Add two values in f2")
+            review = review_file.load(folder)
+            review_file.update(review, repo)
+            review["sections"][-1].update(next=3, steps=[
+                {"id": "c5.s1", "file": "app.py", "parts": ["p1:1-2"], "text": "Add a and b."},
+                {"id": "c5.s2", "file": "app.py", "parts": ["p1:3-3"], "text": "Return their sum."}])
+            review_file.save(folder, review)
+            path = review_page.build(folder)[0]
+            data = page_data(path)
+            section = data["sections"][-1]
+            self.assertEqual([check_page.expected(data, section, step)[1:] for step in section["steps"]],
+                             [(["    a = 1", "    b = 1"], ["    return 2"]), (["    return a + b"], [])])
+            page = self.open(path)
+            for step in section["steps"]:
+                self.show(page, step["id"])
+                self.assertEqual(page.eval_on_selector_all(REMOVED + " .src", TEXTS), check_page.expected(data, section, step)[2])
+            result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("18 steps match. ", result.stdout)
+
     def test_check_page_reports_a_websocket(self):
         # A page that opens a WebSocket to a port of this computer. The test has that port, and gives no answer.
         # The browser does not give a WebSocket to the function that stops the requests, and a WebSocket is not in
@@ -1012,6 +1088,23 @@ class RenameTest(PageTest):
         result = subprocess.run([sys.executable, CHECK_PAGE, self.rename_path], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"^29 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
+
+    def test_check_page_on_a_page_with_the_history_of_a_path(self):
+        # A file that gets a new path and then its first path again, and a file at the path of a removed file: the
+        # removed lines of a step are from the text of the file before its commit, at the path that it had then.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = fixture.make_path_history_page(os.path.realpath(tmp))[2]
+            data = page_data(path)
+            removed = {step["id"]: check_page.expected(data, section, step)[2]
+                       for section in data["sections"][4:] for step in section["steps"]}
+            self.assertEqual({item: lines for item, lines in removed.items() if lines and len(lines) < 9},
+                             {"c6.s1": ["    return 1"], "c7.s1": ["    return 2"], "c8.s1": ["    return 3"],
+                              "c9.s1": ["    return 4"], "c10.s1": ["    return 5"], "c12.s1": ["    return 1"],
+                              "c13.s1": ["    return 2"]})
+            self.assertEqual(len(removed["c11.s1"]), 60)  # gone.py: the commit removes the file
+            result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertRegex(result.stdout, r"^27 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
 
 
 class ColorTest(PageTest):
@@ -1845,6 +1938,19 @@ class OptionTest(PageTest):
         self.assertIn('c1.s1: highlighted line 1 is "", not "    return 100"\n', result.stdout)
         self.assertIn('c1.s1 option 1 step 1: highlighted line 1 is "", not "    return 1000"\n', result.stdout)
         self.assertNotIn("highlighted lines, not", result.stdout)
+
+    def test_check_page_reports_the_removed_lines_of_an_option_step(self):
+        # A page that shows the text "gone" in each removed line, also in the panel of a step of an alternative.
+        wrong = ("new MutationObserver(() => { for (const s of document.querySelectorAll('#code-lines .removed .src'))"
+                 " if (s.textContent !== 'gone') s.textContent = 'gone'; })"
+                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});")
+        result = self.check_copy("gone", wrong)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual([line for line in lines if " option " in line],
+                         ['c1.s1 option 1 step 1: removed line 1 is "gone", not "    return 100"',
+                          'c1.s1 option 2 step 2: removed line 1 is "gone", not "    return 100"'])
+        self.assertEqual(len(lines), 8, result.stdout)  # and the six steps of the sections that remove lines
 
     def test_check_page_reports_another_file_name(self):
         # m1: a copy of the page whose panel shows the name app.js for the file app.py.

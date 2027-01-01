@@ -112,15 +112,25 @@ def rebuild(data: Dict[str, Any], section_id: str, path: str, upto: Optional[int
     return current
 
 
-def rebuild_option(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
-    """The lines of the file after step k (from 1) of option n of an item, with all the parts of the step."""
-    option = next(o for o in next(i for i in items_of(data) if i["id"] == item_id)["options"] if o["n"] == n)
+def _option(data: Dict[str, Any], item_id: str, n: int) -> Dict[str, Any]:
+    return next(o for o in next(i for i in items_of(data) if i["id"] == item_id)["options"] if o["n"] == n)
+
+
+def option_before(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
+    """The lines of the file of step k (from 1) of option n of an item, before the step. The parts of the step
+    replace lines of this list, and its removed lines are from this list."""
+    option = _option(data, item_id, n)
     step = option["steps"][k - 1]
     if step["start"] is not None and step["start"].get("prev"):  # after the previous step of the option on this file
         previous = max(j for j in range(1, k) if option["steps"][j - 1]["file"] == step["file"])
-        current = rebuild_option(data, item_id, n, previous)
-    else:
-        current = _start(data, step["start"], step["file"])
+        return rebuild_option(data, item_id, n, previous)
+    return _start(data, step["start"], step["file"])
+
+
+def rebuild_option(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
+    """The lines of the file after step k (from 1) of option n of an item, with all the parts of the step."""
+    step = _option(data, item_id, n)["steps"][k - 1]
+    current = option_before(data, item_id, n, k)
     for part in sorted(step["parts"], key=lambda p: p["at"], reverse=True):
         current[part["at"]:part["at"] + part["del"]] = part["add"]
     return current

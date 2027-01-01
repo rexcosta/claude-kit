@@ -3,10 +3,11 @@
 
 The check opens the page, selects each step in the dropdown of the items, and compares the lines of the code
 panel with the lines of review_page.rebuild for the data of the page, the highlighted lines with the added lines
-of the pieces of the step, and the file name of the panel with the file of the step. Then, for each item with
-options of Claude, it selects the item and clicks each step of each option, and compares the panel in the same
-way with review_page.rebuild_option and all the added lines of the step. It also counts the script errors, and
-the network requests other than the page itself. A WebSocket is a network request.
+of the pieces of the step, the removed lines that the panel shows with the lines that the step removes, and the
+file name of the panel with the file of the step. Then, for each item with options of Claude, it selects the item
+and clicks each step of each option, and compares the panel in the same way with review_page.rebuild_option, all
+the added lines of the step, and all its removed lines. It also counts the script errors, and the network requests
+other than the page itself. A WebSocket is a network request.
 
 The check opens only a file that is the text that `build` writes for its data: the template of the skill, with the
 code of Prism, the title, and the data. Such a page runs only the scripts of the skill. The script has a rule in the
@@ -30,12 +31,14 @@ import pathlib  # noqa: E402
 import re  # noqa: E402
 from typing import Any, Dict, List, Optional, Tuple  # noqa: E402
 
-from review_page import items_of, page_text, rebuild, rebuild_option  # noqa: E402
+from review_page import items_of, option_before, page_text, rebuild, rebuild_option  # noqa: E402
 
 DATA = re.compile(r'<script type="application/json" id="review">(.*?)</script>', re.S)
-# The texts of the lines in the code panel, the texts of its highlighted lines, and its file name
+# The texts of the lines in the code panel, the texts of its highlighted lines, the texts of the removed lines that it
+# shows below their marks, and its file name. In a new browser, the panel shows the removed lines.
 PANEL = """() => ({src: [...document.querySelectorAll('#code-lines .ln .src')].map(e => e.textContent),
                    hl: [...document.querySelectorAll('#code-lines .ln.hl .src')].map(e => e.textContent),
+                   removed: [...document.querySelectorAll('#code-lines .removed .src')].map(e => e.textContent),
                    file: (document.querySelector('#code-file .path') || {textContent: null}).textContent})"""
 OSTEP = 'article[data-id="%s"] .option[data-n="%d"] .ostep[data-k="%d"]'
 NO_PLAYWRIGHT = "check_page.py needs Playwright with Chromium: pip install playwright && python3 -m playwright install chromium"
@@ -66,13 +69,19 @@ def src(line: str) -> str:
     return re.sub(r"\r?\n\Z", "", line)
 
 
-def expected(data: Dict[str, Any], section: Dict[str, Any], step: Dict[str, Any]) -> Tuple[List[str], List[str]]:
-    """The lines that the panel must show for a step, and the lines that it must highlight (the added lines of the
-    pieces, in the order of the file), without their line ends."""
+def expected(data: Dict[str, Any], section: Dict[str, Any],
+             step: Dict[str, Any]) -> Tuple[List[str], List[str], List[str]]:
+    """The lines that the panel must show for a step, the lines that it must highlight (the added lines of the
+    pieces, in the order of the file), and the removed lines that it must show, without their line ends. The piece
+    with the first added line of a part removes the lines of the part. These are lines of the file at the start of
+    the section: for a file with a new path, the text at its old path."""
     lines = [src(line) for line in rebuild(data, section["id"], step["file"], step["n"])]
     parts = section["files"][step["file"]]["parts"]
     pieces = sorted(step["pieces"], key=lambda piece: (parts[piece[0]]["at"], piece[1]))
-    return lines, [src(line) for p, a, b in pieces for line in parts[p]["add"][a:b]]
+    before = rebuild(data, section["id"], step["file"], 0)
+    removed = [src(line) for p, a, b in pieces if a == 0
+               for line in before[parts[p]["at"]:parts[p]["at"] + parts[p]["del"]]]
+    return lines, [src(line) for p, a, b in pieces for line in parts[p]["add"][a:b]], removed
 
 
 def _quote(text: Optional[str]) -> str:
@@ -86,9 +95,11 @@ def _first_difference(item_id: str, what: str, shown: List[str], want: List[str]
     return []
 
 
-def differences(item_id: str, file: str, want: List[str], want_hl: List[str], shown: Dict[str, Any]) -> List[str]:
+def differences(item_id: str, file: str, want: List[str], want_hl: List[str], want_removed: List[str],
+                shown: Dict[str, Any]) -> List[str]:
     """The differences between what the panel must show and what it shows: the file name, the lines (their number
-    and the first different line), and the highlighted lines (their number, or else the first different one)."""
+    and the first different line), the highlighted lines (their number, or else the first different one), and the
+    removed lines (the same as for the highlighted lines)."""
     found = []  # type: List[str]
     if shown["file"] != file:
         found.append("%s: the panel shows the file %s, not %s" % (item_id, _quote(shown["file"]), _quote(file)))
@@ -99,6 +110,10 @@ def differences(item_id: str, file: str, want: List[str], want_hl: List[str], sh
         found.append("%s: %d highlighted lines, not %d" % (item_id, len(shown["hl"]), len(want_hl)))
     else:
         found += _first_difference(item_id, "highlighted line", shown["hl"], want_hl)
+    if len(shown["removed"]) != len(want_removed):
+        found.append("%s: %d removed lines, not %d" % (item_id, len(shown["removed"]), len(want_removed)))
+    else:
+        found += _first_difference(item_id, "removed line", shown["removed"], want_removed)
     return found
 
 
@@ -113,14 +128,15 @@ def check_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List
             except error as e:
                 found.append("%s: cannot select the item: %s" % (step["id"], str(e).split("\n")[0]))
                 continue
-            want, want_hl = expected(data, section, step)
-            found += differences(step["id"], step["file"], want, want_hl, page.evaluate(PANEL))
+            want, want_hl, want_removed = expected(data, section, step)
+            found += differences(step["id"], step["file"], want, want_hl, want_removed, page.evaluate(PANEL))
     return count, found
 
 
 def check_option_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[int, List[str]]:
     """Select each item with options, click each step of each option, and compare its panel: all the added lines
-    of the step are highlighted. Return the number of option steps and the differences."""
+    of the step are highlighted, and the panel shows all the lines that the step removes from the file before it.
+    Return the number of option steps and the differences."""
     count, found = 0, []  # type: Tuple[int, List[str]]
     for item in items_of(data):
         if not any(option.get("steps") for option in item["options"] or []):
@@ -140,8 +156,11 @@ def check_option_steps(page: Any, data: Dict[str, Any], error: type) -> Tuple[in
                     found.append("%s: cannot click the option step: %s" % (name, str(e).split("\n")[0]))
                     continue
                 want = [src(line) for line in rebuild_option(data, item["id"], option["n"], k)]
-                want_hl = [src(line) for part in sorted(step["parts"], key=lambda p: p["at"]) for line in part["add"]]
-                found += differences(name, step["file"], want, want_hl, page.evaluate(PANEL))
+                parts = sorted(step["parts"], key=lambda p: p["at"])
+                want_hl = [src(line) for part in parts for line in part["add"]]
+                before = option_before(data, item["id"], option["n"], k)
+                want_removed = [src(line) for part in parts for line in before[part["at"]:part["at"] + part["del"]]]
+                found += differences(name, step["file"], want, want_hl, want_removed, page.evaluate(PANEL))
     return count, found
 
 

@@ -266,6 +266,35 @@ class TestCommandLine(unittest.TestCase):
             self.assertTrue(missing.stderr.startswith("Error: Cannot read "), missing.stderr)
 
 
+class TestAnswersAfterAnError(unittest.TestCase):
+    def test_answers_keeps_the_marks_when_the_items_cannot_show(self):
+        # `answers` records the marks first. Then it shows the items of the marks, from the files of the commits. An
+        # error of git there must not lose the marks: the command tells the error in one line, with exit code 0.
+        import contextlib
+        import io
+        from unittest import mock
+        import walkthrough
+        from review_git import GitError
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder, _ = fixture.make_page(os.path.realpath(tmp))
+            review = review_file.load(folder)
+            marks = os.path.join(folder, "answers-v1.txt")
+            with open(marks, "w", encoding="utf-8") as f:
+                f.write("walkthrough-answers fixture branch v1 %s\nno c1 Name the two changes.\n" % review["pages"]["1"]["build"])
+            error = GitError("git diff-tree gave an entry that the scripts cannot read, for commit 0123456: x")
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch("review_file.section_files", side_effect=error), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = walkthrough.main(["answers", folder, marks])
+            self.assertEqual((code, err.getvalue()), (0, ""))
+            lines = out.getvalue().rstrip("\n").split("\n")
+            self.assertEqual(lines[1:], ["no c1: Name the two changes.", "Open: 20 items.",
+                                         "The items of these marks cannot show: %s" % error])
+            recorded = review_file.load(folder)
+            self.assertEqual((recorded["version"], recorded["rounds"][-1]["version"]), (2, 1))
+            self.assertEqual(recorded["items"]["c1"]["thread"][-1]["note"], "Name the two changes.")
+
+
 class TestNotesOfGit(unittest.TestCase):
     def test_parts_check_and_build_show_the_warning_of_git_about_too_many_files(self):
         # The limit of the scripts is 1000 files, and a commit with so many files is slow. Thus, this test gives the

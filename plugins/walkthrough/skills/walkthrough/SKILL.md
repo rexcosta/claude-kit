@@ -131,6 +131,7 @@ Then, in the turn that starts this skill, the approval of the user is not necess
 7. **Make each alternative that the user selected for a step.** Do this step for each `pick` line of a step item, for example `pick c1.s1: option 2`. `reword` makes the `pick` lines of commit items and of the branch item at the end (step 11).
    - Do this step before step 8. Thus, your alternatives of step 8 start from the new last commit of the branch.
    - If the PR of the review is merged or closed (step 1), do not do this step. Tell the user that the review records the selected alternatives, but does not change the code.
+   - The tests of the project operate the code of the branch on this computer. For a PR, `gh pr view NUMBER --json author` gives the person who made it. If that person is not the user, get the approval of the user before the tests. This rule is for the tests of this step, and for `try` in step 8.
 
    Do these steps for one `pick` line at a time:
    1. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" apply FOLDER ID`. The script writes the files of the alternative into the worktree of the branch: `Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.`

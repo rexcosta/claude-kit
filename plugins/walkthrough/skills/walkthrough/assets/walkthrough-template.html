@@ -99,6 +99,24 @@ button { font: inherit; color: inherit; }
 }
 #send:disabled { background: var(--chip); color: var(--muted); cursor: default; }
 #store-warning { flex-basis: 100%; margin: 0; font-size: 0.8125rem; font-weight: 500; color: var(--warn); }
+#keys > summary {   /* the switch of the list of the keys */
+  padding: 0.2rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted);
+  font-size: 0.75rem; font-weight: 500; white-space: nowrap; list-style: none; cursor: pointer;
+}
+#keys > summary::-webkit-details-marker { display: none; }
+#keys > summary:hover, #keys[open] > summary { border-color: var(--muted); }
+#keys > ul {   /* below the header, at its right side: the header keeps its height */
+  position: absolute; top: 100%; right: 1.5rem; z-index: 4;
+  margin: 0.4rem 0 0; padding: 0.55rem 0.9rem; list-style: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  font-size: 0.8125rem; color: var(--fg);
+}
+#keys li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.15rem 0; }
+#keys kbd {
+  flex: none; min-width: 1.5rem; padding: 0 0.3rem; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--chip); font: 600 0.75rem/1.5 var(--mono); text-align: center;
+}
+@media (pointer: coarse) { #keys { display: none; } }   /* a phone or a tablet: the keys are for a keyboard */
 #jump {   /* the dropdown of all the items */
   min-width: 0; max-width: min(26rem, 100%); padding: 0.2rem 0.5rem;
   border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg);
@@ -160,7 +178,7 @@ section.commit h2 .n { color: var(--muted); }
 .item > .submits { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
 .item > .submits > button:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
 .item > .thread:empty, .item > .options:empty { display: none; }
-button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump:focus-visible, #keys > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The thread: what the user and Claude said in the earlier versions */
 .item > .thread { display: grid; gap: 0.3rem; margin-top: 0.9rem; }
@@ -223,8 +241,8 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   display: flex; flex-direction: column; min-width: 0; max-height: 72vh; margin: 1rem 0 0.25rem;
   background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: auto;
 }
-#code .code-head {
-  display: flex; align-items: center; gap: 0.75rem; flex: none; min-height: 2.75rem; padding: 0.45rem 0.75rem 0.45rem 1rem;
+#code .code-head {   /* min-height: the arrows, the padding, and the border, so the head is as high with no arrows */
+  display: flex; align-items: center; gap: 0.75rem; flex: none; min-height: calc(2.9rem + 1px); padding: 0.45rem 0.75rem 0.45rem 1rem;
   background: var(--code-head); border-bottom: 1px solid var(--line);
 }
 #code-file { flex: 1; min-width: 0; font: 600 0.8125rem/1.4 var(--mono); overflow-wrap: anywhere; }
@@ -324,6 +342,17 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   <span id="ver"></span>
   <select id="jump" aria-label="Go to an item"></select>
   <p id="counts"><span><b data-count="approved">0</b> approved</span> <span><b data-count="disapproved">0</b> disapproved</span> <span><b data-count="open">0</b> open</span></p>
+  <details id="keys">
+    <summary>Keys</summary>
+    <ul>
+      <li><kbd>j</kbd> the next item</li>
+      <li><kbd>k</kbd> the item before</li>
+      <li><kbd>n</kbd> the next item with no mark</li>
+      <li><kbd>a</kbd> Approve, then the next item</li>
+      <li><kbd>d</kbd> Disapprove</li>
+      <li><kbd>?</kbd> this list</li>
+    </ul>
+  </details>
   <button type="button" id="send" disabled>Send</button>
   <p id="store-warning" role="alert" hidden>This browser does not keep your marks. Send them before you close the page.</p>
 </header>
@@ -333,9 +362,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     <div id="code-file"></div>
     <button type="button" id="code-removed" aria-pressed="true" title="Show or hide the removed lines" hidden>Removed lines</button>
     <div id="code-nav" role="group" aria-label="Changes" hidden>
-      <span id="code-count"></span>
-      <button type="button" id="code-prev" aria-label="Previous change" title="Previous change" aria-disabled="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
-      <button type="button" id="code-next" aria-label="Next change" title="Next change" aria-disabled="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></button>
+      <span id="code-count" role="status"></span>
+      <button type="button" id="code-prev" title="Previous change" aria-disabled="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+      <button type="button" id="code-next" title="Next change" aria-disabled="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></button>
     </div>
   </div>
   <div id="code-lines"></div>
@@ -371,7 +400,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   const codePrev = byId("code-prev"), codeNext = byId("code-next"), codeLines = byId("code-lines");
   const codeRemoved = byId("code-removed");
   const sendButton = byId("send"), sent = byId("sent"), answers = byId("answers"), sentStatus = byId("sent-status");
-  const jump = byId("jump");
+  const jump = byId("jump"), keys = byId("keys");
 
   // Every text from the review goes into the page with textContent, never as HTML.
   function make(tag, className, text) {
@@ -426,7 +455,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   const items = [];          // {id, kind, item, section, el, buttons (by name), note, submits, picks, option}, in page order
   const itemById = new Map();
 
-  // An entry of the thread (Shared Formats D) as one line: who said it in which version, then what.
+  // An entry of the thread as one line: who said it in which version, then what.
   function said(entry) {
     const line = make("p", "entry"), v = `(v${entry.version})`;
     line.dataset.who = entry.who;
@@ -946,6 +975,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   }
 
   function showPanel({name, notes, write, option}) {
+    const focus = document.activeElement;  // before the switch and the arrows hide: a browser removes the focus then
     setHead(name, notes);
     write();
     if (option) code.dataset.view = "option";
@@ -954,6 +984,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     codeRemoved.setAttribute("aria-pressed", String(showsRemoved));
     findChanges();
     goToChange(0, false);
+    // An arrow or the switch that had the focus must not hide with it, because then the Tab key starts at the top
+    // of the page. The focus goes to the item that shows.
+    if (current && code.contains(focus) && focus.closest("[hidden]")) current.el.focus({preventScroll: true});
   }
 
   // A grey arrow has aria-disabled, not disabled, so that it keeps the focus of the keyboard. Thus a click on it,
@@ -1132,8 +1165,40 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     }
   }
 
+  // Remove what the browser keeps for the older versions of this review: their marks and their place. When this
+  // version was made, the script had the marks of the version before it. The browser keeps them with no time limit.
+  // A review in another repository can have the same name, and thus the same keys. The marks of that review stay.
+  function removeOlderMarks() {
+    try {
+      for (let version = 0; version < data.version; version++) {
+        const key = `walkthrough:${data.name}:v${version}`;
+        if (!canGo(localStorage.getItem(key))) continue;
+        localStorage.removeItem(key);
+        localStorage.removeItem(key + ":at");
+      }
+    } catch {
+      // no warning: the marks of this version do not use these keys
+    }
+  }
+
+  // Whether the kept marks of an older version can go: the text has no marks, or one of its marks is for an item of
+  // this page with the same hash. Then the marks are marks of this review.
+  function canGo(text) {
+    let saved = null;
+    try {
+      saved = JSON.parse(text);
+    } catch {
+      // not JSON: no marks
+    }
+    const ids = saved && typeof saved === "object" ? Object.keys(saved) : [];
+    return !ids.length || ids.some(id => {
+      const mark = saved[id], entry = itemById.get(id);
+      return !!entry && !!mark && mark.hash === entry.item.hash;
+    });
+  }
+
   // The marks that the browser keeps. A mark for other code (another hash) is dropped, and so is a pick of an
-  // option that the item does not have, or of an option that changed (another optionHash, or none: R15).
+  // option that the item does not have, or of an option that changed (another optionHash, or none).
   function loadMarks() {
     let saved = null;
     try {
@@ -1211,7 +1276,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 
   // A click on Pick option N: the pick replaces Approve and Disapprove, and goes to the next item, as an Approve.
   // A second click on the pressed pick removes the mark, and the item stays. The pick keeps the hash of its
-  // option, so that a pick of an option that changed is dropped at load (R15).
+  // option, so that a pick of an option that changed is dropped at load.
   function togglePick(entry, n) {
     const mark = marks[entry.id];
     if (mark && mark.mark === "pick" && mark.option === n) return setMark(entry, null);
@@ -1224,14 +1289,31 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     if (entry && event.target === entry.note && marks[entry.id]) setMark(entry, marks[entry.id]);
   });
 
-  // j and k go to the next and the previous item; a approves the current item and goes to the next item, as the
-  // button; d disapproves it. A key is not a toggle: d on a Disapprove focuses its note again. The keys do nothing
-  // with Cmd, Ctrl, or Alt, in a text box, in the dropdown, and while the answers are open.
+  // An item needs a mark when it has no mark that counts in this version, and no approval from an earlier version.
+  const needsMark = entry => !counted(entry.id) && entry.item.state !== "approved";
+
+  // Show the next item that needs a mark: the first one after the current item, and then from the first item.
+  function goToOpen() {
+    const at = items.indexOf(current);
+    const entry = [...items.slice(at + 1), ...items.slice(0, at)].find(needsMark);
+    if (entry) setCurrent(entry.id);
+  }
+
+  // j and k go to the next and the previous item; n goes to the next item that needs a mark; a approves the current
+  // item and goes to the next item, as the button; d disapproves it. A key is not a toggle: d on a Disapprove focuses
+  // its note again. ? shows and hides the list of the keys, and Escape hides it. The keys do nothing with Cmd, Ctrl,
+  // or Alt, in a text box, in the dropdown, and while the answers are open.
   addEventListener("keydown", event => {
     if (event.metaKey || event.ctrlKey || event.altKey || sent.open || !current) return;
     if (event.target instanceof Element && event.target.matches("textarea, input, select")) return;
     if (event.key === "j" || event.key === "k") {
       go(event.key === "j" ? 1 : -1);
+    } else if (event.key === "n") {
+      goToOpen();
+    } else if (event.key === "?") {
+      keys.open = !keys.open;
+    } else if (event.key === "Escape" && keys.open) {
+      keys.open = false;
     } else if ((event.key === "a" || event.key === "d") && event.repeat) {
       // A held key gives one mark only: after a, the page shows an item that the reader did not see yet.
     } else if (event.key === "a") {
@@ -1245,10 +1327,26 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     event.preventDefault();
   });
 
-  /* ---- Send: the answers text (Shared Formats C), copied for Claude Code ---- */
+  addEventListener("click", event => {  // a click at a different place hides the list of the keys
+    if (keys.open && !keys.contains(event.target)) keys.open = false;
+  });
+
+  /* ---- Send: the answers text, copied for Claude Code ---- */
 
   // A note on one line: CR LF and CR become LF, then "\" becomes "\\" and LF becomes "\n". Spaces at the ends go.
   const oneLine = note => note.trim().replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+
+  // The check value of the lines after the first line: FNV-1a with 32 bits, as 8 hexadecimal digits, on the UTF-8
+  // bytes of the lines with one line feed between two lines. `check_value` of the script gives the same value, and
+  // the script refuses a text with a different value: Claude writes the text into a file, and must not change it.
+  // A program between the page and the script can change the blanks of the text. Thus, each group of blanks and
+  // control characters in a line is one space, and such a group at an end of a line does not count.
+  function checkValue(lines) {
+    const text = lines.map(line => line.replace(/[\u0000-\u0020\u007f\u0085\u2028\u2029]+/g, " ").replace(/^ | $/g, "")).join("\n");
+    let value = 0x811c9dc5;
+    for (const byte of new TextEncoder().encode(text)) value = Math.imul(value ^ byte, 0x01000193) >>> 0;
+    return value.toString(16).padStart(8, "0");
+  }
 
   // The first line, then the ok line, the no lines, and the pick lines, each group in page order. Open items are left out.
   function answersText() {
@@ -1259,9 +1357,11 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       else if (kind === "no") no.push(`no ${id} ${oneLine(mark.note)}`);
       else if (kind === "pick") pick.push(`pick ${id} ${mark.option}`);
     }
-    // The first line ends with the token of this build of the version: the script refuses answers from another build (R16).
-    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? " " + data.build : "");
-    return [first, ...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick].join("\n") + "\n";
+    // The first line ends with the token of this build of the version, and with the check value of the other lines:
+    // the script refuses answers from another build, and answers with other lines.
+    const lines = [...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick];
+    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? ` ${data.build} ${checkValue(lines)}` : "");
+    return [first, ...lines].join("\n") + "\n";
   }
 
   function selectAnswers() {
@@ -1298,10 +1398,11 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 
   history.scrollRestoration = "manual";
   render();
+  removeOlderMarks();
   loadMarks();
   placePanel();
   // The item that the reader looked at before a refresh. Else the first item that is not approved, with the marks
-  // of this version (R14).
+  // of this version.
   setCurrent(loadPlace() || (items.find(entry => stateOf(entry) !== "approved") || items[0]).id);
 })();
 </script>

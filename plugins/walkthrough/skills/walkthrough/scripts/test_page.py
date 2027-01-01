@@ -25,6 +25,7 @@ except ImportError:
 
 import check_page
 import fixture
+import review_answers
 import review_file
 import review_page
 from review_diff import lines
@@ -72,10 +73,12 @@ DISAPPROVE = ITEM + " button.disapprove"
 SUBMIT = ITEM + " button.submit"
 FINISH = ITEM + " button.finish"
 # The row of the two submit buttons of an item: whether it shows, then Submit (null when the item has no Submit, else
-# whether it is enabled), and "Submit and end walkthrough" (whether it is enabled)
+# whether it is enabled), and "Submit and end walkthrough" (whether it is enabled). "Shows" is the `display` of the
+# style, not the `hidden` property: a rule of the page for `display` can make an element with `hidden` show.
 SUBMITS = """id => { const row = document.querySelector(`article[data-id="${id}"] > .submits`);
   const submit = row.querySelector('.submit'), finish = row.querySelector('.finish');
-  return {row: !row.hidden, submit: submit.hidden ? null : !submit.disabled, finish: !finish.disabled}; }"""
+  const shows = element => getComputedStyle(element).display !== 'none';
+  return {row: shows(row), submit: shows(submit) ? !submit.disabled : null, finish: !finish.disabled}; }"""
 # The text of the message of a commit item
 MESSAGE = ITEM + " > .message > pre"
 # The font of a message: its family, its size in px, and the number of lines that the element shows
@@ -490,23 +493,22 @@ class PageTest(unittest.TestCase):
         """The numbers in the header: approved, disapproved, and open."""
         return tuple(int(page.text_content(f'#counts [data-count="{name}"]')) for name in ("approved", "disapproved", "open"))
 
-    def send(self, page):
-        """Click Send, wait until the page has tried to copy the answers, and return their text."""
-        page.click("#send")
+    def send(self, page, button="#send"):
+        """Click Send, or a different button that sends, wait until the page has tried to copy the answers, and
+        return their text."""
+        page.click(button)
         page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
         return page.input_value("#answers")
 
     def finish(self, page, item_id):
-        """Click "Submit and end walkthrough" of an item, wait until the page has tried to copy the answers, and
-        return their text."""
-        page.click(FINISH % item_id)
-        page.wait_for_function("document.getElementById('sent-status').textContent !== ''")
-        return page.input_value("#answers")
+        """Click "Submit and end walkthrough" of an item, and return the text of the answers, as `send`."""
+        return self.send(page, FINISH % item_id)
 
     def answers(self, *lines):
-        """The answers text of the page: the first line, which ends with the build of the page, then `lines`."""
-        return "walkthrough-answers fixture branch v%d %s\n" % (self.data["version"], self.data["build"]) + "".join(
-            line + "\n" for line in lines)
+        """The answers text of the page: the first line, which ends with the build of the page and the check value
+        of `lines`, then `lines`."""
+        return "walkthrough-answers fixture branch v%d %s %s\n" % (
+            self.data["version"], self.data["build"], review_answers.check_value(lines)) + "".join(line + "\n" for line in lines)
 
     def item_hash(self, item_id):
         items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
@@ -893,6 +895,73 @@ class PanelTest(PageTest):
         page.wait_for_function("document.getElementById('code').parentElement.tagName === 'BODY'")
         self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
         self.assertTrue(page.locator("#code-lines .ln.hl").nth(1).evaluate(IN_VIEW), "a change of the width keeps the change")
+
+    def test_the_arrows_go_through_three_changes(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        page = self.open(fixture.make_three_changes_page(os.path.realpath(tmp.name)))
+        self.show(page, "c1.s1")
+        self.assertEqual(page.locator("#code-lines .ln.hl .num").all_text_contents(), ["5", "20", "35"])
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 3", "true", "false"])
+        page.click("#code-next")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 3", "false", "false"], "the two arrows operate at a change in the middle")
+        page.click("#code-next")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 3 of 3", "false", "true"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(2).evaluate(IN_VIEW))
+        page.click("#code-prev")
+        page.click("#code-prev")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 3", "true", "false"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(0).evaluate(IN_VIEW))
+
+    def test_the_head_of_the_panel_keeps_its_height_with_the_arrows(self):
+        # The arrows are higher than the text of the head. Without a minimum height for them, the head was 3.4 px
+        # higher for a step with two changes, and the code moved down by that distance.
+        page = self.open(self.variant("two-changes-head", two_changes_in_one_step))
+        height = "() => document.querySelector('#code .code-head').getBoundingClientRect().height"
+        self.show(page, "c4.s1")
+        self.assertFalse(page.is_visible("#code-nav"))
+        without = page.evaluate(height)
+        self.show(page, "c1.s1")
+        self.assertTrue(page.is_visible("#code-nav"))
+        self.assertEqual(page.evaluate(height), without)
+
+    def test_the_counter_of_the_changes_is_a_status(self):
+        # A screen reader reads the text of a status when the text changes. Thus, it tells the new position after
+        # an arrow.
+        page = self.open(self.variant("two-changes-status", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        self.assertEqual(page.get_attribute("#code-count", "role"), "status")
+        self.assertEqual(page.get_by_role("status").all_text_contents(), ["Change 1 of 2"])
+        page.click("#code-next")
+        self.assertEqual(page.get_by_role("status").all_text_contents(), ["Change 2 of 2"])
+
+    def test_an_arrow_has_one_name(self):
+        # With the same text in aria-label and in title, a screen reader can read the name two times.
+        page = self.open(self.variant("two-changes-name", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        for name, arrow in (("Previous change", "#code-prev"), ("Next change", "#code-next")):
+            self.assertEqual((page.get_attribute(arrow, "title"), page.get_attribute(arrow, "aria-label")), (name, None))
+            self.assertEqual(page.get_by_role("button", name=name, exact=True).count(), 1)
+
+    def test_the_focus_goes_to_the_item_when_its_element_in_the_head_hides(self):
+        # An arrow has the focus, and j shows an item with less than two changes: the arrows hide. The focus must
+        # not stay on an element that does not show, because then the Tab key starts at the top of the page.
+        page = self.open(self.variant("two-changes-focus", two_changes_in_one_step))
+        focus = "() => document.activeElement.id || document.activeElement.dataset.id || document.activeElement.tagName"
+        for control in ("#code-next", "#code-prev", SWITCH):
+            with self.subTest(control):
+                self.show(page, "c1.s1")
+                page.focus(control)
+                page.keyboard.press("j")
+                self.assertEqual((self.current(page), page.is_visible(control)), ("c1", False))
+                self.assertEqual(page.evaluate(focus), "c1", "the focus is on the item that shows")
+                page.keyboard.press("Tab")
+                self.assertEqual(page.evaluate("document.activeElement.className"), "approve", "Tab goes on in the item")
+        # An element of the head that stays in view keeps the focus: c3.s5 and c3.s6 remove lines.
+        self.show(page, "c3.s5")
+        page.focus(SWITCH)
+        page.keyboard.press("j")
+        self.assertEqual((self.current(page), page.is_visible(SWITCH), page.evaluate(focus)), ("c3.s6", True, "code-removed"))
 
     def test_dark_mode(self):
         for scheme in ("dark", "light"):
@@ -1470,6 +1539,18 @@ class MarkTest(PageTest):
         page.click(APPROVE % "c1.s1")
         self.assertFalse(page.evaluate(SUBMITS, "c1.s1")["row"], "Approve replaces the Disapprove")
 
+    def test_a_submit_button_with_no_note_is_grey(self):
+        # Before this test, only screenshots showed the grey look of the two buttons.
+        page = self.open()
+        self.on(page, DISAPPROVE, "c1.s1")
+        look = "selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.opacity, style.cursor, style.color]; }"
+        grey = [page.evaluate(look, button % "c1.s1") for button in (SUBMIT, FINISH)]
+        self.assertEqual([found[:2] for found in grey], [["0.5", "default"], ["0.5", "default"]])
+        page.keyboard.type("Too big.")
+        ready = [page.evaluate(look, button % "c1.s1") for button in (SUBMIT, FINISH)]
+        self.assertEqual([found[:2] for found in ready], [["1", "pointer"], ["1", "pointer"]])
+        self.assertNotEqual(grey[0][2], ready[0][2], "the text of a grey button has a different color")
+
     def test_submit_goes_to_the_next_item(self):
         page = self.open()
         self.on(page, DISAPPROVE, "c1.s2")
@@ -1629,6 +1710,100 @@ class MarkTest(PageTest):
             page.keyboard.press(key)
         self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key in the dropdown")
 
+    def test_n_shows_the_next_item_that_needs_a_mark(self):
+        page = self.open()
+        for item_id in ("c1.s1", "c1.s2", "c1"):
+            self.on(page, APPROVE, item_id)
+        self.show(page, "branch")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c2.s1", "n goes over the items that have an Approve")
+        # A Disapprove counts only when its note has text. c2.s2 gets a note, and c2.s3 gets a Disapprove with no note.
+        self.on(page, DISAPPROVE, "c2.s2")
+        page.keyboard.type("Why?")
+        self.on(page, DISAPPROVE, "c2.s3")
+        self.show(page, "c2.s1")
+        page.evaluate("document.activeElement.blur()")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c2.s3", "n goes over a Disapprove with a note, and stops at one with no note")
+        self.show(page, "c4")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "branch", "after the last item, n starts from the first item")
+        for key in ("Meta+n", "Control+n", "Alt+n"):
+            page.keyboard.press(key)
+            self.assertEqual(self.current(page), "branch", key)
+        self.on(page, DISAPPROVE, "branch")
+        page.keyboard.press("n")
+        self.assertEqual((self.current(page), self.mark(page, "branch")["note"]), ("branch", "n"), "n in a note is a letter of the note")
+
+    def test_n_stays_when_no_item_needs_a_mark(self):
+        marks = {entry["id"]: {"mark": "ok", "note": "", "hash": entry["hash"]}
+                 for entry in [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]}
+        page = self.open(before=stored(1, marks))
+        self.assertEqual((self.counts(page), self.current(page)), ((21, 0, 0), "branch"))
+        self.show(page, "c2.s2")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c2.s2")
+
+    def test_n_goes_over_an_item_with_an_approval_of_an_earlier_version(self):
+        def approve_two(review):
+            text = fixture.marks(review, "ok c1.s1 c1.s2")
+            review_answers.record(review, review_answers.parse(text), text)
+
+        page = self.open(self.variant("approved-before", approve_two))
+        self.assertEqual((self.counts(page), self.current(page)), ((2, 0, 19), "branch"))
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c1", "the two steps have an approval, and the commit item has no mark")
+
+    def test_the_list_of_the_keys(self):
+        page = self.open()
+        is_open = "() => document.getElementById('keys').open"
+        height = "() => document.getElementById('top').offsetHeight"
+        closed = page.evaluate(height)
+        self.assertFalse(page.evaluate(is_open))
+        self.assertFalse(page.locator("#keys ul").is_visible())
+        page.click("#keys > summary")
+        self.assertTrue(page.evaluate(is_open))
+        self.assertTrue(page.locator("#keys ul").is_visible())
+        self.assertEqual(page.locator("#keys li kbd").all_text_contents(), ["j", "k", "n", "a", "d", "?"])
+        self.assertEqual(page.locator("#keys li").all_text_contents(), [
+            "j the next item", "k the item before", "n the next item with no mark", "a Approve, then the next item",
+            "d Disapprove", "? this list"])
+        self.assertEqual(page.evaluate(height), closed, "the list is below the header, and the header keeps its height")
+        page.keyboard.press("j")
+        self.assertEqual((self.current(page), page.evaluate(is_open)), ("c1.s1", True), "the keys operate while the list shows")
+        page.keyboard.press("Escape")
+        self.assertFalse(page.evaluate(is_open))
+        page.keyboard.press("?")
+        self.assertTrue(page.evaluate(is_open), "? shows the list")
+        page.keyboard.press("?")
+        self.assertFalse(page.evaluate(is_open), "? hides the list")
+        page.keyboard.press("?")
+        page.click("#steps")
+        self.assertFalse(page.evaluate(is_open), "a click at a different place hides the list")
+        self.on(page, DISAPPROVE, "c1.s1")
+        page.keyboard.press("?")
+        self.assertEqual((page.evaluate(is_open), self.mark(page, "c1.s1")["note"]), (False, "?"), "? in a note is a character of the note")
+
+    def test_the_list_of_the_keys_is_in_the_window_at_each_width(self):
+        for size in (WIDE, NARROW, (390, 800)):
+            with self.subTest(size=size):
+                page = self.open(size=size)
+                page.click("#keys > summary")
+                box = page.locator("#keys ul").bounding_box()
+                self.assertGreaterEqual(box["x"], 0)
+                self.assertLessEqual(box["x"] + box["width"], size[0])
+                header = page.locator("#top").bounding_box()
+                self.assertGreaterEqual(box["y"], header["y"] + header["height"] - 1, "below the header")
+                focus = page.evaluate("() => { document.querySelector('#keys > summary').focus(); return getComputedStyle(document.querySelector('#keys > summary')).cursor; }")
+                self.assertEqual(focus, "pointer")
+
+    def test_a_touch_screen_has_no_list_of_the_keys(self):
+        # The keys are for a keyboard. On a phone, the switch would also put Send on one more row of the header.
+        phone = self.open(size=(390, 800), has_touch=True, is_mobile=True)
+        self.assertTrue(phone.evaluate("matchMedia('(pointer: coarse)').matches"))
+        self.assertFalse(phone.locator("#keys").is_visible())
+        self.assertTrue(self.open(size=(390, 800)).locator("#keys > summary").is_visible())
+
     def test_send_shows_and_copies_the_answers(self):
         page = self.open(permissions=["clipboard-read", "clipboard-write"])
         for item_id in ("c1", "c1.s1", "branch"):  # the answers give them in page order
@@ -1719,6 +1894,91 @@ class OptionTest(PageTest):
     def highlighted(self, page):
         return page.eval_on_selector_all("#code-lines .ln.hl .src", TEXTS)
 
+    def test_the_page_removes_the_kept_marks_of_the_older_versions(self):
+        # The browser keeps the marks and the place of each version with no time limit. When the page of version 2
+        # is there, `answers` recorded the marks of version 1. Thus, the page of version 2 removes what the browser
+        # keeps for the versions before it, and nothing else.
+        mark = {"c2.s1": {"mark": "ok", "note": "", "hash": self.item_hash("c2.s1")}}
+        older = {"walkthrough:fixture:v1": json.dumps(mark), "walkthrough:fixture:v1:at": "c1.s1", "walkthrough:fixture:v0": "{}"}
+        stay = {"walkthrough:fixture:v2": json.dumps(mark), "walkthrough:fixture:v2:at": "c2.s1",
+                "walkthrough:fixture:v3": "{}",          # a later version: not a key of an older page
+                "walkthrough:fixture:v1x": "x", "walkthrough:fixture:v1:atx": "x", "walkthrough:fixture:vv1": "x",
+                "walkthrough:fixture2:v1": "{}", "walkthrough:other:v1": "{}",   # other reviews
+                "walkthrough:removed": "0", "not-of-the-page": "1"}
+        before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value))
+                         for key, value in {**older, **stay}.items())
+        page = self.open(before=before)
+        kept = page.evaluate("() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)]))")
+        self.assertEqual(kept, dict(sorted(stay.items())))
+        self.assertEqual((self.current(page), self.mark(page, "c2.s1")["mark"]), ("c2.s1", "ok"), "the marks of this version stay")
+
+    def test_the_page_keeps_the_older_marks_of_a_review_with_the_same_name(self):
+        # The name of a review is a date and the name of a branch. Thus, two repositories can have a review with the
+        # same name, and the browser keeps the marks of the two reviews with the same keys. Older marks with no item
+        # of this page are not marks of this review: the user can have marks there that are not sent. They stay.
+        other = {"c2.s1": {"mark": "no", "note": "Not sent", "hash": "0" * 16},          # the ID of an item, other code
+                 "c9.s9": {"mark": "ok", "note": "", "hash": self.item_hash("c2.s1")}}   # the code of an item, other ID
+        stay = {"walkthrough:fixture:v1": json.dumps(other), "walkthrough:fixture:v1:at": "c9.s9"}
+        # The version before that has one mark for an item of this page: these are the marks of this review.
+        mine = {"c2.s1": {"mark": "no", "note": "Sent", "hash": "0" * 16},
+                "c1.s1": {"mark": "ok", "note": "", "hash": self.item_hash("c1.s1")}}
+        older = {"walkthrough:fixture:v0": json.dumps(mine), "walkthrough:fixture:v0:at": "c1.s1"}
+        before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value))
+                         for key, value in {**older, **stay}.items())
+        page = self.open(before=before)
+        kept = page.evaluate("() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)]))")
+        self.assertEqual({key: value for key, value in kept.items() if not key.startswith("walkthrough:fixture:v2")}, stay)
+
+    def test_the_page_removes_older_entries_that_have_no_marks(self):
+        # An entry with no marks has no mark that the user can lose: the page removes it, and the place of its version.
+        # The place of a version with no entry for its marks also goes.
+        for text in ("not JSON", "[]", "null", "{}", "5", '"text"', None):
+            with self.subTest(text):
+                older = {"walkthrough:fixture:v0": "{}", "walkthrough:fixture:v0:at": "c9.s9", "walkthrough:fixture:v1:at": "c9.s9"}
+                if text is not None:
+                    older["walkthrough:fixture:v1"] = text
+                before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value)) for key, value in older.items())
+                page = self.open(before=before)
+                kept = page.evaluate("() => Object.keys(localStorage).filter(key => !key.startsWith('walkthrough:fixture:v2'))")
+                self.assertEqual(kept, [])
+
+    def test_an_older_entry_with_values_that_are_not_marks_stays(self):
+        # The entry of version 0 has IDs of items, and their values are not marks. It stays, and the page continues
+        # with the entry of version 1.
+        mine = {"c1.s1": {"mark": "ok", "note": "", "hash": self.item_hash("c1.s1")}}
+        entries = {"walkthrough:fixture:v0": json.dumps({"c1.s1": None, "c2.s1": 5}), "walkthrough:fixture:v1": json.dumps(mine)}
+        before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value)) for key, value in entries.items())
+        page = self.open(before=before)
+        kept = page.evaluate("() => Object.keys(localStorage).filter(key => !key.startsWith('walkthrough:fixture:v2'))")
+        self.assertEqual(kept, ["walkthrough:fixture:v0"])
+
+    def test_the_page_operates_when_the_browser_does_not_remove_the_older_marks(self):
+        broken = "Storage.prototype.removeItem = () => { throw new DOMException('denied', 'SecurityError'); };"
+        page = self.open(before=stored(1, {}) + broken)
+        self.assertEqual(self.current(page), "branch")
+        self.on(page, APPROVE, "c2.s1")
+        self.assertEqual(self.mark(page, "c2.s1")["mark"], "ok")
+        self.assertTrue(page.is_hidden("#store-warning"))
+
+    def test_the_arrows_in_the_view_of_an_option_step(self):
+        # The step of option 1 gets one more edit, far from its first edit: its view has two changes.
+        def two_edits(review):
+            step = review["items"]["c1.s1"]["thread"][-1]["options"][0]["steps"][0]
+            step["edits"].append({"old": "    return 130\n", "new": "    return 1300\n"})
+
+        page = self.open(self.variant("option-two-changes", two_edits))
+        self.show(page, "c1.s1")
+        self.assertFalse(page.is_visible("#code-nav"), "the step of the item has one change")
+        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.assertEqual(page.get_attribute("#code", "data-view"), "option")
+        self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
+        page.click("#code-next")
+        self.assertEqual((self.current(page), page.evaluate(ARROWS)), ("c1.s1", ["Change 2 of 2", "false", "true"]))
+        self.assertEqual(self.highlighted(page), ["    return 1000", "    return 1300"])
+        self.assertTrue(page.locator("#code-lines .ln.hl").nth(1).evaluate(IN_VIEW))
+        page.click(OSTEP % ("c1.s1", 1, 1))
+        self.assertFalse(page.is_visible("#code-nav"), "the view of the item again")
+
     def test_the_thread_and_the_options(self):
         page = self.open()
         item = ITEM % "c1.s1"
@@ -1727,7 +1987,7 @@ class OptionTest(PageTest):
         self.assertEqual(page.eval_on_selector(item, "a => [...a.children].slice(-2).map(e => e.className)"), ["thread", "options"])
         self.assertEqual(page.locator(item + " .option").count(), 2)
         self.assertEqual(page.eval_on_selector_all(item + " .option > .oname", TEXTS), ["Option 1", "Option 2"])
-        self.assertEqual(page.locator(item + " .pos").count(), 1, "only the position of the item has the class pos (E)")
+        self.assertEqual(page.locator(item + " .pos").count(), 1, "only the position of the item has the class pos")
         self.assertEqual(page.eval_on_selector_all(item + " .option > .text", TEXTS), ["Return 1000.", "Add a constant."])
         self.assertEqual(page.eval_on_selector_all(OPTION % ("c1.s1", 2) + " .ostep > .text", TEXTS), ["Add ONE.", "Use ONE."])
         self.assertEqual(page.eval_on_selector_all(item + " .option > .pick", TEXTS), ["Pick option 1", "Pick option 2"])
@@ -1926,7 +2186,7 @@ class OptionTest(PageTest):
         return check_page_with(*page_with_script(self.page_path, name, script))
 
     def test_check_page_reports_a_highlight_on_other_lines(self):
-        # m1: a copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
+        # A copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
         # The number of highlighted rows does not change: only their texts show the error.
         moved = ("new MutationObserver(() => { const rows = [...document.querySelectorAll('#code-lines .ln')],"
                  " marked = rows.map(r => r.classList.contains('hl')),"
@@ -1953,7 +2213,7 @@ class OptionTest(PageTest):
         self.assertEqual(len(lines), 8, result.stdout)  # and the six steps of the sections that remove lines
 
     def test_check_page_reports_another_file_name(self):
-        # m1: a copy of the page whose panel shows the name app.js for the file app.py.
+        # A copy of the page whose panel shows the name app.js for the file app.py.
         renamed = ("new MutationObserver(() => { const path = document.querySelector('#code-file .path');"
                    " if (path && path.textContent === 'app.py') path.textContent = 'app.js'; })"
                    ".observe(document.getElementById('code-file'), {childList: true, subtree: true});")

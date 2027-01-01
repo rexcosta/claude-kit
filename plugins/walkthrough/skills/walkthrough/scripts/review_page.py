@@ -311,7 +311,8 @@ def build(folder: str, warnings: Optional[List[str]] = None) -> Tuple[str, int]:
     # The token of this build of the version: answers from an older build of the same version are refused.
     options = {item["id"]: [option["hash"] for option in item["options"]] for item in items_of(data) if item["options"]}
     data["build"] = review_file.content_hash({"hashes": hashes, "options": options})[:8]
-    review.setdefault("pages", {})[str(review["version"])] = {"hashes": hashes, "build": data["build"]}
+    # `check`: the page gives a check value of its answers, and `answers` takes the text only with that value.
+    review.setdefault("pages", {})[str(review["version"])] = {"hashes": hashes, "build": data["build"], "check": True}
     review_file.save(folder, review)
     path = write_page(folder, data)
     return path, os.path.getsize(path)

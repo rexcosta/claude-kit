@@ -110,7 +110,7 @@ class TestPutSteps(unittest.TestCase):
         review_file.save(self.folder, self.review)
         review_page.build(self.folder)
         review = review_file.load(self.folder)
-        text = "walkthrough-answers fixture branch v1 %s\nok c1.s1 c1.s2\n" % review["pages"]["1"]["build"]
+        text = fixture.marks(review, "ok c1.s1 c1.s2")
         review_answers.record(review, review_answers.parse(text), text)
         new = {"c1": [{"file": "app.py", "parts": ["p1"], "text": "A new text."},
                       {"file": "app.py", "parts": ["p2"], "text": "A second new text."}]}
@@ -148,8 +148,8 @@ class TestPutReplies(unittest.TestCase):
         self.shas, self.folder, _ = fixture.make_page(os.path.realpath(self._tmp.name))
         self.repo = self.shas["repo"]
         self.review = review_file.load(self.folder)
-        text = ("walkthrough-answers fixture branch v1 %s\nok c1.s2\nno branch Use a better name.\nno c1.s1 Why 100?\n"
-                "no c1 Name the two changes.\n" % self.review["pages"]["1"]["build"])
+        text = fixture.marks(self.review, "ok c1.s2", "no branch Use a better name.", "no c1.s1 Why 100?",
+                             "no c1 Name the two changes.")
         review_answers.record(self.review, review_answers.parse(text), text)
 
     def thread(self, item_id):
@@ -183,7 +183,7 @@ class TestPutReplies(unittest.TestCase):
         review_file.save(self.folder, self.review)
         review_page.build(self.folder)
         self.review = review_file.load(self.folder)
-        text = "walkthrough-answers fixture branch v2 %s\nno c1.s1 Not these.\n" % self.review["pages"]["2"]["build"]
+        text = fixture.marks(self.review, "no c1.s1 Not these.")
         review_answers.record(self.review, review_answers.parse(text), text)
         errors, _ = put_replies(self.review, self.repo, {"c1.s1": {"reply": "Then keep 100."}})
         self.assertEqual(errors, [])

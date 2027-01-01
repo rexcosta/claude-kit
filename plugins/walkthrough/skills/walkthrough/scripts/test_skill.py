@@ -101,6 +101,12 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("`try` in step 8", step)
         self.assertLess(step.index("--json author"), step.index("Do these steps for one `pick` line at a time:"))
 
+    def test_each_first_line_of_the_marks_has_the_same_words(self):
+        # Step 6 and the description of `Send` give the first line of the text of the marks. The page writes one
+        # first line: the two texts must give the same words.
+        lines = re.findall(r"`(walkthrough-answers <[^`]*)`", front_and_body()[1])
+        self.assertEqual(lines, ["walkthrough-answers <name> branch v<N> <build> <check>"] * 2)
+
     def test_each_named_section_is_a_section(self):
         # Outside code, the text has `"` characters only around the name of a section.
         _, body = front_and_body()

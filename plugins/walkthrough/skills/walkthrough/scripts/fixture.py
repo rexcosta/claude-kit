@@ -387,6 +387,34 @@ def make_long_path_page(tmp: str) -> str:
     return review_page.build(folder)[0]
 
 
+def make_three_changes_page(tmp: str) -> str:
+    """Make the test repository, and a commit that changes three lines of app.py that are far from each other. Build
+    the page of a review of that commit, with the three parts in one step. Return the path of review.html."""
+    import review_file
+    import review_page
+    repo = make_repo(tmp)["repo"]
+    before = run_git(repo, "rev-parse", "HEAD")
+    for number in (5, 20, 35):
+        _edit_line(repo, "app.py", number, "    return 0")
+    _commit(repo, "Change three functions")
+    folder = review_file.start(repo, branch="feature", base=before, name="three-changes")
+    review = review_file.load(folder)
+    review["sections"][0].update(next=2, steps=[{"id": "c1.s1", "file": "app.py", "parts": ["p1", "p2", "p3"],
+                                                 "text": "Three functions return 0."}])
+    review_file.save(folder, review)
+    return review_page.build(folder)[0]
+
+
+def marks(review: Dict[str, Any], *lines: str) -> str:
+    """The text of the marks for the version of `review`, as the page of that version gives it: the first line with
+    the build of the page and the check value of `lines`, and then `lines`."""
+    import review_answers
+    version = review["version"]
+    return "walkthrough-answers %s branch v%d %s %s\n%s" % (
+        review["name"], version, review["pages"][str(version)]["build"], review_answers.check_value(lines),
+        "".join(line + "\n" for line in lines))
+
+
 def with_options(folder: str) -> str:
     """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2, and build
     version 2. Return the path of review.html."""
@@ -394,8 +422,7 @@ def with_options(folder: str) -> str:
     import review_file
     import review_page
     review = review_file.load(folder)
-    text = ("walkthrough-answers %s branch v1 %s\nno branch Use a better name.\nno c1.s1 Why 100?\nno c1 Name the two changes.\n"
-            % (review["name"], review["pages"]["1"]["build"]))
+    text = marks(review, "no branch Use a better name.", "no c1.s1 Why 100?", "no c1 Name the two changes.")
     review_answers.record(review, review_answers.parse(text), text)
     entries = {
         "c1.s1": {"version": 2, "reply": "The tests need a large value.", "options": [

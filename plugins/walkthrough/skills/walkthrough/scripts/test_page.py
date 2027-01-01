@@ -25,6 +25,7 @@ except ImportError:
 
 import check_page
 import fixture
+import make_prism
 import review_answers
 import review_file
 import review_page
@@ -376,7 +377,7 @@ class TemplateTest(unittest.TestCase):
         # The page has the code of Prism, which the template does not have.
         with tempfile.TemporaryDirectory() as tmp:
             html = read(fixture.make_page(os.path.realpath(tmp))[2])
-        self.assertIn('<script id="prism" data-manual>/*! Prism 1.30.0', html)
+        self.assertIn('<script id="prism" data-manual>/*! Prism %s: ' % make_prism.VERSION, html)
         self.assertEqual(LOAD.findall(html), [])
 
     def test_the_colors_have_contrast(self):

@@ -4,12 +4,13 @@ Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
 
 The last test compares assets/prism.js with the output of make_prism.py. It runs only when the environment variable
-PRISM_TGZ gives the path of the package (prismjs-1.30.0.tgz).
+PRISM_TGZ gives the path of the package (prismjs-<version>.tgz, with VERSION of make_prism.py).
 """
 import contextlib
 import io
 import json
 import os
+import re
 import tarfile
 import tempfile
 import unittest
@@ -111,10 +112,13 @@ class MakePrismTest(unittest.TestCase):
         self.assertTrue(stdout.getvalue().startswith("Wrote %s (" % out))
         self.assertTrue(stderr.getvalue().startswith("Error: "))
 
-    def test_the_asset_is_prism_1_30_0(self):
+    def test_the_asset_is_the_prism_of_make_prism(self):
+        # The version and the sha512 are only in make_prism.py: for a new version of Prism, this test does not change.
         text = read(make_prism.ASSET)
-        self.assertTrue(text.startswith("/*! Prism 1.30.0"))
-        for words in ("sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw==",
+        self.assertRegex(make_prism.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertTrue(text.startswith("/*! Prism %s: made by make_prism.py from the npm package prismjs %s\n"
+                                        % (make_prism.VERSION, make_prism.VERSION)))
+        for words in ("(prismjs-%s.tgz, %s)." % (make_prism.VERSION, make_prism.INTEGRITY),
                       "The files components/prism-<part>.min.js, without changes, in this sequence:\n    %s.\n" % ", ".join(make_prism.PARTS),
                       "Copyright (c) 2012 Lea Verou"):
             self.assertIn(words, text)
@@ -127,6 +131,15 @@ class MakePrismTest(unittest.TestCase):
         self.assertLess(parts.index("yaml"), parts.index("markdown"))
         text = read(make_prism.ASSET)
         self.assertLess(text.index(".languages.yaml="), text.index(".languages.markdown="))
+
+    def test_the_texts_of_the_plugin_name_the_version_of_the_asset(self):
+        # README.md and SKILL.md tell the version of Prism to a person. After a new version in make_prism.py, this
+        # test fails until the two texts have the new version.
+        plugin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+        for path in (os.path.join(plugin, "README.md"), os.path.join(plugin, "skills", "walkthrough", "SKILL.md")):
+            with self.subTest(os.path.basename(path)):
+                versions = set(re.findall(r"Prism (\d+\.\d+\.\d+)", read(path)))
+                self.assertEqual(versions, {make_prism.VERSION})
 
     @unittest.skipUnless(os.environ.get("PRISM_TGZ"), "PRISM_TGZ is not set")
     def test_the_asset_is_the_output_of_make(self):

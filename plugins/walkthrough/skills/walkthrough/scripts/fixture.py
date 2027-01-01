@@ -48,7 +48,7 @@ def _edit_line(repo: str, path: str, number: int, text: str) -> None:
 
 
 def make_repo(tmp: str) -> Dict[str, str]:
-    """Make the repository of Shared Formats F in `tmp`, with `feature` checked out."""
+    """Make the test repository in `tmp`, with `feature` checked out."""
     repo = os.path.join(tmp, "repo")
     os.makedirs(repo)
     run_git(repo, "init", "--quiet", "-b", "main")
@@ -191,6 +191,33 @@ def add_moved_links(repo: str) -> Tuple[str, str]:
     return before, run_git(repo, "rev-parse", "HEAD")
 
 
+# The files of `add_generated` that have ten lines in its first commit, and one different line in its second commit
+GENERATED_FILES = ("app.min.js", "sp ace.min.js", "café.min.js", "first.min.js", "vendor/lib.py", "kept/yarn.lock",
+                   "yarn.lock", "x.odd", "gen/data.py", "own.py")
+
+
+def add_generated(repo: str) -> Tuple[str, str]:
+    """Commit two `.gitattributes` files that tell which files are generated files, and the files of
+    GENERATED_FILES. Then commit one different line in each of these files and in package-lock.json, a new path for
+    first.min.js, the new file new.min.js, and a line in `.gitattributes` that gives own.py as a generated file.
+    Return the two commits."""
+    _write(repo, ".gitattributes", b"*.min.js linguist-generated\n"
+                                   b"package-lock.json -linguist-generated\n"
+                                   b"vendor/** linguist-generated=true\n"
+                                   b"kept/*.lock linguist-generated=false\n"
+                                   b"*.odd linguist-generated=yes\n")
+    _write(repo, "gen/.gitattributes", b"data.py linguist-generated\n")
+    for path in GENERATED_FILES:
+        _write(repo, path, "".join("%s, line %d\n" % (path, i) for i in range(1, 11)).encode("utf-8"))
+    before = _commit(repo, "Add the attributes and their files")
+    for path in GENERATED_FILES + ("package-lock.json",):
+        _edit_line(repo, path, 1, "a different line")
+    os.rename(os.path.join(repo, "first.min.js"), os.path.join(repo, "second.min.js"))
+    _write(repo, "new.min.js", b"new\n")
+    _write(repo, ".gitattributes", (_read(repo, ".gitattributes") + "own.py linguist-generated\n").encode("utf-8"))
+    return before, _commit(repo, "Change the files of the attributes")
+
+
 def fake_gh(tmp: str, payload: Any) -> str:
     """Write an executable `gh` that prints `payload` as JSON into a new folder. Return the folder."""
     folder = os.path.join(tmp, "fake-gh-%d" % len(os.listdir(tmp)))
@@ -218,7 +245,7 @@ def failing_gh(tmp: str, message: str = "error connecting to api.github.com") ->
 
 
 def cut(review: Dict[str, Any]) -> None:
-    """Write the steps of Shared Formats F into `review` (made by `start` on the fixture)."""
+    """Write the steps of the test review into `review` (made by `start` on the fixture)."""
     plan = {
         "c1": [("app.py", ["p1"]), ("app.py", ["p2"])],
         "c2": [("test_app.py", ["p1:1-30"]), ("test_app.py", ["p1:31-60"]), ("page.html", ["p1"])],
@@ -361,8 +388,8 @@ def make_long_path_page(tmp: str) -> str:
 
 
 def with_options(folder: str) -> str:
-    """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2
-    (Shared Formats F), and build version 2. Return the path of review.html."""
+    """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2, and build
+    version 2. Return the path of review.html."""
     import review_answers
     import review_file
     import review_page

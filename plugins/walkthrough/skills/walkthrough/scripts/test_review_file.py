@@ -15,7 +15,7 @@ from unittest import mock
 import fixture
 import review_file
 from review_diff import diff_parts, lines
-from review_git import FileDiff, GitError
+from review_git import NOT_COMPARED, FileDiff, GitError
 
 
 class FixtureCase(unittest.TestCase):
@@ -43,7 +43,7 @@ class TestStart(FixtureCase):
         self.assertTrue(text.endswith("}\n"))
         review = json.loads(text)
         r = self.r
-        self.assertEqual((review["format"], review["kind"], review["version"], review["name"]), (2, "branch", 1, "fixture"))
+        self.assertEqual((review["format"], review["kind"], review["version"], review["name"]), (3, "branch", 1, "fixture"))
         self.assertEqual(review["branch"], {"name": "feature", "base": r["main"], "head": r["c4"], "pr": None})
         self.assertEqual(review["sections"], [
             {"id": "c%d" % k, "commit": r["c%d" % k], "next": 1, "steps": []} for k in (1, 2, 3, 4)])
@@ -148,16 +148,18 @@ class TestLoad(FixtureCase):
         self.refuses({"pr %r" % (value,): lambda r, v=value: r["branch"].update(pr=v) for value in ("--web", "12", 0, -1, True, 1.5)},
                      "branch.pr is not the number of a PR")
 
-    def test_load_takes_the_formats_1_and_2(self):
-        # Format 1 is a review of version 0.1.7 or earlier, which the user can continue.
-        self.assertEqual(self.review["format"], 2)
-        self.assertEqual(self.loaded(lambda review: review.update(format=1))["format"], 1)
+    def test_load_takes_the_formats_1_to_3(self):
+        # Format 1 is a review of version 0.1.7 or earlier, and format 2 is a review of the versions 0.1.8 to 0.1.11.
+        # The user can continue these reviews.
+        self.assertEqual(self.review["format"], 3)
+        for number in (1, 2):
+            self.assertEqual(self.loaded(lambda review, n=number: review.update(format=n))["format"], number)
 
     def test_load_refuses_a_format_that_this_version_does_not_read(self):
         # A review of a subsequent version can have files and parts with different rules. True is 1 in Python.
-        self.refuses({"format %r" % (value,): lambda r, v=value: r.update(format=v) for value in (3, 0, "2", True, 2.0, None)},
-                     "its format is not 1 or 2")
-        self.refuses({"no format": lambda r: r.pop("format")}, "its format is not 1 or 2")
+        self.refuses({"format %r" % (value,): lambda r, v=value: r.update(format=v) for value in (4, 0, -1, "2", True, 2.0, None)},
+                     "its format is not a number from 1 to 3")
+        self.refuses({"no format": lambda r: r.pop("format")}, "its format is not a number from 1 to 3")
 
     def test_load_refuses_a_file_without_the_parts_of_a_review(self):
         for name, value in (("a list", []), ("a list with a review in it", [self.review]), ("a text", "review"), ("null", None)):
@@ -295,8 +297,10 @@ class TestRenamedFiles(FixtureCase):
         self.review["sections"][5].update(steps=steps, next=len(steps) + 1)
         return {step["file"]: step["id"] for step in steps}
 
-    def test_a_review_of_format_2_has_the_renamed_files(self):
-        self.assertEqual(self.review["format"], 2)
+    def test_a_review_of_format_2_or_3_has_the_renamed_files(self):
+        self.assertEqual(self.review["format"], 3)
+        self.review["format"] = 2
+        self.assertEqual(review_file.section_files(self.review, self.repo), self.files)
         self.assertEqual({path: f.old_path for path, f in self.files["c6"].items()}, {
             "copy.txt": None, "moved.txt": "same.txt", "pic2.bin": "pic.bin", "src/new name.py": "lib/old name.py",
             "start.sh": "tool.sh", "thé.md": "café.md"})
@@ -380,6 +384,104 @@ class TestRenamedFiles(FixtureCase):
         self.review["sections"][5]["steps"] = [{"file": "lib/old name.py", "parts": ["p1"], "text": "Step 1."}]
         errors = review_file.check_cut(self.review, self.files, only=["c6"])[0]
         self.assertIn("c6.step1: the commit of c6 does not change lib/old name.py", errors)
+
+
+class TestGeneratedFilesOfAReview(FixtureCase):
+    """A review with format 3 gets its generated files from the `.gitattributes` files of its base. A review with
+    format 1 or 2 continues with the names only, as the versions that wrote it."""
+
+    BY_NAME = {"yarn.lock", "kept/yarn.lock", "package-lock.json"}
+
+    def setUp(self):
+        super().setUp()
+        self.before, self.commit = fixture.add_generated(self.repo)
+
+    def generated(self, review, section):
+        files = review_file.section_files(review, self.repo)[section]
+        return {path for path, f in files.items() if (f.summary or "").startswith("generated file")}
+
+    def test_format_3_uses_the_attributes_of_the_base_of_the_review(self):
+        review = review_file.load(review_file.start(self.repo, branch="feature", base=self.before, name="generated"))
+        self.assertEqual(self.generated(review, "c1"), {
+            "app.min.js", "sp ace.min.js", "café.min.js", "second.min.js", "new.min.js", "vendor/lib.py", "gen/data.py",
+            "yarn.lock"})
+
+    def test_formats_1_and_2_use_only_the_names(self):
+        review = review_file.load(review_file.start(self.repo, branch="feature", base=self.before, name="generated"))
+        for number in (1, 2):
+            review["format"] = number
+            self.assertEqual(self.generated(review, "c1"), self.BY_NAME, number)
+
+    def test_the_commits_of_the_review_give_no_attributes(self):
+        # The base of this review is the commit before the two commits of `add_generated`. Thus, the `.gitattributes`
+        # files are from a commit of the review, and they do not hide a file of the review from the user.
+        review = review_file.load(review_file.start(self.repo, branch="feature", name="all"))
+        self.assertEqual([section["commit"] for section in review["sections"][-2:]], [self.before, self.commit])
+        self.assertEqual(self.generated(review, "c6"), self.BY_NAME)
+        self.assertEqual(self.generated(review, "c5"), {"yarn.lock", "kept/yarn.lock"})  # by their names
+
+
+class TestMovedLinksOfAReview(FixtureCase):
+    def test_only_a_review_with_format_3_tells_that_a_moved_link_has_no_other_changes(self):
+        # The summary is a part of the hash of a step. Thus, a review with format 1 or 2 keeps the summary of its
+        # version, and the approvals of its steps stay.
+        before, _ = fixture.add_moved_links(self.repo)
+        review = review_file.load(review_file.start(self.repo, branch="feature", base=before, name="links"))
+
+        def summaries():
+            files = review_file.section_files(review, self.repo)["c1"]
+            return files["links/link2"].summary, files["modules/module2"].summary
+
+        module = self.r["c4"][:7]
+        self.assertEqual(summaries(), ("symbolic link, no other changes", "submodule %s, no other changes" % module))
+        review["format"] = 2
+        self.assertEqual(summaries(), ("symbolic link", "submodule %s → %s" % (module, module)))
+
+
+class TestNotesOfGit(FixtureCase):
+    """git gives a warning, and no error, for a commit that adds and removes too many files. `parts`, `check`, and
+    `build` show it, because the files of that commit are different from the files of a commit below the limit."""
+
+    def setUp(self):
+        super().setUp()
+        before, _ = fixture.add_half_changed(self.repo)
+        fixture._write(self.repo, "later.txt", b"later\n")
+        fixture._commit(self.repo, "Add a file after the files with a new path")
+        self.folder = review_file.start(self.repo, branch="feature", base=before, name="many")
+        self.review = review_file.load(self.folder)
+        self.commits = review_file.section_commits(self.review, self.repo)
+
+    def files(self, limit):
+        notes = {}
+        with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", limit)):
+            return review_file.section_files(self.review, self.repo, notes), notes
+
+    def test_the_note_is_for_the_section_of_the_commit(self):
+        files, notes = self.files("-l1")
+        self.assertEqual(notes, {"c1": [NOT_COMPARED]})
+        self.assertEqual(sorted(files["c1"]), ["least.txt", "least2.txt", "most.txt", "most2.txt"])
+        self.assertEqual(self.files("-l1000")[1], {})
+        with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", "-l1")):
+            self.assertEqual(review_file.section_files(self.review, self.repo), files)  # the notes are optional
+
+    def test_parts_shows_the_note_below_the_line_of_the_section(self):
+        files, notes = self.files("-l1")
+        listing = review_file.parts_listing(self.review, files, self.commits, notes=notes)
+        subject = "Give a new path to two files with many different lines"
+        self.assertIn("c1 %s %s\n  note: %s\n  least.txt (D, 1 part)\n" % (self.review["sections"][0]["commit"][:7], subject, NOT_COMPARED),
+                      listing)
+        self.assertEqual(listing.count("note: "), 1)
+        self.assertNotIn("note: ", review_file.parts_listing(self.review, files, self.commits))
+
+    def test_check_gives_the_note_as_a_warning(self):
+        files, notes = self.files("-l1")
+        for section in self.review["sections"]:
+            paths = sorted(files[section["id"]])
+            section["steps"] = [{"id": "%s.s%d" % (section["id"], n), "file": path, "parts": ["p1"], "text": "Step."}
+                                for n, path in enumerate(paths, 1)]
+            section["next"] = len(paths) + 1
+        self.assertEqual(review_file.check(self.review, files, self.repo, notes), ([], ["c1: " + NOT_COMPARED]))
+        self.assertEqual(review_file.check(self.review, files, self.repo), ([], []))
 
 
 class TestCheck(FixtureCase):
@@ -754,13 +856,13 @@ class TestUpdate(FixtureCase):
         return mine
 
     def test_update_of_a_pr_that_does_not_have_the_commit_of_a_pick_yet(self):
-        # N-1: the review is ahead of the PR until the user pushes. Nothing is new.
+        # The review is ahead of the PR until the user pushes. Nothing is new.
         self.ahead_of_the_pr()
         with self.pr(self.r["c4"]):
             self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
 
     def test_update_of_a_pr_when_the_local_branch_is_behind_the_review(self):
-        # N-1: the PR and the local branch are both behind the review: the local branch is behind, not rewritten.
+        # The PR and the local branch are both behind the review: the local branch is behind, not rewritten.
         mine = self.ahead_of_the_pr()
         fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["c4"])
         before = copy.deepcopy(self.review)
@@ -774,7 +876,7 @@ class TestUpdate(FixtureCase):
         self.assertEqual(self.review, before)
 
     def test_update_of_a_pr_that_got_other_commits_than_the_local_branch(self):
-        # N-1: a teammate pushed to the PR, and the local branch has a commit that the user did not push.
+        # A teammate pushed to the PR, and the local branch has a commit that the user did not push.
         mine = self.ahead_of_the_pr()
         c4 = self.r["c4"]
         teammate = fixture.run_git(self.repo, "commit-tree", c4 + "^{tree}", "-p", c4, "-m", "From a teammate")
@@ -789,7 +891,7 @@ class TestUpdate(FixtureCase):
             self.assertEqual(review_file.update(self.review, self.repo), ["Added c6: From a teammate"])
 
     def test_update_of_a_pr_when_gh_fails(self):
-        # N-2: offline, or with gh logged out, the local branch still gives the head, and one line tells it.
+        # Offline, or with gh logged out, the local branch still gives the head, and one line tells it.
         folder = os.path.join(self.tmp, "failing-gh")
         os.makedirs(folder)
         with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as f:
@@ -841,7 +943,7 @@ class TestUpdate(FixtureCase):
 
     def test_update_of_a_branch_in_its_base_branch(self):
         # A branch that is in the default branch (here: a review of main itself) gets a section for each new commit,
-        # also for a commit that is on origin/main already (N-3).
+        # also for a commit that is on origin/main already.
         folder = review_file.start(self.repo, branch="main", base=self.r["base"], name="main")
         review = review_file.load(folder)
         fixture.run_git(self.repo, "checkout", "--quiet", "main")

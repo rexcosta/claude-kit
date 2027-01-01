@@ -1,4 +1,4 @@
-"""The page of the walkthrough skill: the page data (Shared Formats D), the Python rebuild, and review.html.
+"""The page of the walkthrough skill: the page data, the Python rebuild, and review.html.
 Python 3.9, standard library only."""
 import html
 import json
@@ -40,7 +40,7 @@ def states(review: Dict[str, Any], item_hashes: Dict[str, str]) -> Dict[str, Tup
             else:
                 found[item_id] = ("approved", "Approved")
         elif kind == "pick" and "." in item_id and last.get("item_hash", current) != current:
-            # The code of a step changed after the pick (m2). A commit message or a branch name changes when reword
+            # The code of a step changed after the pick. A commit message or a branch name changes when reword
             # makes its pick real, so the pick of a commit item or of the branch item stays approved.
             found[item_id] = ("changed", "Changed since you approved: look again")
         elif kind == "pick":
@@ -176,7 +176,7 @@ def _options(review: Dict[str, Any], item: Dict[str, Any], repo: str, data: Dict
 
 
 def page_data(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Dict[str, Any]:
-    """The page data of Shared Formats D. The cut must be free of errors."""
+    """The page data: the object that the template reads as `data`. The cut must be free of errors."""
     commits = review_file.section_commits(review, repo)
     item_hashes = review_file.hashes(review, files, commits)
     labels = states(review, item_hashes)
@@ -296,8 +296,9 @@ def build(folder: str, warnings: Optional[List[str]] = None) -> Tuple[str, int]:
     repo = review_file.repo_of(folder)
     review_file.assign_ids(review)
     review_file.save(folder, review)
-    files = review_file.section_files(review, repo)
-    errors, found = review_file.check(review, files, repo)
+    notes = {}  # type: Dict[str, List[str]]
+    files = review_file.section_files(review, repo, notes)
+    errors, found = review_file.check(review, files, repo, notes)
     if errors:
         raise ReviewError("\n".join(errors))
     if warnings is not None:
@@ -307,7 +308,7 @@ def build(folder: str, warnings: Optional[List[str]] = None) -> Tuple[str, int]:
     data = page_data(review, files, repo)
     verify(data, files)
     hashes = {item["id"]: item["hash"] for item in items_of(data)}
-    # The token of this build of the version: answers from an older build of the same version are refused (R16).
+    # The token of this build of the version: answers from an older build of the same version are refused.
     options = {item["id"]: [option["hash"] for option in item["options"]] for item in items_of(data) if item["options"]}
     data["build"] = review_file.content_hash({"hashes": hashes, "options": options})[:8]
     review.setdefault("pages", {})[str(review["version"])] = {"hashes": hashes, "build": data["build"]}

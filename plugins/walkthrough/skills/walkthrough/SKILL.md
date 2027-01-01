@@ -78,7 +78,7 @@ Then, in the turn that starts this skill, the approval of the user is not necess
    - `at line 2` is the line in the file before the commit (`git show COMMIT^:PATH`). `(line 2 after)` or `(lines 5-9 after)` gives the numbers of the added lines in the file after the commit (`git show COMMIT:PATH`). These numbers are not the lines in the file at the last commit of the branch.
    - `R from OLD_PATH` tells that the commit gives a new path to the file. Before the commit, the file was at `OLD_PATH`. The parts are the changes from the text at `OLD_PATH`. For this file, `at line 2` is the line in `git show COMMIT^:OLD_PATH`. In your steps, use the new path. `OLD_PATH` is not a file of the section.
    - `in:` gives the line of the function, the `class`, or the section that the part is in, if the script finds one. A part at the top level has no `in:`. To see more of the code adjacent to a part, examine its lines in `git show COMMIT:PATH`.
-   - A file that is not text has one part with no lines, and a summary (for example `binary, 16 bytes → 20 bytes`). These files are also summary files: lock files, new or removed empty files, links, `submodule` changes, and changes of only the mode. A file that has a new path and no other change is also a summary file (`no other changes`).
+   - A file that is not text has one part with no lines, and a summary (for example `binary, 16 bytes → 20 bytes`). These files are also summary files: lock files, new or removed empty files, links, `submodule` changes, and changes of only the mode. A file that `.gitattributes` gives as `linguist-generated` is also a summary file. A file that has a new path and no other change is also a summary file (`no other changes`).
    - For a large branch, get the parts of one section at a time: `parts FOLDER c3`. With an ID, `parts` also gives a section that has steps.
 3. **Write the steps of each section.** Write them into a JSON file in `FOLDER`, for example `FOLDER/steps-c1.json`. Obey "Rules for Steps". The file gives a list of steps for each section:
 
@@ -131,6 +131,7 @@ Then, in the turn that starts this skill, the approval of the user is not necess
 7. **Make each alternative that the user selected for a step.** Do this step for each `pick` line of a step item, for example `pick c1.s1: option 2`. `reword` makes the `pick` lines of commit items and of the branch item at the end (step 11).
    - Do this step before step 8. Thus, your alternatives of step 8 start from the new last commit of the branch.
    - If the PR of the review is merged or closed (step 1), do not do this step. Tell the user that the review records the selected alternatives, but does not change the code.
+   - The tests of the project operate the code of the branch on this computer. For a PR, `gh pr view NUMBER --json author` gives the person who made it. If that person is not the user, get the approval of the user before the tests. This rule is for the tests of this step, and for `try` in step 8.
 
    Do these steps for one `pick` line at a time:
    1. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" apply FOLDER ID`. The script writes the files of the alternative into the worktree of the branch: `Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.`
@@ -164,6 +165,8 @@ Then, in the turn that starts this skill, the approval of the user is not necess
    ```
 
    - `try` does the command in a temporary copy of the last commit of the branch, and then in a copy with each alternative. The worktree of the branch does not change.
+   - `try` stops a command that continues for more than 600 seconds. Then the output gives `no result after 600 seconds`, and no exit code. For a different time limit, put `--timeout SECONDS` before `FOLDER`.
+   - If the command gets no result for the last commit of the branch, `try` does not do the command on the alternatives.
    - The output gives the exit code of each of these (`c1.s1 option 2: exit code 0`), with the last 3 lines of the output of the command. If the exit code is not 0, it gives the last 15 lines.
    - Give the user only alternatives that have exit code 0. If the exit code for the last commit of the branch is not 0, the error was there before your alternatives. Tell this to the user in step 10.
 
@@ -375,7 +378,7 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" build FOLDER
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" answers FOLDER FILE
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" apply FOLDER ID
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" update FOLDER
-python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" try FOLDER FILE -- COMMAND
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" try [--timeout SECONDS] FOLDER FILE -- COMMAND
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" reply FOLDER FILE
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" status FOLDER
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" show FOLDER ID [ID ...]
@@ -384,6 +387,6 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" check FOLDER
 python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" FOLDER/review.html
 ```
 
-If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for three lines of the commands that are not errors.
+If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for some lines of the commands that are not errors.
 
 Do not correct the repository of the user to remove an error. These commands change the work of the user: `git stash`, `git checkout`, `git switch`, `git pull`, `git merge`, `git rebase`, and `git reset`. Use them only with the approval of the user.

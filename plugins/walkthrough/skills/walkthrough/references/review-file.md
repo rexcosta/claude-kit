@@ -23,7 +23,7 @@ The example shows a review at version 3:
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "name": "2026-12-10-feature",
   "kind": "branch",
   "version": 3,
@@ -66,7 +66,7 @@ The example shows a review at version 3:
 
 | Field | Information |
 |---|---|
-| `format` | The number of the format. `start` writes `2`. Refer to "The Formats". |
+| `format` | The number of the format. `start` writes `3`. Refer to "The Formats". |
 | `name` | The name of the review. It is also the name of the review folder. |
 | `kind` | The type of the review. This version of the plugin makes only `branch` reviews. |
 | `version` | The version of the review. The page of this version has the same number. `answers` adds 1 to it. |
@@ -82,20 +82,37 @@ Each command reads `review.json` before it does its work. The command stops with
 - `branch.name` is empty, or it starts with `-`.
 - `branch.pr` is not a number and not `null`.
 - A section has no `id` of the form `c<k>`.
-- `format` is not `1` or `2`.
+- `format` is not `1`, `2`, or `3`.
 
 The scripts give these values to `git` and to `gh`. These programs read a value that starts with `-` as an instruction, not as a hash or a name. Thus, the scripts do not give them a value that is not correct.
 
 ## The Formats
 
-The format tells how the scripts show a file that a commit gives a new path:
+The format tells which files and which parts the scripts give for a commit:
 
-- `2`: the file is one file at its new path, with the status `R`. Its parts are the changes from the text at the previous path. The previous path is not a file of the section.
-- `1`: the file is two files. The previous path has all its lines as removed lines, and the new path has all its lines as added lines. Version 0.1.7 of the plugin and the lower versions wrote this format.
+- `3`: the rules of format `2`, and two more rules:
+  - The `.gitattributes` files of the commit where the review starts tell which text files get the summary `generated file`. Refer to "The Summary `generated file`".
+  - The summary of a link or of a `submodule` that has only a new path has `no other changes` at its end. Examples are `symbolic link, no other changes` and `submodule 1a2b3c4, no other changes`. In the other formats, these summaries are `symbolic link` and `submodule 1a2b3c4 → 1a2b3c4`.
+- `2`: a file that a commit gives a new path is one file at its new path, with the status `R`. Its parts are the changes from the text at the previous path. The previous path is not a file of the section. Only the name of a file tells that it gets the summary `generated file`. The versions 0.1.8 to 0.1.11 of the plugin wrote this format.
+- `1`: a file that a commit gives a new path is two files. The previous path has all its lines as removed lines, and the new path has all its lines as added lines. Version 0.1.7 of the plugin and the lower versions wrote this format.
 
-The steps of a review refer to the files and the parts of its format. Thus, the scripts read each review with the rule of its format, and a review with format `1` continues with no change. The scripts do not read a review with a different number, because a subsequent version of the plugin can have different rules.
+The steps of a review refer to the files and the parts of its format. Thus, the scripts read each review with the rules of its format, and a review with format `1` or `2` continues with no change. The scripts do not read a review with a different number, because a subsequent version of the plugin can have different rules.
 
 The scripts find a file with a new path with `git diff-tree --find-renames=50% -l1000`. These two values are the defaults of git.
+
+## The Summary `generated file`
+
+A program makes some files of a project, for example a lock file. Such a file gets a summary, for example `generated file, +3 −1 lines`. Thus, it is a summary file: the page shows its path and the number of its changed lines, and it does not show its text.
+
+In a review with format `3`, the scripts read `linguist-generated` for each text file of a commit. The command is `git check-attr --source=START`, and `START` is the commit where the review starts:
+
+- `linguist-generated` or `linguist-generated=true` in a `.gitattributes` file of `START` gives the summary to a file.
+- `-linguist-generated` or `linguist-generated=false` tells that a file does not get the summary.
+- The file `info/attributes` of the repository and the file of `core.attributesFile` also give values, as for each command of git.
+- The `.gitattributes` files of the worktree give no value. The `.gitattributes` files of the commits of the review also give no value. Thus, a branch cannot make the page show no text for one of its files.
+- `--source` is from git 2.40. With a lower version of git, no file has a value.
+
+For a file with no value, the name of the file tells if it gets the summary. This is also the rule for all the files of a review with format `1` or `2`. The files with these names get the summary: `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `Gemfile.lock`, `go.sum`, `composer.lock`, `Podfile.lock`, and `Package.resolved`.
 
 ## The Branch
 

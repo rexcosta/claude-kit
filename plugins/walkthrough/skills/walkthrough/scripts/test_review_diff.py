@@ -74,7 +74,7 @@ class ReviewDiffTest(unittest.TestCase):
         self.assertEqual(str(cm.exception), "edit 2: the old text is empty")
 
     def test_the_git_config_of_the_user_changes_nothing(self):
-        # No config, attributes, or git setting of the user changes the parts (I1). With core.autocrlf, for example,
+        # No config, attributes, or git setting of the user changes the parts. With core.autocrlf, for example,
         # git makes CRLF into LF before the diff: a change of line ends is lost, and the parts do not rebuild the text.
         pairs = [(TEN_OLD, TEN_NEW, TEN_PARTS),
                  ("a\r\nb\r\n", "a\nb\n", [Part(0, ("a\r\n", "b\r\n"), ("a\n", "b\n"))]),

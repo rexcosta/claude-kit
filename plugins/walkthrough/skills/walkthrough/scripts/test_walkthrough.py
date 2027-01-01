@@ -112,6 +112,29 @@ class TestCommandLine(unittest.TestCase):
             self.assertIn("\n  lib/old name.py (D, 1 part)\n    p1 at line 1: -87 +0\n", parts.stdout)
             self.assertIn("\n  src/new name.py (A, 1 part)\n    p1 at line 1: -0 +87 (lines 1-87 after)\n", parts.stdout)
 
+    def test_the_commands_show_a_generated_file_of_the_attributes_as_a_summary(self):
+        # `.gitattributes` in the base of the review gives app.min.js as a generated file, and package-lock.json as
+        # a file that is not generated. Then the same commit in a review file of version 0.1.11 (format 2).
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = fixture.make_repo(os.path.realpath(tmp))["repo"]
+            base, _ = fixture.add_generated(repo)
+            started = run(repo, "start", "feature", "--base", base, "--name", "generated")
+            self.assertEqual(started.returncode, 0, started.stderr)
+            folder = started.stdout.rstrip("\n").split("\n")[-1]
+            parts = run(repo, "parts", folder)
+            self.assertEqual(parts.returncode, 0, parts.stderr)
+            self.assertIn("\n  app.min.js (M, 1 part, generated file, +1 −1 lines)\n    p1 (no lines)\n", parts.stdout)
+            self.assertIn("\n  package-lock.json (M, 1 part)\n    p1 at line 1: -1 +1 (line 1 after)\n", parts.stdout)
+            review = review_file.load(folder)
+            review.update(format=2, name="old")
+            old = os.path.join(os.path.dirname(folder), "old")
+            os.makedirs(old)
+            review_file.save(old, review)
+            parts = run(repo, "parts", old)
+            self.assertEqual(parts.returncode, 0, parts.stderr)
+            self.assertIn("\n  app.min.js (M, 1 part)\n    p1 at line 1: -1 +1 (line 1 after)\n", parts.stdout)
+            self.assertIn("\n  package-lock.json (M, 1 part, generated file, +1 −1 lines)\n    p1 (no lines)\n", parts.stdout)
+
     def test_check_and_update_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             shas, folder = fixture.make_review(os.path.realpath(tmp))
@@ -226,11 +249,84 @@ class TestCommandLine(unittest.TestCase):
             no_command = run(repo, "try", folder, os.path.join(folder, "try.json"))
             self.assertEqual(no_command.returncode, 1)
             self.assertTrue(no_command.stderr.startswith("Error: Give the command after --"), no_command.stderr)
+            slow = run(repo, "try", "--timeout", "1", folder, os.path.join(folder, "try.json"), "--",
+                       "python3", "-c", "import time; time.sleep(120)")
+            self.assertEqual((slow.returncode, slow.stdout),
+                             (1, "The last commit of the branch (%s): no result after 1 second\n"
+                                 "The command does not end before the options. Correct the command, or give a larger time limit.\n"
+                              % review["branch"]["head"][:7]), slow.stderr)
+            for value in ("-1", "1.5", "soon"):
+                bad_limit = run(repo, "try", "--timeout", value, folder, os.path.join(folder, "try.json"), "--", "true")
+                self.assertEqual(bad_limit.returncode, 2, value)  # the exit code of argparse for an argument that is not correct
+                self.assertIn("--timeout", bad_limit.stderr, value)
             self.assertEqual(run(repo, "build", folder).returncode, 0)
             self.assertNotIn("The page is older than the review.", run(repo, "status", folder).stdout)
             missing = run(repo, "reply", folder, os.path.join(folder, "none.json"))
             self.assertEqual(missing.returncode, 1)
             self.assertTrue(missing.stderr.startswith("Error: Cannot read "), missing.stderr)
+
+
+class TestAnswersAfterAnError(unittest.TestCase):
+    def test_answers_keeps_the_marks_when_the_items_cannot_show(self):
+        # `answers` records the marks first. Then it shows the items of the marks, from the files of the commits. An
+        # error of git there must not lose the marks: the command tells the error in one line, with exit code 0.
+        import contextlib
+        import io
+        from unittest import mock
+        import walkthrough
+        from review_git import GitError
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder, _ = fixture.make_page(os.path.realpath(tmp))
+            review = review_file.load(folder)
+            marks = os.path.join(folder, "answers-v1.txt")
+            with open(marks, "w", encoding="utf-8") as f:
+                f.write("walkthrough-answers fixture branch v1 %s\nno c1 Name the two changes.\n" % review["pages"]["1"]["build"])
+            error = GitError("git diff-tree gave an entry that the scripts cannot read, for commit 0123456: x")
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch("review_file.section_files", side_effect=error), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = walkthrough.main(["answers", folder, marks])
+            self.assertEqual((code, err.getvalue()), (0, ""))
+            lines = out.getvalue().rstrip("\n").split("\n")
+            self.assertEqual(lines[1:], ["no c1: Name the two changes.", "Open: 20 items.",
+                                         "The items of these marks cannot show: %s" % error])
+            recorded = review_file.load(folder)
+            self.assertEqual((recorded["version"], recorded["rounds"][-1]["version"]), (2, 1))
+            self.assertEqual(recorded["items"]["c1"]["thread"][-1]["note"], "Name the two changes.")
+
+
+class TestNotesOfGit(unittest.TestCase):
+    def test_parts_check_and_build_show_the_warning_of_git_about_too_many_files(self):
+        # The limit of the scripts is 1000 files, and a commit with so many files is slow. Thus, this test gives the
+        # commands a limit of one file, in the same process.
+        import contextlib
+        import io
+        from unittest import mock
+        import walkthrough
+        from review_git import NOT_COMPARED
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = fixture.make_repo(os.path.realpath(tmp))["repo"]
+            before, _ = fixture.add_half_changed(repo)
+            folder = review_file.start(repo, branch="feature", base=before, name="many")
+
+            def command(*args):
+                out = io.StringIO()
+                with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", "-l1")), contextlib.redirect_stdout(out):
+                    code = walkthrough.main(list(args))
+                return code, out.getvalue()
+
+            code, parts = command("parts", folder)
+            self.assertEqual(code, 0)
+            self.assertIn("\n  note: %s\n  least.txt (D, 1 part)\n" % NOT_COMPARED, parts)
+            steps = os.path.join(folder, "steps-c1.json")
+            with open(steps, "w", encoding="utf-8") as f:
+                json.dump({"c1": [{"file": path, "parts": ["p1"], "text": "Step."}
+                                  for path in ("least.txt", "least2.txt", "most.txt", "most2.txt")]}, f)
+            self.assertEqual(command("steps", folder, steps)[0], 0)
+            self.assertEqual(command("check", folder), (0, "warning: c1: %s\n0 errors, 1 warning\n" % NOT_COMPARED))
+            code, built = command("build", folder)
+            self.assertEqual(code, 0)
+            self.assertIn("warning: c1: %s\n" % NOT_COMPARED, built)
 
 
 if __name__ == "__main__":

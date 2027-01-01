@@ -1,6 +1,6 @@
 # The Errors of the Commands
 
-This file gives the steps for each error of the commands of the walkthrough skill. If a command cannot do its work, it stops with `Error: …`. Three lines in the table are not errors, but they also have steps.
+This file gives the steps for each error of the commands of the walkthrough skill. If a command cannot do its work, it stops with `Error: …`. Some lines in the table are not errors, but they also have steps.
 
 The step numbers in the table are the steps of the procedure in `SKILL.md`.
 
@@ -32,4 +32,6 @@ Do not correct the repository of the user to remove an error. These commands cha
 | `The PR does not have …` from `update` | Tell the user. The local branch can have commits from step 7 that are not on the server. In this condition, get the approval of the user before you use `git pull --no-rebase` in the worktree of the branch. Then do `update` again. If the local branch has no such commits, the PR has different commits, for example after `git rebase` or `git commit --amend`. Then, with the approval of the user, start a new review with `--name`. |
 | `The branch … stops git from making the branch …` | Tell the user. The user can remove that branch, and then you do `reword` again. If the user keeps that branch, write new alternatives for the branch item (step 8). Then do step 10, and tell the user to select a name again. |
 | `… the steps do not give the file of the commit` | Stop, and tell the user. This is an error of the plugin. |
+| The line `The items of these marks cannot show: …` from `answers` | This line is not an error of `answers`. The marks are in the review, and the review has its new version. The text after `show:` is the error of a different command. Find that error in this table. Then do its steps. Do not do `answers` again with the same text. |
+| The line `note: git did not compare the texts of the files of this commit, …` from `parts`, or the same text in a `warning:` line from `check` or `build` | This line is not an error. For this commit, git found only the files with a new path that keep all their text. Each other file with a new path shows as a removed file and a new file. Write the steps for the files that `parts` gives. Tell the user about the line. |
 | `git diff-tree gave an entry that the scripts cannot read, for commit …` | Stop, and tell the user. This is an error of the plugin. The scripts cannot read the files of that commit. Do not write its steps from a different source. |

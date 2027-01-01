@@ -12,12 +12,16 @@ from review_diff import EditError, lines, parse_piece
 from review_git import (Commit, FileDiff, GitError, commit_files, commits, default_base_ref, git, ignore_reviews,
                         is_ancestor, is_branch_name, merge_base, option_result, pr_info, resolve, toplevel)
 
-# The format of review.json that `start` writes. In a review with format 2, a file that a commit gives a new path is
-# one file (FileDiff.old_path). Format 1 is a review of version 0.1.7 or earlier: such a file is a removed file and a
-# new file, and the steps of the review name these two files. Thus, the scripts read each review with its own rule.
-FORMAT = 2
+# The format of review.json that `start` writes. The steps of a review name the files and the parts that the scripts
+# gave when the review started. Thus, the scripts read each review with the rules of its own format:
+# - Format 1, a review of version 0.1.7 or earlier: a file that a commit gives a new path is a removed file and a new
+#   file. Only the name of a file tells that it is a generated file.
+# - Format 2, a review of the versions 0.1.8 to 0.1.11: such a file is one file (FileDiff.old_path).
+# - Format 3: the `.gitattributes` files of the base of the review also tell which files are generated files. The
+#   summary of a link or of a submodule with only a new path tells that it has no other changes.
+FORMAT = 3
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
-# A name of a review: one folder, and one word in the first line of the answers (m10)
+# A name of a review: one folder, and one word in the first line of the answers
 _NAME = re.compile(r"[^\s/\\]+")
 # A full commit hash, as git gives it: 40 characters, or 64 in a repository with SHA-256
 _HASH = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -110,8 +114,8 @@ def _not_a_review(review: Any) -> Optional[str]:
             return "section %d has no ID c<k>" % n
         if not (isinstance(section.get("commit"), str) and _HASH.fullmatch(section["commit"])):
             return "the commit of %s is not a full commit hash" % section["id"]
-    if type(review.get("format")) is not int or review["format"] not in (1, FORMAT):  # not True, and not 2.0
-        return "its format is not 1 or %d" % FORMAT  # a subsequent version of the plugin can have other rules
+    if type(review.get("format")) is not int or not 1 <= review["format"] <= FORMAT:  # not True, and not 2.0
+        return "its format is not a number from 1 to %d" % FORMAT  # a subsequent version can have other rules
     return None
 
 
@@ -143,15 +147,24 @@ def repo_of(folder: str) -> str:
     return toplevel(folder)
 
 
-def section_files(review: Dict[str, Any], repo: str) -> Dict[str, Dict[str, FileDiff]]:
-    """The files of the commit of each section, by path. In a review with format 2, a file with a new path is one
-    file at that path (refer to FORMAT)."""
-    renames = review.get("format", 1) >= 2
+def section_files(review: Dict[str, Any], repo: str,
+                  notes: Optional[Dict[str, List[str]]] = None) -> Dict[str, Dict[str, FileDiff]]:
+    """The files of the commit of each section, by path, with the rules of the format of the review (refer to
+    FORMAT): from format 2, a file with a new path is one file at that path. From format 3, the `.gitattributes`
+    files of the base of the review tell which files are generated files, and a link or a submodule with only a new
+    path tells it in its summary.
+    If `notes` is a dict, add the notes of git about the files of a commit to it, by the ID of the section (refer
+    to NOT_COMPARED of review_git.py)."""
+    number = review.get("format", 1)
+    base = review["branch"]["base"] if number >= 3 else None
     found = {}  # type: Dict[str, Dict[str, FileDiff]]
     for section in review["sections"]:
         sha = section["commit"]
         parent = git(repo, "rev-parse", sha + "^1").strip()
-        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, renames)}
+        lines_ = []  # type: List[str]
+        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, number >= 2, base, lines_)}
+        if notes is not None and lines_:
+            notes[section["id"]] = lines_
     return found
 
 
@@ -202,8 +215,10 @@ def part_context(path: str, after: List[str], start: int, part: Any) -> Optional
     return None
 
 
-def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
-                  commits: Dict[str, Commit], ids: Sequence[str] = ()) -> str:
+def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], commits: Dict[str, Commit],
+                  ids: Sequence[str] = (), notes: Optional[Dict[str, List[str]]] = None) -> str:
+    """The text of `parts`: the files and the parts of each section that has no steps, or of the sections `ids`.
+    `notes` are the notes of `section_files`: each is one line below the line of its section."""
     by_id = {s["id"]: s for s in review["sections"]}
     if not ids:
         ids = [s["id"] for s in review["sections"] if not s["steps"]]
@@ -214,13 +229,14 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
         if sid not in by_id:
             raise ReviewError("There is no section %s." % sid)
         out.append("%s %s %s" % (sid, by_id[sid]["commit"][:7], commits[sid].subject))
+        out.extend("  note: " + line for line in (notes or {}).get(sid, ()))
         for path, f in files[sid].items():
             n = len(f.parts)
             mode = f.mode if f.mode and not (f.summary or "").startswith("mode ") else None  # not two times for a mode change
             status = "R from %s" % f.old_path if f.old_path else f.status
             out.append("  %s (%s, %d part%s" % (path, status, n, "" if n == 1 else "s")
                        + (", %s" % f.summary if f.summary else "") + (", mode %s" % mode if mode else "") + ")")
-            starts = part_starts(f)  # where each part is in the file after the commit (S2)
+            starts = part_starts(f)  # where each part is in the file after the commit
             new_lines = lines(f.new or "")
             for i, part in enumerate(f.parts, 1):
                 if f.summary:
@@ -411,11 +427,14 @@ def _entry_errors(review: Dict[str, Any], repo: str, item_id: str, kind: Optiona
     return errors, warnings
 
 
-def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Tuple[List[str], List[str]]:
-    """Check the cut of a review, and the entries of Claude at the current version. Return (errors, warnings)."""
+def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str,
+          notes: Optional[Dict[str, List[str]]] = None) -> Tuple[List[str], List[str]]:
+    """Check the cut of a review, and the entries of Claude at the current version. Return (errors, warnings).
+    The notes of `section_files` are the last warnings."""
     errors, warnings = check_cut(review, files)
     more_errors, more_warnings = check_entries(review, repo)
-    return errors + more_errors, warnings + more_warnings
+    of_git = ["%s: %s" % (sid, line) for sid, found in (notes or {}).items() for line in found]
+    return errors + more_errors, warnings + more_warnings + of_git
 
 
 def check_cut(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
@@ -526,7 +545,8 @@ def content_hash(content: object) -> str:
 
 def hashes(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
            commits: Dict[str, Commit]) -> Dict[str, str]:
-    """The hash of each item of the review, as Shared Formats B says. The cut must be free of errors.
+    """The hash of each item of the review, as "Hashes" of references/review-file.md says. The cut must be free of
+    errors.
     `commits` comes from `section_commits`."""
     branch = review["branch"]
     found = {"branch": content_hash({"name": branch["name"], "base": branch["base"]})}
@@ -566,11 +586,11 @@ def _picked_by(review: Dict[str, Any], repo: str, parent: str, commit: str) -> O
 
 
 def _new_head(branch: Dict[str, Any], repo: str, pr_head: Optional[str]) -> Tuple[str, List[str]]:
-    """The head that `update` goes to, and lines about the local branch (Ruling R17). First, the local branch when it
+    """The head that `update` goes to, and lines about the local branch. First, the local branch when it
     has commits after the review's head. Then, for a PR review (`pr_head` is the head of the PR): the PR head when it
-    is at the review's head or after it (also when the local branch is at the review's head: item 53), and an error
-    when neither of the two has the other (N5). A PR that is behind the review's head, as after the commit of a pick
-    that the user did not push, has nothing new (N-1). Then the local branch when it is at the review's head; else an
+    is at the review's head or after it (also when the local branch is at the review's head), and an error
+    when neither of the two has the other. A PR that is behind the review's head, as after the commit of a pick
+    that the user did not push, has nothing new. Then the local branch when it is at the review's head; else an
     error that tells why."""
     name, old = branch["name"], branch["head"]
     try:
@@ -600,10 +620,10 @@ def _new_head(branch: Dict[str, Any], repo: str, pr_head: Optional[str]) -> Tupl
 
 
 def _base_side(repo: str, old: str, pr: Optional[Dict[str, str]]) -> List[str]:
-    """The commit whose history gets no section in `update` (I2), as a list: the base of the PR for a PR review, else
+    """The commit whose history gets no section in `update`, as a list: the base of the PR for a PR review, else
     the default branch, as for `start`. Thus, a merge of the base branch into the branch adds no section. The list is
     empty when there is no default branch, or when the base branch has the review's head `old` (the branch is in it,
-    as in a review of the default branch): then each new commit gets a section (N-3)."""
+    as in a review of the default branch): then each new commit gets a section."""
     if pr is not None:
         side = pr["base_oid"]
     else:
@@ -622,7 +642,7 @@ def update(review: Dict[str, Any], repo: str) -> List[str]:
     if branch.get("pr") is not None:
         try:
             pr = pr_info(repo, branch["pr"])
-        except GitError as e:  # offline, or gh is not logged in: the local branch can still give the head (N-2)
+        except GitError as e:  # offline, or gh is not logged in: the local branch can still give the head
             unread = e
     try:
         head, notes = _new_head(branch, repo, pr["head"] if pr else None)

@@ -254,7 +254,7 @@ class BuildTest(PageCase):
         self.assertEqual(list(review["pages"]["1"]["hashes"]), review_file.item_ids(review))
 
     def test_the_build_token(self):
-        # The token of a build: from the hashes of the items, and of their options (none in version 1) (R16).
+        # The token of a build: from the hashes of the items, and of their options (none in version 1).
         page = review_file.load(self.folder)["pages"]["1"]
         self.assertRegex(page["build"], r"^[0-9a-f]{8}$")
         self.assertEqual(page["build"], content_hash({"hashes": page["hashes"], "options": {}})[:8])

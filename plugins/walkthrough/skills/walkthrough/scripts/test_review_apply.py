@@ -209,7 +209,7 @@ class TestApplyForAPr(ApplyCase):
         self.assertEqual(self.review["items"]["c1.s1"]["applied"]["option"], 2)
 
     def test_apply_continues_when_gh_does_not_give_the_state(self):
-        # Offline, or with gh logged out: apply does its work, as update does (N-2), and one line tells it.
+        # Offline, or with gh logged out: apply does its work, as update does, and one line tells it.
         notes = []
         with gh_path(fixture.failing_gh(os.path.dirname(self.repo))):
             self.assertEqual(apply_pick(self.review, self.repo, "c1.s1", notes), ["app.py"])

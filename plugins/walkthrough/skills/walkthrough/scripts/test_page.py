@@ -25,6 +25,7 @@ except ImportError:
 
 import check_page
 import fixture
+import review_answers
 import review_file
 import review_page
 from review_diff import lines
@@ -1628,6 +1629,100 @@ class MarkTest(PageTest):
         for key in "jkad":
             page.keyboard.press(key)
         self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key in the dropdown")
+
+    def test_n_shows_the_next_item_that_needs_a_mark(self):
+        page = self.open()
+        for item_id in ("c1.s1", "c1.s2", "c1"):
+            self.on(page, APPROVE, item_id)
+        self.show(page, "branch")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c2.s1", "n goes over the items that have an Approve")
+        # A Disapprove counts only when its note has text. c2.s2 gets a note, and c2.s3 gets a Disapprove with no note.
+        self.on(page, DISAPPROVE, "c2.s2")
+        page.keyboard.type("Why?")
+        self.on(page, DISAPPROVE, "c2.s3")
+        self.show(page, "c2.s1")
+        page.evaluate("document.activeElement.blur()")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c2.s3", "n goes over a Disapprove with a note, and stops at one with no note")
+        self.show(page, "c4")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "branch", "after the last item, n starts from the first item")
+        for key in ("Meta+n", "Control+n", "Alt+n"):
+            page.keyboard.press(key)
+            self.assertEqual(self.current(page), "branch", key)
+        self.on(page, DISAPPROVE, "branch")
+        page.keyboard.press("n")
+        self.assertEqual((self.current(page), self.mark(page, "branch")["note"]), ("branch", "n"), "n in a note is a letter of the note")
+
+    def test_n_stays_when_no_item_needs_a_mark(self):
+        marks = {entry["id"]: {"mark": "ok", "note": "", "hash": entry["hash"]}
+                 for entry in [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]}
+        page = self.open(before=stored(1, marks))
+        self.assertEqual((self.counts(page), self.current(page)), ((21, 0, 0), "branch"))
+        self.show(page, "c2.s2")
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c2.s2")
+
+    def test_n_goes_over_an_item_with_an_approval_of_an_earlier_version(self):
+        def approve_two(review):
+            text = "walkthrough-answers %s branch v1 %s\nok c1.s1 c1.s2\n" % (review["name"], review["pages"]["1"]["build"])
+            review_answers.record(review, review_answers.parse(text), text)
+
+        page = self.open(self.variant("approved-before", approve_two))
+        self.assertEqual((self.counts(page), self.current(page)), ((2, 0, 19), "branch"))
+        page.keyboard.press("n")
+        self.assertEqual(self.current(page), "c1", "the two steps have an approval, and the commit item has no mark")
+
+    def test_the_list_of_the_keys(self):
+        page = self.open()
+        is_open = "() => document.getElementById('keys').open"
+        height = "() => document.getElementById('top').offsetHeight"
+        closed = page.evaluate(height)
+        self.assertFalse(page.evaluate(is_open))
+        self.assertFalse(page.locator("#keys ul").is_visible())
+        page.click("#keys > summary")
+        self.assertTrue(page.evaluate(is_open))
+        self.assertTrue(page.locator("#keys ul").is_visible())
+        self.assertEqual(page.locator("#keys li kbd").all_text_contents(), ["j", "k", "n", "a", "d", "?"])
+        self.assertEqual(page.locator("#keys li").all_text_contents(), [
+            "j the next item", "k the item before", "n the next item with no mark", "a Approve, then the next item",
+            "d Disapprove", "? this list"])
+        self.assertEqual(page.evaluate(height), closed, "the list is below the header, and the header keeps its height")
+        page.keyboard.press("j")
+        self.assertEqual((self.current(page), page.evaluate(is_open)), ("c1.s1", True), "the keys operate while the list shows")
+        page.keyboard.press("Escape")
+        self.assertFalse(page.evaluate(is_open))
+        page.keyboard.press("?")
+        self.assertTrue(page.evaluate(is_open), "? shows the list")
+        page.keyboard.press("?")
+        self.assertFalse(page.evaluate(is_open), "? hides the list")
+        page.keyboard.press("?")
+        page.click("#steps")
+        self.assertFalse(page.evaluate(is_open), "a click at a different place hides the list")
+        self.on(page, DISAPPROVE, "c1.s1")
+        page.keyboard.press("?")
+        self.assertEqual((page.evaluate(is_open), self.mark(page, "c1.s1")["note"]), (False, "?"), "? in a note is a character of the note")
+
+    def test_the_list_of_the_keys_is_in_the_window_at_each_width(self):
+        for size in (WIDE, NARROW, (390, 800)):
+            with self.subTest(size=size):
+                page = self.open(size=size)
+                page.click("#keys > summary")
+                box = page.locator("#keys ul").bounding_box()
+                self.assertGreaterEqual(box["x"], 0)
+                self.assertLessEqual(box["x"] + box["width"], size[0])
+                header = page.locator("#top").bounding_box()
+                self.assertGreaterEqual(box["y"], header["y"] + header["height"] - 1, "below the header")
+                focus = page.evaluate("() => { document.querySelector('#keys > summary').focus(); return getComputedStyle(document.querySelector('#keys > summary')).cursor; }")
+                self.assertEqual(focus, "pointer")
+
+    def test_a_touch_screen_has_no_list_of_the_keys(self):
+        # The keys are for a keyboard. On a phone, the switch would also put Send on one more row of the header.
+        phone = self.open(size=(390, 800), has_touch=True, is_mobile=True)
+        self.assertTrue(phone.evaluate("matchMedia('(pointer: coarse)').matches"))
+        self.assertFalse(phone.locator("#keys").is_visible())
+        self.assertTrue(self.open(size=(390, 800)).locator("#keys > summary").is_visible())
 
     def test_send_shows_and_copies_the_answers(self):
         page = self.open(permissions=["clipboard-read", "clipboard-write"])

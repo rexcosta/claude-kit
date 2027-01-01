@@ -98,7 +98,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
 3. Select `Approve` or `Disapprove` on each item. For each `Disapprove`, write a note. Then select `Submit`.
 
-   NOTE: After `Approve`, the page shows the next item. The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`.
+   NOTE: After `Approve`, the page shows the next item. The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`. The `n` key shows the next item that has no mark. `Keys` at the top of the page shows the list of the keys.
 
 4. Select `Send`, or `Submit and end walkthrough` below a note. The page makes a copy of the text of your marks.
 

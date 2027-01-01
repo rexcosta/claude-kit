@@ -1,4 +1,5 @@
-"""Read the answers text of the walkthrough page into the review file (Shared Format C)."""
+"""Read the answers text of the walkthrough page into the review file. "The Text of the Marks" of
+references/review-file.md gives its format."""
 import copy
 import re
 from dataclasses import dataclass
@@ -132,7 +133,7 @@ def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
         if entry.answer == "no":
             mark["note"] = entry.note
             notes.append("no %s: %s" % (entry.id, entry.note))
-        if entry.answer == "pick":  # the hash and a copy of the option as Claude wrote it, and the hash of the item (m2)
+        if entry.answer == "pick":  # the hash and a copy of the option as Claude wrote it, and the hash of the item
             option = review_page.current_options(review, entry.id)[entry.option - 1]
             mark.update(option=entry.option, hash=content_hash(option), item_hash=hashes[entry.id],
                         picked=copy.deepcopy(option))

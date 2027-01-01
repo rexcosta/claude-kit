@@ -117,7 +117,7 @@ class RecordTest(unittest.TestCase):
         self.assert_refused("walkthrough-answers fixture branch v3\nok branch\n", "No page of version 3 was built.")
 
     def test_record_refuses_another_build(self):
-        # Answers from a page that a later build of the same version replaced, or with no build, change nothing (R16).
+        # Answers from a page that a later build of the same version replaced, or with no build, change nothing.
         self.assert_refused("walkthrough-answers fixture branch v1\nok branch\n",
                             "These answers are from another build of version 1. Tell the user to reload the page and send them again.")
         fixture.with_options(self.folder)

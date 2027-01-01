@@ -856,13 +856,13 @@ class TestUpdate(FixtureCase):
         return mine
 
     def test_update_of_a_pr_that_does_not_have_the_commit_of_a_pick_yet(self):
-        # N-1: the review is ahead of the PR until the user pushes. Nothing is new.
+        # The review is ahead of the PR until the user pushes. Nothing is new.
         self.ahead_of_the_pr()
         with self.pr(self.r["c4"]):
             self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
 
     def test_update_of_a_pr_when_the_local_branch_is_behind_the_review(self):
-        # N-1: the PR and the local branch are both behind the review: the local branch is behind, not rewritten.
+        # The PR and the local branch are both behind the review: the local branch is behind, not rewritten.
         mine = self.ahead_of_the_pr()
         fixture.run_git(self.repo, "reset", "--quiet", "--hard", self.r["c4"])
         before = copy.deepcopy(self.review)
@@ -876,7 +876,7 @@ class TestUpdate(FixtureCase):
         self.assertEqual(self.review, before)
 
     def test_update_of_a_pr_that_got_other_commits_than_the_local_branch(self):
-        # N-1: a teammate pushed to the PR, and the local branch has a commit that the user did not push.
+        # A teammate pushed to the PR, and the local branch has a commit that the user did not push.
         mine = self.ahead_of_the_pr()
         c4 = self.r["c4"]
         teammate = fixture.run_git(self.repo, "commit-tree", c4 + "^{tree}", "-p", c4, "-m", "From a teammate")
@@ -891,7 +891,7 @@ class TestUpdate(FixtureCase):
             self.assertEqual(review_file.update(self.review, self.repo), ["Added c6: From a teammate"])
 
     def test_update_of_a_pr_when_gh_fails(self):
-        # N-2: offline, or with gh logged out, the local branch still gives the head, and one line tells it.
+        # Offline, or with gh logged out, the local branch still gives the head, and one line tells it.
         folder = os.path.join(self.tmp, "failing-gh")
         os.makedirs(folder)
         with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as f:
@@ -943,7 +943,7 @@ class TestUpdate(FixtureCase):
 
     def test_update_of_a_branch_in_its_base_branch(self):
         # A branch that is in the default branch (here: a review of main itself) gets a section for each new commit,
-        # also for a commit that is on origin/main already (N-3).
+        # also for a commit that is on origin/main already.
         folder = review_file.start(self.repo, branch="main", base=self.r["base"], name="main")
         review = review_file.load(folder)
         fixture.run_git(self.repo, "checkout", "--quiet", "main")

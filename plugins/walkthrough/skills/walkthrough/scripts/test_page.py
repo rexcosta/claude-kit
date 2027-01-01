@@ -131,7 +131,7 @@ LATER_LIMIT = 200000
 # The milliseconds of a wait for the work on a large file: the page needs much less, but a computer with much other
 # work can make this work slow
 SLOW = 30000
-# The tables of the languages in the template (spec §3.4): file extension, file name, and #! program → Prism name
+# The tables of the languages in the template: file extension, file name, and #! program → Prism name
 LANGUAGES = {"rb": "ruby", "rake": "ruby", "gemspec": "ruby", "ru": "ruby", "swift": "swift", "kt": "kotlin",
              "kts": "kotlin", "php": "php", "phtml": "php", "java": "java", "cs": "csharp", "csx": "csharp", "cpp": "cpp",
              "cc": "cpp", "cxx": "cpp", "c++": "cpp", "hpp": "cpp", "hh": "cpp", "hxx": "cpp", "c": "c", "h": "c",
@@ -1549,7 +1549,7 @@ class MarkTest(PageTest):
         self.assertEqual(self.counts(page), (1, 1, 19))
 
     def test_a_reload_keeps_the_place(self):
-        # At load, the first item that is not approved becomes current, and the marks of this version count (R14).
+        # At load, the first item that is not approved becomes current, and the marks of this version count.
         page = self.open()
         for item_id in ("branch", "c1.s1", "c1.s2"):
             self.on(page, APPROVE, item_id)
@@ -1807,7 +1807,7 @@ class OptionTest(PageTest):
 
     def test_a_kept_pick_needs_the_same_option(self):
         # A kept pick also keeps the hash of its option. If Claude builds version 2 again with another option 2 before
-        # the user sends, the pick is dropped: it would approve code that the user did not see (R15).
+        # the user sends, the pick is dropped: it would approve code that the user did not see.
         option_hash = self.data["sections"][0]["steps"][0]["options"][1]["hash"]
         path = self.variant("rebuilt", lambda review: None)
         folder = os.path.dirname(path)
@@ -1859,7 +1859,7 @@ class OptionTest(PageTest):
         page.evaluate("localStorage.removeItem('walkthrough:fixture:v2:at')")  # the rule at load, not the stored place
         page.reload()
         settle(page)
-        self.assertEqual(self.current(page), "c1.s1", "a pick counts as approved at load (R14)")
+        self.assertEqual(self.current(page), "c1.s1", "a pick counts as approved at load")
 
     def test_the_thread_texts(self):
         # A pick, and an approval of the code of a pick, on a copy of the review at version 3.

@@ -48,7 +48,7 @@ def _edit_line(repo: str, path: str, number: int, text: str) -> None:
 
 
 def make_repo(tmp: str) -> Dict[str, str]:
-    """Make the repository of Shared Formats F in `tmp`, with `feature` checked out."""
+    """Make the test repository in `tmp`, with `feature` checked out."""
     repo = os.path.join(tmp, "repo")
     os.makedirs(repo)
     run_git(repo, "init", "--quiet", "-b", "main")
@@ -245,7 +245,7 @@ def failing_gh(tmp: str, message: str = "error connecting to api.github.com") ->
 
 
 def cut(review: Dict[str, Any]) -> None:
-    """Write the steps of Shared Formats F into `review` (made by `start` on the fixture)."""
+    """Write the steps of the test review into `review` (made by `start` on the fixture)."""
     plan = {
         "c1": [("app.py", ["p1"]), ("app.py", ["p2"])],
         "c2": [("test_app.py", ["p1:1-30"]), ("test_app.py", ["p1:31-60"]), ("page.html", ["p1"])],
@@ -388,8 +388,8 @@ def make_long_path_page(tmp: str) -> str:
 
 
 def with_options(folder: str) -> str:
-    """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2
-    (Shared Formats F), and build version 2. Return the path of review.html."""
+    """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2, and build
+    version 2. Return the path of review.html."""
     import review_answers
     import review_file
     import review_page

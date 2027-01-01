@@ -13,7 +13,7 @@ from review_git import (GitError, blob_at, git, git_bytes, is_branch_name, is_cl
 def _pr_lines(review: Dict[str, Any], repo: str, command: str) -> List[str]:
     """For the review of a PR, before `command` (apply or reword) changes its branch: raise ReviewError if the PR is
     merged or closed, because a change of the branch does not go into such a PR. If gh cannot give the state (offline,
-    or the user is not logged in), return one line that tells it: the command continues, as `update` does (N-2).
+    or the user is not logged in), return one line that tells it: the command continues, as `update` does.
     Return no line for an open PR, and for the review of a branch."""
     number = review["branch"].get("pr")
     if number is None:
@@ -59,7 +59,7 @@ def apply_pick(review: Dict[str, Any], repo: str, item_id: str, notes: Optional[
         result = option_result(repo, head, picked)
     except EditError as e:
         raise ReviewError("The option does not apply to the head any more: %s. Write the option again." % e)
-    git_dirs = set()  # the git folder of the worktree and the common git folder, as real paths (m7)
+    git_dirs = set()  # the git folder of the worktree and the common git folder, as real paths
     for flag in ("--absolute-git-dir", "--git-common-dir"):
         found = git(worktree, "rev-parse", flag).strip()
         git_dirs.add(os.path.realpath(os.path.join(worktree, found)))  # join keeps a path that is absolute

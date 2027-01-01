@@ -21,7 +21,7 @@ from review_git import (Commit, FileDiff, GitError, commit_files, commits, defau
 #   summary of a link or of a submodule with only a new path tells that it has no other changes.
 FORMAT = 3
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
-# A name of a review: one folder, and one word in the first line of the answers (m10)
+# A name of a review: one folder, and one word in the first line of the answers
 _NAME = re.compile(r"[^\s/\\]+")
 # A full commit hash, as git gives it: 40 characters, or 64 in a repository with SHA-256
 _HASH = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -236,7 +236,7 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
             status = "R from %s" % f.old_path if f.old_path else f.status
             out.append("  %s (%s, %d part%s" % (path, status, n, "" if n == 1 else "s")
                        + (", %s" % f.summary if f.summary else "") + (", mode %s" % mode if mode else "") + ")")
-            starts = part_starts(f)  # where each part is in the file after the commit (S2)
+            starts = part_starts(f)  # where each part is in the file after the commit
             new_lines = lines(f.new or "")
             for i, part in enumerate(f.parts, 1):
                 if f.summary:
@@ -545,7 +545,8 @@ def content_hash(content: object) -> str:
 
 def hashes(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
            commits: Dict[str, Commit]) -> Dict[str, str]:
-    """The hash of each item of the review, as Shared Formats B says. The cut must be free of errors.
+    """The hash of each item of the review, as "Hashes" of references/review-file.md says. The cut must be free of
+    errors.
     `commits` comes from `section_commits`."""
     branch = review["branch"]
     found = {"branch": content_hash({"name": branch["name"], "base": branch["base"]})}
@@ -585,11 +586,11 @@ def _picked_by(review: Dict[str, Any], repo: str, parent: str, commit: str) -> O
 
 
 def _new_head(branch: Dict[str, Any], repo: str, pr_head: Optional[str]) -> Tuple[str, List[str]]:
-    """The head that `update` goes to, and lines about the local branch (Ruling R17). First, the local branch when it
+    """The head that `update` goes to, and lines about the local branch. First, the local branch when it
     has commits after the review's head. Then, for a PR review (`pr_head` is the head of the PR): the PR head when it
-    is at the review's head or after it (also when the local branch is at the review's head: item 53), and an error
-    when neither of the two has the other (N5). A PR that is behind the review's head, as after the commit of a pick
-    that the user did not push, has nothing new (N-1). Then the local branch when it is at the review's head; else an
+    is at the review's head or after it (also when the local branch is at the review's head), and an error
+    when neither of the two has the other. A PR that is behind the review's head, as after the commit of a pick
+    that the user did not push, has nothing new. Then the local branch when it is at the review's head; else an
     error that tells why."""
     name, old = branch["name"], branch["head"]
     try:
@@ -619,10 +620,10 @@ def _new_head(branch: Dict[str, Any], repo: str, pr_head: Optional[str]) -> Tupl
 
 
 def _base_side(repo: str, old: str, pr: Optional[Dict[str, str]]) -> List[str]:
-    """The commit whose history gets no section in `update` (I2), as a list: the base of the PR for a PR review, else
+    """The commit whose history gets no section in `update`, as a list: the base of the PR for a PR review, else
     the default branch, as for `start`. Thus, a merge of the base branch into the branch adds no section. The list is
     empty when there is no default branch, or when the base branch has the review's head `old` (the branch is in it,
-    as in a review of the default branch): then each new commit gets a section (N-3)."""
+    as in a review of the default branch): then each new commit gets a section."""
     if pr is not None:
         side = pr["base_oid"]
     else:
@@ -641,7 +642,7 @@ def update(review: Dict[str, Any], repo: str) -> List[str]:
     if branch.get("pr") is not None:
         try:
             pr = pr_info(repo, branch["pr"])
-        except GitError as e:  # offline, or gh is not logged in: the local branch can still give the head (N-2)
+        except GitError as e:  # offline, or gh is not logged in: the local branch can still give the head
             unread = e
     try:
         head, notes = _new_head(branch, repo, pr["head"] if pr else None)

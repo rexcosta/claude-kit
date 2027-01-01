@@ -43,7 +43,7 @@ class TestStart(FixtureCase):
         self.assertTrue(text.endswith("}\n"))
         review = json.loads(text)
         r = self.r
-        self.assertEqual((review["format"], review["kind"], review["version"], review["name"]), (2, "branch", 1, "fixture"))
+        self.assertEqual((review["format"], review["kind"], review["version"], review["name"]), (3, "branch", 1, "fixture"))
         self.assertEqual(review["branch"], {"name": "feature", "base": r["main"], "head": r["c4"], "pr": None})
         self.assertEqual(review["sections"], [
             {"id": "c%d" % k, "commit": r["c%d" % k], "next": 1, "steps": []} for k in (1, 2, 3, 4)])
@@ -148,16 +148,18 @@ class TestLoad(FixtureCase):
         self.refuses({"pr %r" % (value,): lambda r, v=value: r["branch"].update(pr=v) for value in ("--web", "12", 0, -1, True, 1.5)},
                      "branch.pr is not the number of a PR")
 
-    def test_load_takes_the_formats_1_and_2(self):
-        # Format 1 is a review of version 0.1.7 or earlier, which the user can continue.
-        self.assertEqual(self.review["format"], 2)
-        self.assertEqual(self.loaded(lambda review: review.update(format=1))["format"], 1)
+    def test_load_takes_the_formats_1_to_3(self):
+        # Format 1 is a review of version 0.1.7 or earlier, and format 2 is a review of the versions 0.1.8 to 0.1.11.
+        # The user can continue these reviews.
+        self.assertEqual(self.review["format"], 3)
+        for number in (1, 2):
+            self.assertEqual(self.loaded(lambda review, n=number: review.update(format=n))["format"], number)
 
     def test_load_refuses_a_format_that_this_version_does_not_read(self):
         # A review of a subsequent version can have files and parts with different rules. True is 1 in Python.
-        self.refuses({"format %r" % (value,): lambda r, v=value: r.update(format=v) for value in (3, 0, "2", True, 2.0, None)},
-                     "its format is not 1 or 2")
-        self.refuses({"no format": lambda r: r.pop("format")}, "its format is not 1 or 2")
+        self.refuses({"format %r" % (value,): lambda r, v=value: r.update(format=v) for value in (4, 0, -1, "2", True, 2.0, None)},
+                     "its format is not a number from 1 to 3")
+        self.refuses({"no format": lambda r: r.pop("format")}, "its format is not a number from 1 to 3")
 
     def test_load_refuses_a_file_without_the_parts_of_a_review(self):
         for name, value in (("a list", []), ("a list with a review in it", [self.review]), ("a text", "review"), ("null", None)):
@@ -295,8 +297,10 @@ class TestRenamedFiles(FixtureCase):
         self.review["sections"][5].update(steps=steps, next=len(steps) + 1)
         return {step["file"]: step["id"] for step in steps}
 
-    def test_a_review_of_format_2_has_the_renamed_files(self):
-        self.assertEqual(self.review["format"], 2)
+    def test_a_review_of_format_2_or_3_has_the_renamed_files(self):
+        self.assertEqual(self.review["format"], 3)
+        self.review["format"] = 2
+        self.assertEqual(review_file.section_files(self.review, self.repo), self.files)
         self.assertEqual({path: f.old_path for path, f in self.files["c6"].items()}, {
             "copy.txt": None, "moved.txt": "same.txt", "pic2.bin": "pic.bin", "src/new name.py": "lib/old name.py",
             "start.sh": "tool.sh", "thé.md": "café.md"})
@@ -380,6 +384,41 @@ class TestRenamedFiles(FixtureCase):
         self.review["sections"][5]["steps"] = [{"file": "lib/old name.py", "parts": ["p1"], "text": "Step 1."}]
         errors = review_file.check_cut(self.review, self.files, only=["c6"])[0]
         self.assertIn("c6.step1: the commit of c6 does not change lib/old name.py", errors)
+
+
+class TestGeneratedFilesOfAReview(FixtureCase):
+    """A review with format 3 gets its generated files from the `.gitattributes` files of its base. A review with
+    format 1 or 2 continues with the names only, as the versions that wrote it."""
+
+    BY_NAME = {"yarn.lock", "kept/yarn.lock", "package-lock.json"}
+
+    def setUp(self):
+        super().setUp()
+        self.before, self.commit = fixture.add_generated(self.repo)
+
+    def generated(self, review, section):
+        files = review_file.section_files(review, self.repo)[section]
+        return {path for path, f in files.items() if (f.summary or "").startswith("generated file")}
+
+    def test_format_3_uses_the_attributes_of_the_base_of_the_review(self):
+        review = review_file.load(review_file.start(self.repo, branch="feature", base=self.before, name="generated"))
+        self.assertEqual(self.generated(review, "c1"), {
+            "app.min.js", "sp ace.min.js", "café.min.js", "second.min.js", "new.min.js", "vendor/lib.py", "gen/data.py",
+            "yarn.lock"})
+
+    def test_formats_1_and_2_use_only_the_names(self):
+        review = review_file.load(review_file.start(self.repo, branch="feature", base=self.before, name="generated"))
+        for number in (1, 2):
+            review["format"] = number
+            self.assertEqual(self.generated(review, "c1"), self.BY_NAME, number)
+
+    def test_the_commits_of_the_review_give_no_attributes(self):
+        # The base of this review is the commit before the two commits of `add_generated`. Thus, the `.gitattributes`
+        # files are from a commit of the review, and they do not hide a file of the review from the user.
+        review = review_file.load(review_file.start(self.repo, branch="feature", name="all"))
+        self.assertEqual([section["commit"] for section in review["sections"][-2:]], [self.before, self.commit])
+        self.assertEqual(self.generated(review, "c6"), self.BY_NAME)
+        self.assertEqual(self.generated(review, "c5"), {"yarn.lock", "kept/yarn.lock"})  # by their names
 
 
 class TestCheck(FixtureCase):

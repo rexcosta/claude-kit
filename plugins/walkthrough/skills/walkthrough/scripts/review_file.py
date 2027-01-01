@@ -12,10 +12,13 @@ from review_diff import EditError, lines, parse_piece
 from review_git import (Commit, FileDiff, GitError, commit_files, commits, default_base_ref, git, ignore_reviews,
                         is_ancestor, is_branch_name, merge_base, option_result, pr_info, resolve, toplevel)
 
-# The format of review.json that `start` writes. In a review with format 2, a file that a commit gives a new path is
-# one file (FileDiff.old_path). Format 1 is a review of version 0.1.7 or earlier: such a file is a removed file and a
-# new file, and the steps of the review name these two files. Thus, the scripts read each review with its own rule.
-FORMAT = 2
+# The format of review.json that `start` writes. The steps of a review name the files and the parts that the scripts
+# gave when the review started. Thus, the scripts read each review with the rules of its own format:
+# - Format 1, a review of version 0.1.7 or earlier: a file that a commit gives a new path is a removed file and a new
+#   file. Only the name of a file tells that it is a generated file.
+# - Format 2, a review of the versions 0.1.8 to 0.1.11: such a file is one file (FileDiff.old_path).
+# - Format 3: the `.gitattributes` files of the base of the review also tell which files are generated files.
+FORMAT = 3
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
 # A name of a review: one folder, and one word in the first line of the answers (m10)
 _NAME = re.compile(r"[^\s/\\]+")
@@ -110,8 +113,8 @@ def _not_a_review(review: Any) -> Optional[str]:
             return "section %d has no ID c<k>" % n
         if not (isinstance(section.get("commit"), str) and _HASH.fullmatch(section["commit"])):
             return "the commit of %s is not a full commit hash" % section["id"]
-    if type(review.get("format")) is not int or review["format"] not in (1, FORMAT):  # not True, and not 2.0
-        return "its format is not 1 or %d" % FORMAT  # a subsequent version of the plugin can have other rules
+    if type(review.get("format")) is not int or not 1 <= review["format"] <= FORMAT:  # not True, and not 2.0
+        return "its format is not a number from 1 to %d" % FORMAT  # a subsequent version can have other rules
     return None
 
 
@@ -144,14 +147,16 @@ def repo_of(folder: str) -> str:
 
 
 def section_files(review: Dict[str, Any], repo: str) -> Dict[str, Dict[str, FileDiff]]:
-    """The files of the commit of each section, by path. In a review with format 2, a file with a new path is one
-    file at that path (refer to FORMAT)."""
-    renames = review.get("format", 1) >= 2
+    """The files of the commit of each section, by path, with the rules of the format of the review (refer to
+    FORMAT): from format 2, a file with a new path is one file at that path. From format 3, the `.gitattributes`
+    files of the base of the review tell which files are generated files."""
+    number = review.get("format", 1)
+    base = review["branch"]["base"] if number >= 3 else None
     found = {}  # type: Dict[str, Dict[str, FileDiff]]
     for section in review["sections"]:
         sha = section["commit"]
         parent = git(repo, "rev-parse", sha + "^1").strip()
-        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, renames)}
+        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, number >= 2, base)}
     return found
 
 

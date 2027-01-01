@@ -112,6 +112,29 @@ class TestCommandLine(unittest.TestCase):
             self.assertIn("\n  lib/old name.py (D, 1 part)\n    p1 at line 1: -87 +0\n", parts.stdout)
             self.assertIn("\n  src/new name.py (A, 1 part)\n    p1 at line 1: -0 +87 (lines 1-87 after)\n", parts.stdout)
 
+    def test_the_commands_show_a_generated_file_of_the_attributes_as_a_summary(self):
+        # `.gitattributes` in the base of the review gives app.min.js as a generated file, and package-lock.json as
+        # a file that is not generated. Then the same commit in a review file of version 0.1.11 (format 2).
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = fixture.make_repo(os.path.realpath(tmp))["repo"]
+            base, _ = fixture.add_generated(repo)
+            started = run(repo, "start", "feature", "--base", base, "--name", "generated")
+            self.assertEqual(started.returncode, 0, started.stderr)
+            folder = started.stdout.rstrip("\n").split("\n")[-1]
+            parts = run(repo, "parts", folder)
+            self.assertEqual(parts.returncode, 0, parts.stderr)
+            self.assertIn("\n  app.min.js (M, 1 part, generated file, +1 −1 lines)\n    p1 (no lines)\n", parts.stdout)
+            self.assertIn("\n  package-lock.json (M, 1 part)\n    p1 at line 1: -1 +1 (line 1 after)\n", parts.stdout)
+            review = review_file.load(folder)
+            review.update(format=2, name="old")
+            old = os.path.join(os.path.dirname(folder), "old")
+            os.makedirs(old)
+            review_file.save(old, review)
+            parts = run(repo, "parts", old)
+            self.assertEqual(parts.returncode, 0, parts.stderr)
+            self.assertIn("\n  app.min.js (M, 1 part)\n    p1 at line 1: -1 +1 (line 1 after)\n", parts.stdout)
+            self.assertIn("\n  package-lock.json (M, 1 part, generated file, +1 −1 lines)\n    p1 (no lines)\n", parts.stdout)
+
     def test_check_and_update_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             shas, folder = fixture.make_review(os.path.realpath(tmp))

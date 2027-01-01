@@ -201,6 +201,85 @@ class TestTheSearchForNewPaths(FixtureCase):
         self.assertEqual({f.parts for f in files}, {(Part(0, (), ()),)})
 
 
+class TestGeneratedFiles(FixtureCase):
+    """The generated files of a review with format 3. The `.gitattributes` files of the base of the review tell it
+    with `linguist-generated`. For a file with no value of this attribute, the name of the file tells it."""
+
+    GENERATED = "generated file, +1 −1 lines"
+
+    def setUp(self):
+        super().setUp()
+        self.before, self.commit = fixture.add_generated(self.repo)
+
+    def summaries(self, **more):
+        files = review_git.commit_files(self.repo, self.before, self.commit, renames=True, **more)
+        return {f.path: f.summary for f in files}
+
+    def test_the_attributes_of_the_base_tell_which_files_are_generated(self):
+        self.assertEqual(self.summaries(base=self.before), {
+            ".gitattributes": None,             # a file of the commit as each other file
+            "app.min.js": self.GENERATED,       # *.min.js linguist-generated
+            "sp ace.min.js": self.GENERATED,
+            "café.min.js": self.GENERATED,
+            "second.min.js": self.GENERATED,    # the new path of first.min.js
+            "new.min.js": "generated file, +1 −0 lines",
+            "vendor/lib.py": self.GENERATED,    # linguist-generated=true
+            "gen/data.py": self.GENERATED,      # from the `.gitattributes` file of its folder
+            "yarn.lock": self.GENERATED,        # no value: the name tells it
+            "kept/yarn.lock": None,             # linguist-generated=false
+            "package-lock.json": None,          # -linguist-generated
+            "x.odd": None,                      # `yes` is not a value of the attribute
+            "own.py": None})                    # only the commit of the review gives it the attribute
+        files = {f.path: f for f in review_git.commit_files(self.repo, self.before, self.commit, True, self.before)}
+        self.assertEqual((files["second.min.js"].status, files["second.min.js"].old_path), ("R", "first.min.js"))
+        self.assertEqual(files["app.min.js"].parts, (Part(0, (), ()),))
+        self.assertEqual([len(part.new) for part in files["package-lock.json"].parts], [1])
+
+    def test_without_a_base_only_the_names_tell_it(self):
+        # A review with format 1 or 2: as in version 0.1.11 and the versions before it.
+        self.assertEqual({path for path, summary in self.summaries().items() if summary},
+                         {"yarn.lock", "kept/yarn.lock", "package-lock.json"})
+
+    def test_the_files_of_the_worktree_do_not_tell_it(self):
+        with open(os.path.join(self.repo, ".gitattributes"), "a", encoding="utf-8") as f:
+            f.write("x.odd linguist-generated\n*.min.js -linguist-generated\n")
+        found = self.summaries(base=self.before)
+        self.assertEqual((found["x.odd"], found["app.min.js"]), (None, self.GENERATED))
+
+    def test_the_attributes_file_of_the_repository_also_tells_it(self):
+        # info/attributes is a file of the user on this computer. git reads it before each `.gitattributes` file.
+        info = fixture.run_git(self.repo, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
+        os.makedirs(os.path.dirname(info), exist_ok=True)
+        with open(info, "w", encoding="utf-8") as f:
+            f.write("own.py linguist-generated\napp.min.js -linguist-generated\n")
+        found = self.summaries(base=self.before)
+        self.assertEqual((found["own.py"], found["app.min.js"]), (self.GENERATED, None))
+
+    def test_marked_generated(self):
+        paths = ["app.min.js", "sp ace.min.js", "café.min.js", "vendor/lib.py", "gen/data.py", "kept/yarn.lock",
+                 "package-lock.json", "x.odd", "own.py", "yarn.lock", "not/a file.min.js"]
+        self.assertEqual(review_git.marked_generated(self.repo, self.before, paths), {
+            "app.min.js": True, "sp ace.min.js": True, "café.min.js": True, "vendor/lib.py": True, "gen/data.py": True,
+            "not/a file.min.js": True, "kept/yarn.lock": False, "package-lock.json": False})
+        self.assertEqual(review_git.marked_generated(self.repo, self.commit, ["own.py"]), {"own.py": True})
+        self.assertEqual(review_git.marked_generated(self.repo, self.r["base"], paths), {})  # no attributes there
+        with mock.patch("review_git._run", side_effect=AssertionError("git must not start")):
+            self.assertEqual(review_git.marked_generated(self.repo, self.before, []), {})
+
+    def test_a_git_that_cannot_read_the_attributes_of_a_commit_gives_no_value(self):
+        # `git check-attr --source` is from git 2.40. An older git stops with its exit code for an option that it
+        # does not know, and then only the names tell which files are generated.
+        old_git = subprocess.CompletedProcess([], 129, b"", b"error: unknown option `source=0123'\n")
+        with mock.patch("review_git._run", return_value=old_git):
+            self.assertEqual(review_git.marked_generated(self.repo, self.before, ["app.min.js"]), {})
+
+    def test_an_error_of_git_for_the_attributes_stops_the_command(self):
+        failed = subprocess.CompletedProcess([], 128, b"", b"fatal: bad thing\n")
+        with mock.patch("review_git._run", return_value=failed):
+            with self.assertRaisesRegex(review_git.GitError, r"^git check-attr failed: fatal: bad thing$"):
+                review_git.marked_generated(self.repo, self.before, ["app.min.js"])
+
+
 class TestOptions(FixtureCase):
     def test_option_steps_start_at_the_revision(self):
         # A later step on the same file starts from the result of the earlier step. A new file starts from None.

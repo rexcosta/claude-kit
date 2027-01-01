@@ -7,8 +7,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from review_diff import EditError, Part, apply_edits, diff_parts
 
+# The names of the generated files. In a review with format 3, the attribute ATTRIBUTE of a file tells it first.
 GENERATED = frozenset({"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock",
                        "Gemfile.lock", "go.sum", "composer.lock", "Podfile.lock", "Package.resolved"})
+# The attribute of `.gitattributes` that tells GitHub which files are generated files
+ATTRIBUTE = "linguist-generated"
 REVIEWS_PATH = "docs/superpowers/reviews/"
 # How diff-tree finds the files that a commit gives a new path. The two values are the defaults of git. They are in
 # the command, because diff.renameLimit in the config of the user changes the files that git finds.
@@ -167,13 +170,42 @@ def _text(data: bytes) -> Optional[str]:
         return None
 
 
-def commit_files(repo: str, parent: str, commit: str, renames: bool = False) -> List[FileDiff]:
+def marked_generated(repo: str, source: str, paths: Sequence[str]) -> Dict[str, bool]:
+    """What the `.gitattributes` files of the commit `source` tell about each path with ATTRIBUTE: True for a
+    generated file, and False for a file that is not a generated file. A path with no value is not in the result.
+    The files of the worktree give no value. `info/attributes` of the repository and the attributes file of the user
+    give values, as for each command of git.
+    `git check-attr --source` is from git 2.40. With an older git, the result is empty."""
+    if not paths:
+        return {}
+    data = b"".join(path.encode("utf-8") + b"\x00" for path in paths)
+    run = _run(repo, ("check-attr", "--source=" + source, "-z", "--stdin", ATTRIBUTE), data)
+    if run.returncode == 129:  # the exit code of git for an option that it does not know
+        return {}
+    if run.returncode != 0:
+        raise GitError("git check-attr failed: %s" % run.stderr.decode("utf-8", "replace").strip())
+    fields = run.stdout.decode("utf-8", "replace").split("\x00")  # path, attribute, value, for each path
+    found = {}  # type: Dict[str, bool]
+    for path, value in zip(fields[0::3], fields[2::3]):
+        if value in ("set", "true"):
+            found[path] = True
+        elif value in ("unset", "false"):
+            found[path] = False
+    return found
+
+
+def commit_files(repo: str, parent: str, commit: str, renames: bool = False,
+                 base: Optional[str] = None) -> List[FileDiff]:
     """The files that `commit` changes from `parent`, sorted by path, with parts or a summary.
     With `renames`, a file that git finds at a new path is one file (status R, with `old_path`): its parts are the
     changes from the text at the old path, and the old path is not a file of the commit. Without `renames`, it is
-    two files: the old path with all its lines removed (D), and the new path with all its lines added (A)."""
+    two files: the old path with all its lines removed (D), and the new path with all its lines added (A).
+    With `base`, the base commit of a review with format 3, the `.gitattributes` files of that commit tell which
+    text files are generated files (refer to `marked_generated`). The commits of the review cannot change them."""
+    entries = sorted(_raw_entries(repo, parent, commit, renames), key=lambda e: e[0])
+    marked = marked_generated(repo, base, [e[0] for e in entries]) if base else {}
     files = []  # type: List[FileDiff]
-    for path, status, om, nm, osha, nsha, old_path in sorted(_raw_entries(repo, parent, commit, renames), key=lambda e: e[0]):
+    for path, status, om, nm, osha, nsha, old_path in entries:
         has_old, has_new = om != "000000", nm != "000000"
         mode = "%s → %s" % (om, nm) if has_old and has_new and om != nm else None
 
@@ -204,7 +236,7 @@ def commit_files(repo: str, parent: str, commit: str, renames: bool = False) -> 
                 summary_file("empty file removed")
             else:
                 parts = tuple(diff_parts(old or "", new or ""))
-                if path.rsplit("/", 1)[-1] in GENERATED:
+                if marked.get(path, path.rsplit("/", 1)[-1] in GENERATED):
                     added = sum(len(p.new) for p in parts)
                     removed = sum(len(p.old) for p in parts)
                     summary_file("generated file, +%d −%d lines" % (added, removed))

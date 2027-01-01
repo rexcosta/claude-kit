@@ -1161,6 +1161,38 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     }
   }
 
+  // Remove what the browser keeps for the older versions of this review: their marks and their place. When this
+  // version was made, the script had the marks of the version before it. The browser keeps them with no time limit.
+  // A review in another repository can have the same name, and thus the same keys. The marks of that review stay.
+  function removeOlderMarks() {
+    try {
+      for (let version = 0; version < data.version; version++) {
+        const key = `walkthrough:${data.name}:v${version}`;
+        if (!canGo(localStorage.getItem(key))) continue;
+        localStorage.removeItem(key);
+        localStorage.removeItem(key + ":at");
+      }
+    } catch {
+      // no warning: the marks of this version do not use these keys
+    }
+  }
+
+  // Whether the kept marks of an older version can go: the text has no marks, or one of its marks is for an item of
+  // this page with the same hash. Then the marks are marks of this review.
+  function canGo(text) {
+    let saved = null;
+    try {
+      saved = JSON.parse(text);
+    } catch {
+      // not JSON: no marks
+    }
+    const ids = saved && typeof saved === "object" ? Object.keys(saved) : [];
+    return !ids.length || ids.some(id => {
+      const mark = saved[id], entry = itemById.get(id);
+      return !!entry && !!mark && mark.hash === entry.item.hash;
+    });
+  }
+
   // The marks that the browser keeps. A mark for other code (another hash) is dropped, and so is a pick of an
   // option that the item does not have, or of an option that changed (another optionHash, or none: R15).
   function loadMarks() {
@@ -1348,6 +1380,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 
   history.scrollRestoration = "manual";
   render();
+  removeOlderMarks();
   loadMarks();
   placePanel();
   // The item that the reader looked at before a refresh. Else the first item that is not approved, with the marks

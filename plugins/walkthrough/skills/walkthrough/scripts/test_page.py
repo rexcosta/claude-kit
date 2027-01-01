@@ -1814,6 +1814,72 @@ class OptionTest(PageTest):
     def highlighted(self, page):
         return page.eval_on_selector_all("#code-lines .ln.hl .src", TEXTS)
 
+    def test_the_page_removes_the_kept_marks_of_the_older_versions(self):
+        # The browser keeps the marks and the place of each version with no time limit. When the page of version 2
+        # is there, `answers` recorded the marks of version 1. Thus, the page of version 2 removes what the browser
+        # keeps for the versions before it, and nothing else.
+        mark = {"c2.s1": {"mark": "ok", "note": "", "hash": self.item_hash("c2.s1")}}
+        older = {"walkthrough:fixture:v1": json.dumps(mark), "walkthrough:fixture:v1:at": "c1.s1", "walkthrough:fixture:v0": "{}"}
+        stay = {"walkthrough:fixture:v2": json.dumps(mark), "walkthrough:fixture:v2:at": "c2.s1",
+                "walkthrough:fixture:v3": "{}",          # a later version: not a key of an older page
+                "walkthrough:fixture:v1x": "x", "walkthrough:fixture:v1:atx": "x", "walkthrough:fixture:vv1": "x",
+                "walkthrough:fixture2:v1": "{}", "walkthrough:other:v1": "{}",   # other reviews
+                "walkthrough:removed": "0", "not-of-the-page": "1"}
+        before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value))
+                         for key, value in {**older, **stay}.items())
+        page = self.open(before=before)
+        kept = page.evaluate("() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)]))")
+        self.assertEqual(kept, dict(sorted(stay.items())))
+        self.assertEqual((self.current(page), self.mark(page, "c2.s1")["mark"]), ("c2.s1", "ok"), "the marks of this version stay")
+
+    def test_the_page_keeps_the_older_marks_of_a_review_with_the_same_name(self):
+        # The name of a review is a date and the name of a branch. Thus, two repositories can have a review with the
+        # same name, and the browser keeps the marks of the two reviews with the same keys. Older marks with no item
+        # of this page are not marks of this review: the user can have marks there that are not sent. They stay.
+        other = {"c2.s1": {"mark": "no", "note": "Not sent", "hash": "0" * 16},          # the ID of an item, other code
+                 "c9.s9": {"mark": "ok", "note": "", "hash": self.item_hash("c2.s1")}}   # the code of an item, other ID
+        stay = {"walkthrough:fixture:v1": json.dumps(other), "walkthrough:fixture:v1:at": "c9.s9"}
+        # The version before that has one mark for an item of this page: these are the marks of this review.
+        mine = {"c2.s1": {"mark": "no", "note": "Sent", "hash": "0" * 16},
+                "c1.s1": {"mark": "ok", "note": "", "hash": self.item_hash("c1.s1")}}
+        older = {"walkthrough:fixture:v0": json.dumps(mine), "walkthrough:fixture:v0:at": "c1.s1"}
+        before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value))
+                         for key, value in {**older, **stay}.items())
+        page = self.open(before=before)
+        kept = page.evaluate("() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)]))")
+        self.assertEqual({key: value for key, value in kept.items() if not key.startswith("walkthrough:fixture:v2")}, stay)
+
+    def test_the_page_removes_older_entries_that_have_no_marks(self):
+        # An entry with no marks has no mark that the user can lose: the page removes it, and the place of its version.
+        # The place of a version with no entry for its marks also goes.
+        for text in ("not JSON", "[]", "null", "{}", "5", '"text"', None):
+            with self.subTest(text):
+                older = {"walkthrough:fixture:v0": "{}", "walkthrough:fixture:v0:at": "c9.s9", "walkthrough:fixture:v1:at": "c9.s9"}
+                if text is not None:
+                    older["walkthrough:fixture:v1"] = text
+                before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value)) for key, value in older.items())
+                page = self.open(before=before)
+                kept = page.evaluate("() => Object.keys(localStorage).filter(key => !key.startsWith('walkthrough:fixture:v2'))")
+                self.assertEqual(kept, [])
+
+    def test_an_older_entry_with_values_that_are_not_marks_stays(self):
+        # The entry of version 0 has IDs of items, and their values are not marks. It stays, and the page continues
+        # with the entry of version 1.
+        mine = {"c1.s1": {"mark": "ok", "note": "", "hash": self.item_hash("c1.s1")}}
+        entries = {"walkthrough:fixture:v0": json.dumps({"c1.s1": None, "c2.s1": 5}), "walkthrough:fixture:v1": json.dumps(mine)}
+        before = "".join("localStorage.setItem(%s, %s);\n" % (json.dumps(key), json.dumps(value)) for key, value in entries.items())
+        page = self.open(before=before)
+        kept = page.evaluate("() => Object.keys(localStorage).filter(key => !key.startsWith('walkthrough:fixture:v2'))")
+        self.assertEqual(kept, ["walkthrough:fixture:v0"])
+
+    def test_the_page_operates_when_the_browser_does_not_remove_the_older_marks(self):
+        broken = "Storage.prototype.removeItem = () => { throw new DOMException('denied', 'SecurityError'); };"
+        page = self.open(before=stored(1, {}) + broken)
+        self.assertEqual(self.current(page), "branch")
+        self.on(page, APPROVE, "c2.s1")
+        self.assertEqual(self.mark(page, "c2.s1")["mark"], "ok")
+        self.assertTrue(page.is_hidden("#store-warning"))
+
     def test_the_thread_and_the_options(self):
         page = self.open()
         item = ITEM % "c1.s1"

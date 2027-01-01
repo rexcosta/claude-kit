@@ -208,6 +208,10 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: Each prompt starts with the command of the skill. Without the plugin, Claude Code does not have this command. Thus, with `--ablation none`, `claude plugin eval` does not start Claude without the plugin. With `--no-publish`, the report stays on your computer, in the `plugins/walkthrough/evals/results` folder.
 
+   NOTE: `claude plugin eval` gives each test case limits for the files that the session can read. On a Mac, `/usr/bin/git` starts the git of the Command Line Tools, and it cannot start with these limits. Then the session cannot use git, and the plugin is not the cause. This was the result of one test case on 2026-12-31 with Claude Code 2.1.358. The documentation of the command tells that the session also cannot read the `~` folder, where `pip` installs `Playwright` for the user.
+
+   NOTE: A test case also operates in a session that has no such limits. The `place-files.sh` script of the test case makes its repository in the folder where you start the script. The `prompt.md` file of the test case has the prompt, after its first lines between `---`.
+
 9. Do a check of the plugin and of the marketplace:
 
    ```bash

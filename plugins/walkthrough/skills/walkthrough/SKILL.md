@@ -69,7 +69,7 @@ Then, in the turn that starts this skill, the approval of the user is not necess
    - If the user gives a different start, add `--base REVISION`.
    - If a review folder with the same name is there, the script stops. To make a second review of the same branch on the same day, add `--name NAME`. The name must not start with `.`, and it must not have spaces, `/`, `\`, or `..`.
    - The output is the path of the review folder. Merge commits do not get a section.
-   - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review.
+   - For a PR, get its state with `gh pr view NUMBER --json state`. If the state is `MERGED` or `CLOSED`, the alternatives cannot change the branch. They are only information for the user. Tell this to the user. Do not do `apply` or `reword` in this review. For such a PR, these two commands stop with an error.
 2. **Get the parts:** `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" parts FOLDER`
    - The output gives each section that has no steps, with its commit and its subject. Each file has its status (`A`, `M`, `D`, `T`, or `R`) and its number of parts. If all the sections have steps, the output is `All the sections have steps.`
    - Each part (`p1 at line 2: -1 +1 (line 2 after) in: def f1():`) is a group of changed lines. The removed lines start with `-`. The added lines have a number from 1, and then `+`.
@@ -382,6 +382,6 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" check FOLDER
 python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" FOLDER/review.html
 ```
 
-If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for two lines of `update` that are not errors.
+If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for three lines of the commands that are not errors.
 
 Do not correct the repository of the user to remove an error. These commands change the work of the user: `git stash`, `git checkout`, `git switch`, `git pull`, `git merge`, `git rebase`, and `git reset`. Use them only with the approval of the user.

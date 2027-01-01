@@ -17,6 +17,8 @@ FIND_RENAMES = ("--find-renames=50%", "-l1000")
 # a new path (R) has its old path and its new path. C (a copy) also has two paths, but no command asks for copies.
 _PATHS = {"A": 1, "D": 1, "M": 1, "T": 1, "R": 2}
 _ZERO = "0" * 40
+# The states of a PR that gh gives. The branch of a merged or closed PR gets no changes from a review.
+PR_STATES = ("OPEN", "CLOSED", "MERGED")
 
 
 class GitError(RuntimeError):
@@ -270,17 +272,35 @@ def is_clean(worktree: str) -> bool:
     return git(worktree, "status", "--porcelain", "--untracked-files=no").strip() == ""
 
 
-def pr_info(repo: str, number: int) -> Dict[str, str]:
-    """The head branch and the head commit of a PR, the commit of its base branch (base_oid, the baseRefOid of gh),
-    and the merge base of the two commits (base)."""
+def _gh_pr(repo: str, number: int, fields: str) -> Any:
+    """The JSON that `gh pr view` gives for `fields` of a PR. Raise GitError if gh does not give JSON: offline, or
+    when the user is not logged in, gh stops with an error."""
     try:
-        run = subprocess.run(["gh", "pr", "view", str(number), "--json", "headRefName,headRefOid,baseRefOid"],
+        run = subprocess.run(["gh", "pr", "view", str(number), "--json", fields],
                              cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
         raise GitError("cannot run gh: %s" % e)
     if run.returncode != 0:
         raise GitError("gh pr view %d failed: %s" % (number, run.stderr.decode("utf-8", "replace").strip()))
-    data = json.loads(run.stdout.decode("utf-8"))
+    try:
+        return json.loads(run.stdout.decode("utf-8"))
+    except ValueError:
+        raise GitError("gh pr view %d failed: its output is not JSON" % number)
+
+
+def pr_state(repo: str, number: int) -> str:
+    """The state of a PR, as gh gives it: OPEN, CLOSED, or MERGED."""
+    data = _gh_pr(repo, number, "state")
+    state = data.get("state") if isinstance(data, dict) else None
+    if state not in PR_STATES:  # a list is not in a tuple of strings, and it cannot be a key
+        raise GitError("gh pr view %d failed: its output has no state of the PR" % number)
+    return state
+
+
+def pr_info(repo: str, number: int) -> Dict[str, str]:
+    """The head branch and the head commit of a PR, the commit of its base branch (base_oid, the baseRefOid of gh),
+    and the merge base of the two commits (base)."""
+    data = _gh_pr(repo, number, "headRefName,headRefOid,baseRefOid")
     head, base = data["headRefOid"], data["baseRefOid"]
     if not (_has_commit(repo, head) and _has_commit(repo, base)):
         git(repo, "fetch", "--quiet", "origin")

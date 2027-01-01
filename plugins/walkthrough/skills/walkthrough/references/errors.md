@@ -1,6 +1,6 @@
 # The Errors of the Commands
 
-This file gives the steps for each error of the commands of the walkthrough skill. If a command cannot do its work, it stops with `Error: …`. Two lines of `update` in the table are not errors, but they also have steps.
+This file gives the steps for each error of the commands of the walkthrough skill. If a command cannot do its work, it stops with `Error: …`. Three lines in the table are not errors, but they also have steps.
 
 The step numbers in the table are the steps of the procedure in `SKILL.md`.
 
@@ -24,6 +24,8 @@ Do not correct the repository of the user to remove an error. These commands cha
 | `The local branch … is behind this review …` from `update` | Tell the user. Get the approval of the user before you use `git pull --ff-only` in the worktree of the branch. Then do `update` again. Do not use `git pull` without the approval of the user. |
 | The line `The local branch … is behind the PR. …` from `update` | This line is not an error: the review continues with the commits of the PR. Tell the user. Before the next `apply` or `reword`, get the approval of the user. Then use `git pull --ff-only` in the worktree of the branch. |
 | The line `PR … could not be read (…), so update used only the local branch.` from `update` | This line is not an error. The PR can have commits that `update` did not add. Tell the user. When `gh` operates again, do `update` again. |
+| `PR … is merged, so … does not change its branch.` or `PR … is closed, so … does not change its branch.` from `apply` or `reword` | Do not do `apply` or `reword` in this review. The alternatives are only information for the user (step 1). Tell the user that the selected alternatives do not change the branch. |
+| The line `PR … could not be read (…), so … did not get its state.` from `apply` or `reword` | This line is not an error. The command did its work, but it did not make sure that the PR is open. Tell the user. When `gh` operates again, get the state of the PR (step 1). |
 | `The option does not apply to the head any more` | Write new alternatives for the item (step 8). Then continue with the other `pick` lines. In step 10, tell the user to select an alternative again. |
 | `Check out BRANCH in a worktree first.` or `There is no local branch BRANCH.` | Tell the user. Check out the branch only with the approval of the user, for example with `gh pr checkout NUMBER`. |
 | `The branch was rewritten: … Start a new review.` | This error is only for a branch with different commits, for example after `git rebase` or `git commit --amend`. A branch that is only behind gives a different error. Tell the user. With the approval of the user, start a new review with `--name`. |

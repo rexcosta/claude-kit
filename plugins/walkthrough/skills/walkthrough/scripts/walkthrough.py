@@ -132,8 +132,11 @@ def cmd_update(args: argparse.Namespace) -> int:
 def cmd_apply(args: argparse.Namespace) -> int:
     folder = os.path.abspath(args.folder)
     review = review_file.load(folder)
-    paths = review_apply.apply_pick(review, review_file.repo_of(folder), args.id)
+    notes = []  # type: List[str]
+    paths = review_apply.apply_pick(review, review_file.repo_of(folder), args.id, notes)
     review_file.save(folder, review)
+    for line in notes:  # a PR that gh cannot read
+        print(line)
     print("Wrote option %d of %s into: %s. Commit these files, then run update."
           % (review["items"][args.id]["applied"]["option"], args.id, ", ".join(paths)))
     return 0

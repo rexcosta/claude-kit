@@ -6,19 +6,41 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from review_diff import EditError
 from review_file import ReviewError, _in_repo
-from review_git import (GitError, blob_at, git, git_bytes, is_branch_name, is_clean, option_result,
+from review_git import (GitError, blob_at, git, git_bytes, is_branch_name, is_clean, option_result, pr_state,
                         resolve, worktree_of)
 
 
-def apply_pick(review: Dict[str, Any], repo: str, item_id: str) -> List[str]:
+def _pr_lines(review: Dict[str, Any], repo: str, command: str) -> List[str]:
+    """For the review of a PR, before `command` (apply or reword) changes its branch: raise ReviewError if the PR is
+    merged or closed, because a change of the branch does not go into such a PR. If gh cannot give the state (offline,
+    or the user is not logged in), return one line that tells it: the command continues, as `update` does (N-2).
+    Return no line for an open PR, and for the review of a branch."""
+    number = review["branch"].get("pr")
+    if number is None:
+        return []
+    try:
+        state = pr_state(repo, number)
+    except GitError as e:
+        return ["PR %d could not be read (%s), so %s did not get its state." % (number, e, command)]
+    if state != "OPEN":
+        raise ReviewError("PR %d is %s, so %s does not change its branch." % (number, state.lower(), command))
+    return []
+
+
+def apply_pick(review: Dict[str, Any], repo: str, item_id: str, notes: Optional[List[str]] = None) -> List[str]:
     """Write the files of the picked option of a step item into the worktree of the branch. Return the paths.
-    Nothing is written if a check fails. The user commits the files, and `update` links the commit."""
+    Nothing is written if a check fails. The user commits the files, and `update` links the commit. For the review
+    of a PR, the command stops if the PR is merged or closed. If `notes` is a list, add the line of a PR that gh
+    cannot read to it."""
     item = review.get("items", {}).get(item_id, {})
     answers = [e for e in item.get("thread", []) if "answer" in e]
     if not answers or answers[-1]["answer"] != "pick":
         raise ReviewError("%s has no picked option" % item_id)
     if item_id == "branch" or "." not in item_id:
         raise ReviewError("%s is a commit message or the branch name: use reword" % item_id)
+    found = _pr_lines(review, repo, "apply")  # before the checks of the worktree: a merged PR needs no worktree
+    if notes is not None:
+        notes.extend(found)
     pick = answers[-1]
     picked = pick["picked"]
     branch = review["branch"]
@@ -140,7 +162,9 @@ def _sha_of(repo: str, name: str) -> Optional[str]:
 
 def reword(review: Dict[str, Any], repo: str) -> List[str]:
     """Make the picked commit messages and the picked branch name real: new commits with the same trees, and a
-    renamed branch. Nothing changes in git or in the review if a check fails. Nothing is pushed."""
+    renamed branch. Nothing changes in git or in the review if a check fails. Nothing is pushed. For the review of
+    a PR, the command stops if the PR is merged or closed, and the line of a PR that gh cannot read is its first
+    line."""
     branch = review["branch"]
     picked = {}  # type: Dict[str, str]
     for section in review["sections"]:
@@ -153,6 +177,7 @@ def reword(review: Dict[str, Any], repo: str) -> List[str]:
         new_name = name_pick["text"]
     if not picked and new_name is None:
         return ["Nothing to reword."]
+    lines = _pr_lines(review, repo, "reword")
     old_name = branch["name"]
     worktree = worktree_of(repo, old_name)
     if worktree is not None and not is_clean(worktree):
@@ -208,8 +233,7 @@ def reword(review: Dict[str, Any], repo: str) -> List[str]:
             git(repo, "branch", "-m", old_name, new_name)
         except GitError as e:
             _undo(repo, old_name, new_name, tip, new_tip, e)
-    lines = []  # type: List[str]  # the review changes only now, after every git step worked
-    for section in review["sections"]:
+    for section in review["sections"]:  # the review changes only now, after every git step worked
         old = section["commit"]
         if old in picked:
             review["items"][section["id"]]["applied"] = {"version": review["version"], "commit": new_of[old]}

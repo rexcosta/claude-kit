@@ -90,7 +90,9 @@ The scripts give these values to `git` and to `gh`. These programs read a value 
 
 The format tells which files and which parts the scripts give for a commit:
 
-- `3`: the rules of format `2`, and one more rule. The `.gitattributes` files of the commit where the review starts tell which text files get the summary `generated file`. Refer to "The Summary `generated file`".
+- `3`: the rules of format `2`, and two more rules:
+  - The `.gitattributes` files of the commit where the review starts tell which text files get the summary `generated file`. Refer to "The Summary `generated file`".
+  - The summary of a link or of a `submodule` that has only a new path has `no other changes` at its end. Examples are `symbolic link, no other changes` and `submodule 1a2b3c4, no other changes`. In the other formats, these summaries are `symbolic link` and `submodule 1a2b3c4 → 1a2b3c4`.
 - `2`: a file that a commit gives a new path is one file at its new path, with the status `R`. Its parts are the changes from the text at the previous path. The previous path is not a file of the section. Only the name of a file tells that it gets the summary `generated file`. The versions 0.1.8 to 0.1.11 of the plugin wrote this format.
 - `1`: a file that a commit gives a new path is two files. The previous path has all its lines as removed lines, and the new path has all its lines as added lines. Version 0.1.7 of the plugin and the lower versions wrote this format.
 

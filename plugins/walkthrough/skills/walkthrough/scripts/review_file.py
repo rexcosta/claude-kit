@@ -17,7 +17,8 @@ from review_git import (Commit, FileDiff, GitError, commit_files, commits, defau
 # - Format 1, a review of version 0.1.7 or earlier: a file that a commit gives a new path is a removed file and a new
 #   file. Only the name of a file tells that it is a generated file.
 # - Format 2, a review of the versions 0.1.8 to 0.1.11: such a file is one file (FileDiff.old_path).
-# - Format 3: the `.gitattributes` files of the base of the review also tell which files are generated files.
+# - Format 3: the `.gitattributes` files of the base of the review also tell which files are generated files. The
+#   summary of a link or of a submodule with only a new path tells that it has no other changes.
 FORMAT = 3
 REVIEWS_DIR = os.path.join("docs", "superpowers", "reviews")
 # A name of a review: one folder, and one word in the first line of the answers (m10)
@@ -149,7 +150,8 @@ def repo_of(folder: str) -> str:
 def section_files(review: Dict[str, Any], repo: str) -> Dict[str, Dict[str, FileDiff]]:
     """The files of the commit of each section, by path, with the rules of the format of the review (refer to
     FORMAT): from format 2, a file with a new path is one file at that path. From format 3, the `.gitattributes`
-    files of the base of the review tell which files are generated files."""
+    files of the base of the review tell which files are generated files, and a link or a submodule with only a new
+    path tells it in its summary."""
     number = review.get("format", 1)
     base = review["branch"]["base"] if number >= 3 else None
     found = {}  # type: Dict[str, Dict[str, FileDiff]]

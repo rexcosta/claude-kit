@@ -201,7 +201,8 @@ def commit_files(repo: str, parent: str, commit: str, renames: bool = False,
     changes from the text at the old path, and the old path is not a file of the commit. Without `renames`, it is
     two files: the old path with all its lines removed (D), and the new path with all its lines added (A).
     With `base`, the base commit of a review with format 3, the `.gitattributes` files of that commit tell which
-    text files are generated files (refer to `marked_generated`). The commits of the review cannot change them."""
+    text files are generated files (refer to `marked_generated`). The commits of the review cannot change them.
+    With `base`, the summary of a link or of a submodule that has only a new path also tells `no other changes`."""
     entries = sorted(_raw_entries(repo, parent, commit, renames), key=lambda e: e[0])
     marked = marked_generated(repo, base, [e[0] for e in entries]) if base else {}
     files = []  # type: List[FileDiff]
@@ -212,8 +213,11 @@ def commit_files(repo: str, parent: str, commit: str, renames: bool = False,
         def summary_file(summary: str) -> None:
             files.append(FileDiff(path, status, None, None, (Part(0, (), ()),), summary, mode, old_path))
 
+        moved = bool(base) and has_old and osha == nsha and om == nm  # only a new path, in a review with format 3
         if "120000" in (om, nm):
-            summary_file("symbolic link")
+            summary_file("symbolic link, no other changes" if moved else "symbolic link")
+        elif "160000" in (om, nm) and moved:
+            summary_file("submodule %s, no other changes" % nsha[:7])
         elif "160000" in (om, nm):
             summary_file("submodule %s → %s" % (osha[:7] if has_old else "none", nsha[:7] if has_new else "none"))
         elif has_old and has_new and osha == nsha:  # the same content: a new mode, or only a new path

@@ -421,6 +421,23 @@ class TestGeneratedFilesOfAReview(FixtureCase):
         self.assertEqual(self.generated(review, "c5"), {"yarn.lock", "kept/yarn.lock"})  # by their names
 
 
+class TestMovedLinksOfAReview(FixtureCase):
+    def test_only_a_review_with_format_3_tells_that_a_moved_link_has_no_other_changes(self):
+        # The summary is a part of the hash of a step. Thus, a review with format 1 or 2 keeps the summary of its
+        # version, and the approvals of its steps stay.
+        before, _ = fixture.add_moved_links(self.repo)
+        review = review_file.load(review_file.start(self.repo, branch="feature", base=before, name="links"))
+
+        def summaries():
+            files = review_file.section_files(review, self.repo)["c1"]
+            return files["links/link2"].summary, files["modules/module2"].summary
+
+        module = self.r["c4"][:7]
+        self.assertEqual(summaries(), ("symbolic link, no other changes", "submodule %s, no other changes" % module))
+        review["format"] = 2
+        self.assertEqual(summaries(), ("symbolic link", "submodule %s → %s" % (module, module)))
+
+
 class TestCheck(FixtureCase):
     def setUp(self):
         super().setUp()

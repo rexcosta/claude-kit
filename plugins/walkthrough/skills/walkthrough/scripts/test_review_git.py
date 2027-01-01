@@ -200,6 +200,28 @@ class TestTheSearchForNewPaths(FixtureCase):
             "plain.txt": ("T", None, "symbolic link", "100644 → 120000")})
         self.assertEqual({f.parts for f in files}, {(Part(0, (), ()),)})
 
+    def test_a_link_and_a_submodule_with_only_a_new_path_tell_it_in_a_review_with_format_3(self):
+        # Without these words, the user cannot know that the link goes to the same file, and that the submodule is at
+        # the same commit. plain.txt is a new link, not a link with a new path.
+        before, commit = fixture.add_moved_links(self.repo)
+        files = review_git.commit_files(self.repo, before, commit, renames=True, base=before)
+        self.assertEqual({f.path: (f.status, f.old_path, f.summary, f.mode) for f in files}, {
+            "links/link2": ("R", "link", "symbolic link, no other changes", None),
+            "modules/module2": ("R", "module", "submodule %s, no other changes" % self.r["c4"][:7], None),
+            "plain.txt": ("T", None, "symbolic link", "100644 → 120000")})
+
+    def test_a_file_that_becomes_a_link_with_the_same_bytes_has_an_other_change(self):
+        # git keeps a link as its target text. Thus, a file with the text `app.py` and a link to app.py are the same
+        # bytes for git, and only the mode is different. The summary must not tell `no other changes`.
+        fixture._write(self.repo, "pointer", b"app.py")
+        before = fixture._commit(self.repo, "Add a file with the name of a file as its text")
+        os.remove(os.path.join(self.repo, "pointer"))
+        os.symlink("app.py", os.path.join(self.repo, "pointer"))
+        commit = fixture._commit(self.repo, "Make the file a link")
+        files = review_git.commit_files(self.repo, before, commit, renames=True, base=before)
+        self.assertEqual([(f.path, f.status, f.summary, f.mode) for f in files],
+                         [("pointer", "T", "symbolic link", "100644 → 120000")])
+
 
 class TestGeneratedFiles(FixtureCase):
     """The generated files of a review with format 3. The `.gitattributes` files of the base of the review tell it

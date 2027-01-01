@@ -15,7 +15,7 @@ from unittest import mock
 import fixture
 import review_file
 from review_diff import diff_parts, lines
-from review_git import FileDiff, GitError
+from review_git import NOT_COMPARED, FileDiff, GitError
 
 
 class FixtureCase(unittest.TestCase):
@@ -436,6 +436,52 @@ class TestMovedLinksOfAReview(FixtureCase):
         self.assertEqual(summaries(), ("symbolic link, no other changes", "submodule %s, no other changes" % module))
         review["format"] = 2
         self.assertEqual(summaries(), ("symbolic link", "submodule %s → %s" % (module, module)))
+
+
+class TestNotesOfGit(FixtureCase):
+    """git gives a warning, and no error, for a commit that adds and removes too many files. `parts`, `check`, and
+    `build` show it, because the files of that commit are different from the files of a commit below the limit."""
+
+    def setUp(self):
+        super().setUp()
+        before, _ = fixture.add_half_changed(self.repo)
+        fixture._write(self.repo, "later.txt", b"later\n")
+        fixture._commit(self.repo, "Add a file after the files with a new path")
+        self.folder = review_file.start(self.repo, branch="feature", base=before, name="many")
+        self.review = review_file.load(self.folder)
+        self.commits = review_file.section_commits(self.review, self.repo)
+
+    def files(self, limit):
+        notes = {}
+        with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", limit)):
+            return review_file.section_files(self.review, self.repo, notes), notes
+
+    def test_the_note_is_for_the_section_of_the_commit(self):
+        files, notes = self.files("-l1")
+        self.assertEqual(notes, {"c1": [NOT_COMPARED]})
+        self.assertEqual(sorted(files["c1"]), ["least.txt", "least2.txt", "most.txt", "most2.txt"])
+        self.assertEqual(self.files("-l1000")[1], {})
+        with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", "-l1")):
+            self.assertEqual(review_file.section_files(self.review, self.repo), files)  # the notes are optional
+
+    def test_parts_shows_the_note_below_the_line_of_the_section(self):
+        files, notes = self.files("-l1")
+        listing = review_file.parts_listing(self.review, files, self.commits, notes=notes)
+        subject = "Give a new path to two files with many different lines"
+        self.assertIn("c1 %s %s\n  note: %s\n  least.txt (D, 1 part)\n" % (self.review["sections"][0]["commit"][:7], subject, NOT_COMPARED),
+                      listing)
+        self.assertEqual(listing.count("note: "), 1)
+        self.assertNotIn("note: ", review_file.parts_listing(self.review, files, self.commits))
+
+    def test_check_gives_the_note_as_a_warning(self):
+        files, notes = self.files("-l1")
+        for section in self.review["sections"]:
+            paths = sorted(files[section["id"]])
+            section["steps"] = [{"id": "%s.s%d" % (section["id"], n), "file": path, "parts": ["p1"], "text": "Step."}
+                                for n, path in enumerate(paths, 1)]
+            section["next"] = len(paths) + 1
+        self.assertEqual(review_file.check(self.review, files, self.repo, notes), ([], ["c1: " + NOT_COMPARED]))
+        self.assertEqual(review_file.check(self.review, files, self.repo), ([], []))
 
 
 class TestCheck(FixtureCase):

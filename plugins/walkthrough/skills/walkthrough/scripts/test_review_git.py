@@ -160,7 +160,8 @@ class TestRenamedFiles(FixtureCase):
                           ("an entry with four values", b":100644 100644 " + b"1" * 40 + b" M\x00a.txt\x00"),
                           ("an entry with no status", entry.replace(b" M\x00", b" \x00") + b"a.txt\x00"),
                           ("text after the last path", entry + b"a.txt\x00more")):
-            with self.subTest(name), mock.patch.object(review_git, "git_bytes", return_value=out):
+            done = subprocess.CompletedProcess([], 0, out, b"")
+            with self.subTest(name), mock.patch.object(review_git, "_done", return_value=done):
                 with self.assertRaisesRegex(review_git.GitError, "^git diff-tree gave an entry that the scripts cannot read"):
                     review_git.commit_files(self.repo, self.before, self.commit, renames=True)
 
@@ -175,20 +176,51 @@ class TestTheSearchForNewPaths(FixtureCase):
             "most2.txt": ("R", "most.txt"), "least.txt": ("D", None), "least2.txt": ("A", None)})
         self.assertEqual([len(part.new) for part in files[-1].parts], [19])  # most2.txt: only its different lines
 
+    def test_the_scripts_keep_the_warning_of_git_about_too_many_files(self):
+        # Two removed files and two new files, with a limit of one file: git compares no texts. Then most2.txt is a
+        # new file, and not the new path of most.txt. git gives a warning and no error.
+        before, commit = fixture.add_half_changed(self.repo)
+        notes = []
+        with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", "-l1")):
+            files = review_git.commit_files(self.repo, before, commit, renames=True, notes=notes)
+            self.assertEqual({f.path: f.status for f in files},
+                             {"most.txt": "D", "most2.txt": "A", "least.txt": "D", "least2.txt": "A"})
+            self.assertEqual(notes, [review_git.NOT_COMPARED])
+            review_git.commit_files(self.repo, before, commit, renames=True)  # a list for the notes is optional
+            without = []
+            review_git.commit_files(self.repo, before, commit, renames=False, notes=without)
+            self.assertEqual(without, [], "with no search for new paths, git compares no texts and gives no warning")
+        review_git.commit_files(self.repo, before, commit, renames=True, notes=without)
+        self.assertEqual(without, [], "the limit of the scripts is 1000 files")
+        self.assertIn("too many files", review_git.NOT_COMPARED)
+
+    def test_git_gives_its_warning_in_english(self):
+        # A git with translations writes the warning in the language of the user. The scripts find the warning by
+        # its English text. Thus, diff-tree gets LC_ALL=C.
+        before, commit = fixture.add_half_changed(self.repo)
+        with mock.patch("review_git._run", wraps=review_git._run) as run:
+            review_git.commit_files(self.repo, before, commit, renames=True)
+        diff_tree = [call for call in run.call_args_list if call.args[1][0] == "diff-tree"]
+        self.assertEqual([call.kwargs.get("env") for call in diff_tree], [{"LC_ALL": "C"}])
+
     def test_git_compares_the_texts_of_1000_files_with_1000_files_and_not_of_more(self):
         # commit_files reads the text of each file, which is slow for 2000 files. Thus this test reads the entries.
         before, at_limit, above = fixture.add_many_renames(self.repo, 1000)
 
+        notes = []
+
         def entries(commit):
-            found = review_git._raw_entries(self.repo, before, commit, True)
+            found = review_git._raw_entries(self.repo, before, commit, True, notes)
             return collections.Counter(e[1] for e in found), {e[0]: e[6] for e in found if e[1] == "R"}
 
         self.assertEqual(entries(at_limit)[0], {"R": 1002})
+        self.assertEqual(notes, [])
         # Above the limit, git compares no texts, and gives a warning but no error. A file that keeps its text has a
         # new path. Each other file is a removed file and a new file, as in a review with format 1.
         statuses, old_paths = entries(above)
         self.assertEqual(statuses, {"R": 2, "A": 1001, "D": 1001})
         self.assertEqual(old_paths, {"more/g0000.txt": "many/f0000.txt", "more/g0001.txt": "many/f0001.txt"})
+        self.assertEqual(notes, [review_git.NOT_COMPARED])
 
     def test_a_link_and_a_submodule_with_a_new_path_and_a_file_that_becomes_a_link(self):
         before, commit = fixture.add_moved_links(self.repo)

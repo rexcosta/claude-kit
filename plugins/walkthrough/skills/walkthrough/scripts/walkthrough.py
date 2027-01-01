@@ -34,8 +34,9 @@ def cmd_parts(args: argparse.Namespace) -> int:
     folder = os.path.abspath(args.folder)
     review = review_file.load(folder)
     repo = review_file.repo_of(folder)
-    files = review_file.section_files(review, repo)
-    sys.stdout.write(review_file.parts_listing(review, files, review_file.section_commits(review, repo), args.ids))
+    notes = {}  # type: Dict[str, List[str]]
+    files = review_file.section_files(review, repo, notes)
+    sys.stdout.write(review_file.parts_listing(review, files, review_file.section_commits(review, repo), args.ids, notes))
     return 0
 
 
@@ -43,7 +44,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     folder = os.path.abspath(args.folder)
     review = review_file.load(folder)
     repo = review_file.repo_of(folder)
-    errors, warnings = review_file.check(review, review_file.section_files(review, repo), repo)
+    notes = {}  # type: Dict[str, List[str]]
+    errors, warnings = review_file.check(review, review_file.section_files(review, repo, notes), repo, notes)
     for line in errors:
         print("error: " + line)
     for line in warnings:

@@ -256,5 +256,39 @@ class TestCommandLine(unittest.TestCase):
             self.assertTrue(missing.stderr.startswith("Error: Cannot read "), missing.stderr)
 
 
+class TestNotesOfGit(unittest.TestCase):
+    def test_parts_check_and_build_show_the_warning_of_git_about_too_many_files(self):
+        # The limit of the scripts is 1000 files, and a commit with so many files is slow. Thus, this test gives the
+        # commands a limit of one file, in the same process.
+        import contextlib
+        import io
+        from unittest import mock
+        import walkthrough
+        from review_git import NOT_COMPARED
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = fixture.make_repo(os.path.realpath(tmp))["repo"]
+            before, _ = fixture.add_half_changed(repo)
+            folder = review_file.start(repo, branch="feature", base=before, name="many")
+
+            def command(*args):
+                out = io.StringIO()
+                with mock.patch("review_git.FIND_RENAMES", ("--find-renames=50%", "-l1")), contextlib.redirect_stdout(out):
+                    code = walkthrough.main(list(args))
+                return code, out.getvalue()
+
+            code, parts = command("parts", folder)
+            self.assertEqual(code, 0)
+            self.assertIn("\n  note: %s\n  least.txt (D, 1 part)\n" % NOT_COMPARED, parts)
+            steps = os.path.join(folder, "steps-c1.json")
+            with open(steps, "w", encoding="utf-8") as f:
+                json.dump({"c1": [{"file": path, "parts": ["p1"], "text": "Step."}
+                                  for path in ("least.txt", "least2.txt", "most.txt", "most2.txt")]}, f)
+            self.assertEqual(command("steps", folder, steps)[0], 0)
+            self.assertEqual(command("check", folder), (0, "warning: c1: %s\n0 errors, 1 warning\n" % NOT_COMPARED))
+            code, built = command("build", folder)
+            self.assertEqual(code, 0)
+            self.assertIn("warning: c1: %s\n" % NOT_COMPARED, built)
+
+
 if __name__ == "__main__":
     unittest.main()

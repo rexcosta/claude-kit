@@ -296,8 +296,9 @@ def build(folder: str, warnings: Optional[List[str]] = None) -> Tuple[str, int]:
     repo = review_file.repo_of(folder)
     review_file.assign_ids(review)
     review_file.save(folder, review)
-    files = review_file.section_files(review, repo)
-    errors, found = review_file.check(review, files, repo)
+    notes = {}  # type: Dict[str, List[str]]
+    files = review_file.section_files(review, repo, notes)
+    errors, found = review_file.check(review, files, repo, notes)
     if errors:
         raise ReviewError("\n".join(errors))
     if warnings is not None:

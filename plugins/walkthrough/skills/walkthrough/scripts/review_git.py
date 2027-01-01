@@ -20,6 +20,12 @@ FIND_RENAMES = ("--find-renames=50%", "-l1000")
 # a new path (R) has its old path and its new path. C (a copy) also has two paths, but no command asks for copies.
 _PATHS = {"A": 1, "D": 1, "M": 1, "T": 1, "R": 2}
 _ZERO = "0" * 40
+# What `parts`, `check`, and `build` tell for a commit when git gave its warning about too many files (_SKIPPED)
+NOT_COMPARED = ("git did not compare the texts of the files of this commit, because the commit adds and removes too "
+                "many files. A file with a new path and a different text shows as a removed file and a new file.")
+# A part of that warning of git: "exhaustive rename detection was skipped due to too many files." An older git wrote
+# "inexact" as the first word. The warning is in English only with LC_ALL=C.
+_SKIPPED = b"rename detection was skipped"
 # The states of a PR that gh gives. The branch of a merged or closed PR gets no changes from a review.
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
 
@@ -59,19 +65,22 @@ def _run(repo: str, args: Tuple[str, ...], data: Optional[bytes] = None,
         raise GitError("cannot run git: %s" % e)
 
 
-def git_bytes(repo: str, *args: str, env: Optional[Mapping[str, str]] = None) -> bytes:
-    run = _run(repo, args, env=env)
+def _done(repo: str, args: Tuple[str, ...], data: Optional[bytes] = None,
+          env: Optional[Mapping[str, str]] = None) -> "subprocess.CompletedProcess[bytes]":
+    """Run git, and raise GitError with the message of git if its exit code is not 0."""
+    run = _run(repo, args, data, env=env)
     if run.returncode != 0:
         raise GitError("git %s failed: %s" % (" ".join(args), run.stderr.decode("utf-8", "replace").strip()))
-    return run.stdout
+    return run
+
+
+def git_bytes(repo: str, *args: str, env: Optional[Mapping[str, str]] = None) -> bytes:
+    return _done(repo, args, env=env).stdout
 
 
 def git(repo: str, *args: str, data: Optional[bytes] = None, env: Optional[Mapping[str, str]] = None) -> str:
     """Run git in `repo`; return stdout as text (the newline at the end stays). `env` is added to the environment."""
-    run = _run(repo, args, data, env=env)
-    if run.returncode != 0:
-        raise GitError("git %s failed: %s" % (" ".join(args), run.stderr.decode("utf-8", "replace").strip()))
-    return run.stdout.decode("utf-8", "replace")
+    return _done(repo, args, data, env).stdout.decode("utf-8", "replace")
 
 
 def _ok(repo: str, *args: str, literal: bool = True) -> bool:
@@ -127,13 +136,18 @@ def blob_at(repo: str, rev: str, path: str) -> Optional[bytes]:
     return run.stdout if run.returncode == 0 else None
 
 
-def _raw_entries(repo: str, parent: str, commit: str,
-                 renames: bool) -> List[Tuple[str, str, str, str, str, str, Optional[str]]]:
+def _raw_entries(repo: str, parent: str, commit: str, renames: bool,
+                 notes: Optional[List[str]] = None) -> List[Tuple[str, str, str, str, str, str, Optional[str]]]:
     """The entries of diff-tree: (path, status, old mode, new mode, old sha, new sha, old path). The old path is
     None, but not for a file with a new path (status R), which diff-tree gives only with `renames`.
-    Raise GitError for an entry with a status that is not in _PATHS, or with no paths."""
+    Raise GitError for an entry with a status that is not in _PATHS, or with no paths.
+    If `notes` is a list, add NOT_COMPARED to it when git gave its warning about too many files: above the limit of
+    FIND_RENAMES, git compares no texts, and gives only the files that keep all their text as files with a new path."""
     find = FIND_RENAMES if renames else ("--no-renames",)
-    out = git_bytes(repo, "diff-tree", "-r", "-z", *find, "--raw", parent, commit).decode("utf-8", "replace")
+    run = _done(repo, ("diff-tree", "-r", "-z", *find, "--raw", parent, commit), env={"LC_ALL": "C"})
+    if notes is not None and _SKIPPED in run.stderr:
+        notes.append(NOT_COMPARED)
+    out = run.stdout.decode("utf-8", "replace")
     fields = out.split("\x00")
     if fields[-1] == "":  # a NUL ends each field
         fields.pop()
@@ -194,16 +208,17 @@ def marked_generated(repo: str, source: str, paths: Sequence[str]) -> Dict[str, 
     return found
 
 
-def commit_files(repo: str, parent: str, commit: str, renames: bool = False,
-                 base: Optional[str] = None) -> List[FileDiff]:
+def commit_files(repo: str, parent: str, commit: str, renames: bool = False, base: Optional[str] = None,
+                 notes: Optional[List[str]] = None) -> List[FileDiff]:
     """The files that `commit` changes from `parent`, sorted by path, with parts or a summary.
     With `renames`, a file that git finds at a new path is one file (status R, with `old_path`): its parts are the
     changes from the text at the old path, and the old path is not a file of the commit. Without `renames`, it is
     two files: the old path with all its lines removed (D), and the new path with all its lines added (A).
     With `base`, the base commit of a review with format 3, the `.gitattributes` files of that commit tell which
     text files are generated files (refer to `marked_generated`). The commits of the review cannot change them.
-    With `base`, the summary of a link or of a submodule that has only a new path also tells `no other changes`."""
-    entries = sorted(_raw_entries(repo, parent, commit, renames), key=lambda e: e[0])
+    With `base`, the summary of a link or of a submodule that has only a new path also tells `no other changes`.
+    If `notes` is a list, add the notes about the files of the commit to it (refer to `_raw_entries`)."""
+    entries = sorted(_raw_entries(repo, parent, commit, renames, notes), key=lambda e: e[0])
     marked = marked_generated(repo, base, [e[0] for e in entries]) if base else {}
     files = []  # type: List[FileDiff]
     for path, status, om, nm, osha, nsha, old_path in entries:

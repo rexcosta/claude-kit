@@ -384,6 +384,6 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" check FOLDER
 python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" FOLDER/review.html
 ```
 
-If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for three lines of the commands that are not errors.
+If a command cannot do its work, it stops with `Error: …`. Then read `references/errors.md` before you continue. It gives the steps for each error, and for some lines of the commands that are not errors.
 
 Do not correct the repository of the user to remove an error. These commands change the work of the user: `git stash`, `git checkout`, `git switch`, `git pull`, `git merge`, `git rebase`, and `git reset`. Use them only with the approval of the user.

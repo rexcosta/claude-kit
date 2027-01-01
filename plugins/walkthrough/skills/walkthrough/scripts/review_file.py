@@ -147,18 +147,24 @@ def repo_of(folder: str) -> str:
     return toplevel(folder)
 
 
-def section_files(review: Dict[str, Any], repo: str) -> Dict[str, Dict[str, FileDiff]]:
+def section_files(review: Dict[str, Any], repo: str,
+                  notes: Optional[Dict[str, List[str]]] = None) -> Dict[str, Dict[str, FileDiff]]:
     """The files of the commit of each section, by path, with the rules of the format of the review (refer to
     FORMAT): from format 2, a file with a new path is one file at that path. From format 3, the `.gitattributes`
     files of the base of the review tell which files are generated files, and a link or a submodule with only a new
-    path tells it in its summary."""
+    path tells it in its summary.
+    If `notes` is a dict, add the notes of git about the files of a commit to it, by the ID of the section (refer
+    to NOT_COMPARED of review_git.py)."""
     number = review.get("format", 1)
     base = review["branch"]["base"] if number >= 3 else None
     found = {}  # type: Dict[str, Dict[str, FileDiff]]
     for section in review["sections"]:
         sha = section["commit"]
         parent = git(repo, "rev-parse", sha + "^1").strip()
-        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, number >= 2, base)}
+        lines_ = []  # type: List[str]
+        found[section["id"]] = {f.path: f for f in commit_files(repo, parent, sha, number >= 2, base, lines_)}
+        if notes is not None and lines_:
+            notes[section["id"]] = lines_
     return found
 
 
@@ -209,8 +215,10 @@ def part_context(path: str, after: List[str], start: int, part: Any) -> Optional
     return None
 
 
-def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
-                  commits: Dict[str, Commit], ids: Sequence[str] = ()) -> str:
+def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], commits: Dict[str, Commit],
+                  ids: Sequence[str] = (), notes: Optional[Dict[str, List[str]]] = None) -> str:
+    """The text of `parts`: the files and the parts of each section that has no steps, or of the sections `ids`.
+    `notes` are the notes of `section_files`: each is one line below the line of its section."""
     by_id = {s["id"]: s for s in review["sections"]}
     if not ids:
         ids = [s["id"] for s in review["sections"] if not s["steps"]]
@@ -221,6 +229,7 @@ def parts_listing(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],
         if sid not in by_id:
             raise ReviewError("There is no section %s." % sid)
         out.append("%s %s %s" % (sid, by_id[sid]["commit"][:7], commits[sid].subject))
+        out.extend("  note: " + line for line in (notes or {}).get(sid, ()))
         for path, f in files[sid].items():
             n = len(f.parts)
             mode = f.mode if f.mode and not (f.summary or "").startswith("mode ") else None  # not two times for a mode change
@@ -418,11 +427,14 @@ def _entry_errors(review: Dict[str, Any], repo: str, item_id: str, kind: Optiona
     return errors, warnings
 
 
-def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str) -> Tuple[List[str], List[str]]:
-    """Check the cut of a review, and the entries of Claude at the current version. Return (errors, warnings)."""
+def check(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]], repo: str,
+          notes: Optional[Dict[str, List[str]]] = None) -> Tuple[List[str], List[str]]:
+    """Check the cut of a review, and the entries of Claude at the current version. Return (errors, warnings).
+    The notes of `section_files` are the last warnings."""
     errors, warnings = check_cut(review, files)
     more_errors, more_warnings = check_entries(review, repo)
-    return errors + more_errors, warnings + more_warnings
+    of_git = ["%s: %s" % (sid, line) for sid, found in (notes or {}).items() for line in found]
+    return errors + more_errors, warnings + more_warnings + of_git
 
 
 def check_cut(review: Dict[str, Any], files: Dict[str, Dict[str, FileDiff]],

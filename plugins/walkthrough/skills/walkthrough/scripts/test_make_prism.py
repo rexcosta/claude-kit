@@ -115,11 +115,18 @@ class MakePrismTest(unittest.TestCase):
         text = read(make_prism.ASSET)
         self.assertTrue(text.startswith("/*! Prism 1.30.0"))
         for words in ("sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw==",
-                      "core, markup, css, clike, javascript, c, cpp, csharp, java, kotlin, swift, ruby, markup-templating, "
-                      "php, python, markdown, json, typescript, jsx, tsx, yaml, bash.",
+                      "The files components/prism-<part>.min.js, without changes, in this sequence:\n    %s.\n" % ", ".join(make_prism.PARTS),
                       "Copyright (c) 2012 Lea Verou"):
             self.assertIn(words, text)
         self.assertGreater(len(text), 65000)
+
+    def test_the_yaml_part_is_before_the_markdown_part(self):
+        # The Markdown part makes its rule for the YAML at the start of a file when it loads, from the YAML rules
+        # that are there at that time. With the YAML part after it, that YAML had no colors.
+        parts = make_prism.PARTS
+        self.assertLess(parts.index("yaml"), parts.index("markdown"))
+        text = read(make_prism.ASSET)
+        self.assertLess(text.index(".languages.yaml="), text.index(".languages.markdown="))
 
     @unittest.skipUnless(os.environ.get("PRISM_TGZ"), "PRISM_TGZ is not set")
     def test_the_asset_is_the_output_of_make(self):

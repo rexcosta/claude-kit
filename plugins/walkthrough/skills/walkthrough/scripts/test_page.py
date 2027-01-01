@@ -276,6 +276,35 @@ def make_color_page(tmp):
     return review_page.build(folder)[0]
 
 
+# The files of the fifth commit of the page of MoreColorTest (make_more_color_page)
+MORE_COLOR_FILES = {
+    "conf.yml": b'name: demo\nempty: null\nflag: true\ncount: 3\ntext: "a string"\n',
+    "data.json": b'{"name": "demo", "none": null}\n',
+    "front.md": b"---\ntitle: A page\ndraft: true\n---\n\n# Title\n",
+    "page.phtml": b'<p class="x">if and else are words here</p>\n<?php if ($a): ?>\n<b>yes</b>\n<?php endif; ?>\n',
+    "plain.php": b"<?php\nclass A {\n    public function f() { return 1; }\n}\n",
+    "view.jsx": b'function App() {\n  return <div className="a">if this is text, return the new class</div>;\n}\n',
+}
+
+
+def make_more_color_page(tmp):
+    """The fixture review with a fifth commit that adds MORE_COLOR_FILES: section c5, with one step for each file in
+    the sequence of their sorted names (conf.yml c5.s1, data.json c5.s2, front.md c5.s3, page.phtml c5.s4,
+    plain.php c5.s5, view.jsx c5.s6). Return the built page."""
+    shas, folder = fixture.make_review(tmp)
+    for path, data in MORE_COLOR_FILES.items():
+        with open(os.path.join(shas["repo"], path), "wb") as f:
+            f.write(data)
+    fixture.run_git(shas["repo"], "add", "-A")
+    fixture.run_git(shas["repo"], "commit", "--quiet", "-m", "Add more files for the colors")
+    review = review_file.load(folder)
+    review_file.update(review, shas["repo"])
+    review["sections"][4].update(steps=[{"id": "c5.s%d" % n, "file": path, "parts": ["p1"], "text": "Step c5.s%d." % n}
+                                        for n, path in enumerate(sorted(MORE_COLOR_FILES), 1)], next=len(MORE_COLOR_FILES) + 1)
+    review_file.save(folder, review)
+    return review_page.build(folder)[0]
+
+
 def css_variables(template, dark):
     """The colors "#rrggbb" of the CSS variables of the light :root (or of the dark :root) of the template."""
     if dark:
@@ -1372,6 +1401,46 @@ class ColorTest(PageTest):
         self.show(page, "c1.s2")
         self.assertEqual(page.evaluate(PANEL)["src"], self.rebuilt("c1.s2"))
         self.assertEqual(page.locator(SPANS).count(), 0)
+
+
+class MoreColorTest(PageTest):
+    """The colors of YAML, of the YAML at the start of a Markdown file, of JSX, and of PHP in HTML: the page of
+    make_more_color_page (cls.more_path)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.more_path = make_more_color_page(os.path.realpath(tmp.name))
+
+    def words(self, page, n, name):
+        """The texts of the pieces of row n (from 1) that have the class `name`."""
+        return [text for names, text in page.evaluate(PIECES, n) if name in names.split()]
+
+    def test_the_yaml_at_the_start_of_a_markdown_file_has_colors(self):
+        # Prism makes the rule for this part of Markdown from its YAML rules, when the Markdown part loads. Thus, the
+        # YAML part of assets/prism.js must be before the Markdown part.
+        page = self.open(self.more_path)
+        self.show(page, "c5.s3")
+        self.assertEqual([self.words(page, 2, "t-key"), self.words(page, 3, "t-key")], [["title"], ["draft"]])
+        self.assertEqual(self.words(page, 3, "t-boolean"), ["true"])
+        self.assertEqual("".join(text for names, text in page.evaluate(PIECES, 6) if names == "t-title t-important"), "# Title")
+        self.assertEqual([shown(line) for line in MORE_COLOR_FILES["front.md"].decode().split("\n")[:-1]],
+                         page.locator("#code-lines .ln .src").all_text_contents())
+
+    def test_a_php_file_with_no_html_keeps_its_colors(self):
+        page = self.open(self.more_path)
+        self.show(page, "c5.s5")
+        self.assertEqual(self.words(page, 2, "t-keyword"), ["class"])
+        self.assertEqual(self.words(page, 2, "t-class-name"), ["A"])
+        self.assertEqual((self.words(page, 3, "t-keyword"), self.words(page, 3, "t-number")), (["public", "function", "return"], ["1"]))
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-keyword"), "rgb(207, 34, 46)")
+
+    def test_check_page_on_the_page_with_these_files(self):
+        result = subprocess.run([sys.executable, CHECK_PAGE, self.more_path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"^22 steps match\. No script errors\. No network requests\.")
 
 
 class MarkTest(PageTest):

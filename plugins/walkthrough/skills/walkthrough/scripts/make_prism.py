@@ -21,9 +21,10 @@ from typing import List, Optional, Sequence
 
 VERSION = "1.30.0"
 INTEGRITY = "sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw=="
-# Each part after the parts that it needs (components.json of the package).
+# Each part after the parts that it needs (components.json of the package). yaml is before markdown: when the Markdown
+# part loads, it makes its rule for the YAML at the start of a file from the YAML rules, if they are there.
 PARTS = ("core", "markup", "css", "clike", "javascript", "c", "cpp", "csharp", "java", "kotlin", "swift", "ruby",
-         "markup-templating", "php", "python", "markdown", "json", "typescript", "jsx", "tsx", "yaml", "bash")
+         "markup-templating", "php", "python", "yaml", "markdown", "json", "typescript", "jsx", "tsx", "bash")
 ASSET = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "prism.js")
 
 HEADER = """/*! Prism {version}: made by make_prism.py from the npm package prismjs {version}

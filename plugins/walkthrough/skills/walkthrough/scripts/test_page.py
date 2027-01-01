@@ -1476,6 +1476,19 @@ class MoreColorTest(PageTest):
         self.assertEqual([shown(line) for line in MORE_COLOR_FILES["front.md"].decode().split("\n")[:-1]],
                          page.locator("#code-lines .ln .src").all_text_contents())
 
+    def test_a_yaml_key_and_null_do_not_have_the_color_of_a_keyword(self):
+        # A key had the red of a keyword for each line of a YAML file. A key has the color of a tag, as a property of
+        # CSS and of JSON. `null` has the color of a constant, as `true` and a number.
+        for scheme, tag, constant in (("light", "rgb(17, 99, 41)", "rgb(5, 80, 174)"), ("dark", "rgb(126, 231, 135)", "rgb(121, 192, 255)")):
+            with self.subTest(scheme):
+                page = self.open(self.more_path, color_scheme=scheme)
+                self.show(page, "c5.s1")
+                self.assertEqual(self.words(page, 1, "t-key"), ["name"])
+                colors = [page.evaluate(COLOR, "#code-lines " + selector) for selector in (".t-key", ".t-null", ".t-boolean", ".t-number")]
+                self.assertEqual(colors, [tag, constant, constant, constant])
+                self.show(page, "c5.s2")
+                self.assertEqual((self.words(page, 1, "t-null"), page.evaluate(COLOR, "#code-lines .t-null")), (["null"], constant))
+
     def test_the_text_in_a_jsx_element_has_no_colors(self):
         # Without the two hooks of Prism for the pieces, the words of the text had the colors of JavaScript.
         page = self.open(self.more_path)

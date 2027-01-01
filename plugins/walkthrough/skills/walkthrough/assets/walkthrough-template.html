@@ -455,7 +455,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   const items = [];          // {id, kind, item, section, el, buttons (by name), note, submits, picks, option}, in page order
   const itemById = new Map();
 
-  // An entry of the thread (Shared Formats D) as one line: who said it in which version, then what.
+  // An entry of the thread as one line: who said it in which version, then what.
   function said(entry) {
     const line = make("p", "entry"), v = `(v${entry.version})`;
     line.dataset.who = entry.who;
@@ -1198,7 +1198,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   }
 
   // The marks that the browser keeps. A mark for other code (another hash) is dropped, and so is a pick of an
-  // option that the item does not have, or of an option that changed (another optionHash, or none: R15).
+  // option that the item does not have, or of an option that changed (another optionHash, or none).
   function loadMarks() {
     let saved = null;
     try {
@@ -1276,7 +1276,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 
   // A click on Pick option N: the pick replaces Approve and Disapprove, and goes to the next item, as an Approve.
   // A second click on the pressed pick removes the mark, and the item stays. The pick keeps the hash of its
-  // option, so that a pick of an option that changed is dropped at load (R15).
+  // option, so that a pick of an option that changed is dropped at load.
   function togglePick(entry, n) {
     const mark = marks[entry.id];
     if (mark && mark.mark === "pick" && mark.option === n) return setMark(entry, null);
@@ -1331,7 +1331,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     if (keys.open && !keys.contains(event.target)) keys.open = false;
   });
 
-  /* ---- Send: the answers text (Shared Formats C), copied for Claude Code ---- */
+  /* ---- Send: the answers text, copied for Claude Code ---- */
 
   // A note on one line: CR LF and CR become LF, then "\" becomes "\\" and LF becomes "\n". Spaces at the ends go.
   const oneLine = note => note.trim().replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
@@ -1358,7 +1358,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       else if (kind === "pick") pick.push(`pick ${id} ${mark.option}`);
     }
     // The first line ends with the token of this build of the version, and with the check value of the other lines:
-    // the script refuses answers from another build (R16), and answers with other lines.
+    // the script refuses answers from another build, and answers with other lines.
     const lines = [...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick];
     const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? ` ${data.build} ${checkValue(lines)}` : "");
     return [first, ...lines].join("\n") + "\n";
@@ -1402,7 +1402,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   loadMarks();
   placePanel();
   // The item that the reader looked at before a refresh. Else the first item that is not approved, with the marks
-  // of this version (R14).
+  // of this version.
   setCurrent(loadPlace() || (items.find(entry => stateOf(entry) !== "approved") || items[0]).id);
 })();
 </script>

@@ -116,7 +116,7 @@ class TestApply(ApplyCase):
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.repo), "outside.txt")))
 
     def test_apply_refuses_a_link_into_the_git_folder(self):
-        # m7: a tracked link to .git, and an option that writes a file below the link: the file would go into .git.
+        # A tracked link to .git, and an option that writes a file below the link: the file would go into .git.
         os.symlink(".git", self.path("link"))
         fixture.run_git(self.repo, "add", "link")
         fixture.run_git(self.repo, "commit", "--quiet", "-m", "Add a link to the git folder")
@@ -275,7 +275,8 @@ class TestTheCommitOfAPick(ApplyCase):
             html = f.read()
         self.assertIn("Approved: you picked this code", html)
         page = json.loads(re.search(r'<script type="application/json" id="review">(.*?)</script>', html, re.S).group(1))
-        self.assertEqual([s["from"] for s in page["sections"]], [None] * 4 + [{"item": "c1.s1", "option": 2}])  # m8
+        # The page has the source of c5.
+        self.assertEqual([s["from"] for s in page["sections"]], [None] * 4 + [{"item": "c1.s1", "option": 2}])
 
     def test_a_commit_one_byte_off_is_not_linked(self):
         apply_pick(self.review, self.repo, "c1.s1")
@@ -434,7 +435,7 @@ class TestReword(unittest.TestCase):
         self.assertEqual(self.git("cat-file", "commit", new).split("\n\n", 1)[1], old)
 
     def test_the_reflog_tells_that_reword_moved_the_branch(self):
-        # m9: the reflog entry that keeps the old commits of the branch has a message.
+        # The reflog entry that keeps the old commits of the branch has a message.
         reword(self.review, self.repo)
         entries = self.git("reflog", "show", "--format=%H %gs", "refs/heads/f1-and-extra").split("\n")
         self.assertIn("%s walkthrough reword" % self.review["branch"]["head"], entries)

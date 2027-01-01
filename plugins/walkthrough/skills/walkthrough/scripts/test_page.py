@@ -1987,7 +1987,7 @@ class OptionTest(PageTest):
         self.assertEqual(page.eval_on_selector(item, "a => [...a.children].slice(-2).map(e => e.className)"), ["thread", "options"])
         self.assertEqual(page.locator(item + " .option").count(), 2)
         self.assertEqual(page.eval_on_selector_all(item + " .option > .oname", TEXTS), ["Option 1", "Option 2"])
-        self.assertEqual(page.locator(item + " .pos").count(), 1, "only the position of the item has the class pos (E)")
+        self.assertEqual(page.locator(item + " .pos").count(), 1, "only the position of the item has the class pos")
         self.assertEqual(page.eval_on_selector_all(item + " .option > .text", TEXTS), ["Return 1000.", "Add a constant."])
         self.assertEqual(page.eval_on_selector_all(OPTION % ("c1.s1", 2) + " .ostep > .text", TEXTS), ["Add ONE.", "Use ONE."])
         self.assertEqual(page.eval_on_selector_all(item + " .option > .pick", TEXTS), ["Pick option 1", "Pick option 2"])
@@ -2186,7 +2186,7 @@ class OptionTest(PageTest):
         return check_page_with(*page_with_script(self.page_path, name, script))
 
     def test_check_page_reports_a_highlight_on_other_lines(self):
-        # m1: a copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
+        # A copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
         # The number of highlighted rows does not change: only their texts show the error.
         moved = ("new MutationObserver(() => { const rows = [...document.querySelectorAll('#code-lines .ln')],"
                  " marked = rows.map(r => r.classList.contains('hl')),"
@@ -2213,7 +2213,7 @@ class OptionTest(PageTest):
         self.assertEqual(len(lines), 8, result.stdout)  # and the six steps of the sections that remove lines
 
     def test_check_page_reports_another_file_name(self):
-        # m1: a copy of the page whose panel shows the name app.js for the file app.py.
+        # A copy of the page whose panel shows the name app.js for the file app.py.
         renamed = ("new MutationObserver(() => { const path = document.querySelector('#code-file .path');"
                    " if (path && path.textContent === 'app.py') path.textContent = 'app.js'; })"
                    ".observe(document.getElementById('code-file'), {childList: true, subtree: true});")

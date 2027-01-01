@@ -222,7 +222,7 @@ class RecordTest(unittest.TestCase):
         self.assert_refused(self.text(3, "pick c1 1\n"), "c1 has no options in version 3")
 
     def test_a_pick_of_a_step_whose_code_changed_is_changed(self):
-        # m2: a pick approves the code of the step when the user picked. A new cut that gives the step other code
+        # A pick approves the code of the step when the user picked. A new cut that gives the step other code
         # removes this approval, as for an ok answer.
         fixture.with_options(self.folder)
         self.review = review_file.load(self.folder)

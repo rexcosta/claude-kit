@@ -66,7 +66,7 @@ class TestStart(FixtureCase):
         self.assertEqual(self.reviews(), ["fixture"])
 
     def test_start_refuses_a_bad_name(self):
-        # m10: the name is a folder name and the first word of the answers: no space, "/", "\", or "..", and not empty.
+        # The name is a folder name and the first word of the answers: no space, "/", "\", or "..", and not empty.
         # "." would make the folder of all the reviews the folder of this review.
         for name in ("my review", "a/b", "a\\b", "..", "x..y", "", "tab\there", ".", ".hidden"):
             with self.subTest(name=name):
@@ -214,7 +214,7 @@ class TestListing(FixtureCase):
         self.assertIn("  run.sh (M, 1 part, mode 100644 → 100755)", self._listing(["c1"]).split("\n"))
 
     def test_the_lines_of_the_parts_after_the_commit(self):
-        # S2: each part gives the lines of its added lines in the file after the commit. Parts before it move them.
+        # Each part gives the lines of its added lines in the file after the commit. Parts before it move them.
         old = "".join("%d\n" % i for i in range(1, 11))
         new = old.replace("2\n", "two\n", 1).replace("4\n", "4\n4a\n4b\n", 1).replace("8\n", "", 1).replace("10\n", "ten\n")
         self.files["c1"] = {"ten.txt": FileDiff("ten.txt", "M", old, new, tuple(diff_parts(old, new)), None, None)}
@@ -225,7 +225,7 @@ class TestListing(FixtureCase):
             "    p4 at line 10: -1 +1 (line 11 after)"])
 
     def test_the_lines_after_are_the_added_lines(self):
-        # S2: in each file of the fixture, the lines after are the added lines of the part (git show COMMIT:PATH).
+        # In each file of the fixture, the lines after are the added lines of the part (git show COMMIT:PATH).
         checked = 0
         for sid in ("c1", "c2", "c3", "c4"):
             path = None
@@ -832,7 +832,7 @@ class TestUpdate(FixtureCase):
                 "commits." % old[:7])
 
     def test_update_of_a_pr_that_lost_the_head_of_the_review(self):
-        # N5: the PR head was rewritten. The local branch is behind the review, or at its head: the PR tells.
+        # The PR head was rewritten. The local branch is behind the review, or at its head: the PR tells.
         old = self.review["branch"]["head"]
         fixture.run_git(self.repo, "commit", "--quiet", "--amend", "--allow-empty", "-m", "Amended on the PR")
         amended = fixture.run_git(self.repo, "rev-parse", "HEAD")
@@ -923,7 +923,7 @@ class TestUpdate(FixtureCase):
         return fixture.run_git(self.repo, "rev-parse", "HEAD")
 
     def test_update_adds_no_section_for_the_commits_that_a_merge_of_main_brings(self):
-        # I2: the commits of the base branch (here main, the default branch) are not commits of the branch.
+        # The commits of the base branch (here main, the default branch) are not commits of the branch.
         merge = self.merge_new_commits("main")
         self.assertEqual(review_file.update(self.review, self.repo), ["No new commits."])
         self.assertEqual(self.review["branch"]["head"], merge)
@@ -932,7 +932,7 @@ class TestUpdate(FixtureCase):
         self.assertEqual(review_file.update(self.review, self.repo), ["Added c5: After the merge"])
 
     def test_update_of_a_pr_adds_no_section_for_the_commits_of_its_base(self):
-        # I2: the base of the PR is the branch release, not the default branch main.
+        # The base of the PR is the branch release, not the default branch main.
         self.merge_new_commits("release")
         release = fixture.run_git(self.repo, "rev-parse", "release")
         fixture.run_git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "After the merge")

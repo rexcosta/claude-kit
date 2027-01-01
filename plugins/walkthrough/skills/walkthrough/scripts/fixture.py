@@ -205,6 +205,18 @@ def fake_gh(tmp: str, payload: Any) -> str:
     return folder
 
 
+def failing_gh(tmp: str, message: str = "error connecting to api.github.com") -> str:
+    """Write an executable `gh` that prints `message` as an error, and stops with exit code 1, into a new folder.
+    Return the folder. Thus `gh` is as it is offline, or when the user is not logged in."""
+    folder = os.path.join(tmp, "fake-gh-%d" % len(os.listdir(tmp)))
+    os.makedirs(folder)
+    script = os.path.join(folder, "gh")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\necho '%s' >&2\nexit 1\n" % message.replace("'", "'\\''"))
+    os.chmod(script, 0o755)
+    return folder
+
+
 def cut(review: Dict[str, Any]) -> None:
     """Write the steps of Shared Formats F into `review` (made by `start` on the fixture)."""
     plan = {

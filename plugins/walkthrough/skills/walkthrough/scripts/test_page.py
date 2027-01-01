@@ -11,16 +11,19 @@ import copy
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
 
+import check_page
 import fixture
 import review_file
 import review_page
@@ -164,6 +167,32 @@ def page_data(path):
     return json.loads(re.search(r'<script type="application/json" id="review">(.*?)</script>', read(path), re.S).group(1))
 
 
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def page_with_script(page_path, name, script):
+    """Make the template of a skill whose page also runs `script` after its own scripts, and the page that `build`
+    of that skill writes for the data of the page at `page_path`. The two files go into the folder of that page.
+    Return the path of the template and the path of the page."""
+    folder = os.path.dirname(page_path)
+    template, page = os.path.join(folder, name + "-template.html"), os.path.join(folder, name + ".html")
+    write(template, read(review_page.TEMPLATE).replace("</body>", "<script>" + script + "</script>\n</body>", 1))
+    with mock.patch.object(review_page, "TEMPLATE", template):
+        write(page, review_page.page_text(page_data(page_path)))
+    return template, page
+
+
+def check_page_with(template, page):
+    """Run check_page.py on `page`, with the file `template` as the template of the skill. check_page.py opens only
+    a page that `build` writes. Thus the test of a page with a different script also gives the scripts a different
+    template: the page is then the page that `build` writes from that template."""
+    code = ("import runpy, sys; sys.path.insert(0, %r); import review_page; review_page.TEMPLATE = %r;"
+            " sys.argv = ['check_page.py', %r]; runpy.run_path(%r, run_name='__main__')" % (HERE, template, page, CHECK_PAGE))
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+
+
 def shown(line):
     """A line as the panel shows it: without "\\n", and without a "\\r" just before it."""
     return re.sub(r"\r?\n\Z", "", line)
@@ -294,13 +323,97 @@ class TemplateTest(unittest.TestCase):
 
 
 class CheckPageCommandTest(unittest.TestCase):
+    """check_page.py before it starts a browser. These tests do not use Playwright."""
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.tmp = os.path.realpath(tmp.name)
+        cls.page_path = fixture.make_page(os.path.join(cls.tmp, "fixture"))[2]
+
+    def without_playwright(self, page):
+        """Run check_page.py on `page`. None in sys.modules makes the import of Playwright fail, as on a computer
+        without it: the script cannot start a browser."""
+        code = ("import runpy, sys; sys.modules['playwright'] = None; sys.argv = ['check_page.py', %r];"
+                " runpy.run_path(%r, run_name='__main__')" % (page, CHECK_PAGE))
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+
     def test_check_page_needs_playwright(self):
-        # None in sys.modules makes the import of Playwright fail, as on a computer without it.
-        code = ("import runpy, sys; sys.modules['playwright'] = None; sys.argv = ['check_page.py', 'review.html'];"
-                " runpy.run_path(%r, run_name='__main__')" % CHECK_PAGE)
-        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        result = self.without_playwright(self.page_path)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("Playwright", result.stderr)
+
+    def test_check_page_does_not_open_a_file_that_build_did_not_write(self):
+        # check_page.py has a rule in `allowed-tools`, so Claude Code does not get the approval of the user for it. A
+        # file of a repository that is not from `build` can have a script that reads files and uses the network. Thus
+        # the script must stop for each file that is not the text that `build` writes, before it starts a browser:
+        # exit code 1 and one line, also on a computer without Playwright (which gives exit code 2 for a page).
+        page = read(self.page_path)
+        block = '<script type="application/json" id="review">%s</script>'
+        files = {
+            "one more script": page.replace("</body>", "<script>document.title = 'x';</script>\n</body>", 1),
+            "a different rule of CSS": page.replace("--cut: #e0262f;", "--cut: #e0262e;", 1),
+            "a different title": page.replace("<title>Walkthrough: fixture v1</title>", "<title>Walkthrough</title>", 1),
+            "a space in the data": page.replace('id="review">{', 'id="review">{ ', 1),
+            "a second block of data": page.replace("</body>", block % "{}" + "\n</body>", 1),
+            "a new line at the end": page + "\n",
+            "no block of data": "<!DOCTYPE html>\n<html><body><script>document.title = 'x';</script></body></html>\n",
+            "data that is not JSON": "<!DOCTYPE html>\n" + block % "{not JSON",
+            "data that is a list": "<!DOCTYPE html>\n" + block % "[1, 2]",
+            "data with no name": "<!DOCTYPE html>\n" + block % '{"version": 1, "sections": []}',
+            "data with too many levels": "<!DOCTYPE html>\n" + block % ("[" * 200000 + "]" * 200000),
+            "no text": "",
+        }
+        paths = {}
+        for n, (name, text) in enumerate(files.items(), 1):
+            self.assertNotEqual(text, page, name)
+            paths[name] = os.path.join(self.tmp, "file-%d.html" % n)
+            write(paths[name], text)
+        paths["bytes that are not UTF-8"] = os.path.join(self.tmp, "bytes.html")
+        with open(paths["bytes that are not UTF-8"], "wb") as f:
+            f.write(page.encode("utf-8").replace(b"<title>", b"<title>\xff", 1))
+        paths["a folder"] = self.tmp
+        paths["no file"] = os.path.join(self.tmp, "none.html")
+        for name, path in paths.items():
+            with self.subTest(name):
+                self.assertIsNone(check_page.own_page(path))
+                result = self.without_playwright(path)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, check_page.NOT_A_PAGE % path + "\n", ""))
+
+    def test_the_first_piece_of_a_part_removes_its_lines(self):
+        # Page data with one part that removes two lines and adds three lines, in two steps. The piece with the first
+        # added line also removes the lines, as on the page (stepView in the template). The result of `expected` is
+        # the lines of the file, the highlighted lines, and the removed lines.
+        data = {"texts": ["a\nb\r\nc\nd\n"], "sections": [{"id": "c1", "files": {"a.txt": {
+            "start": {"text": 0}, "parts": [{"at": 1, "del": 2, "add": ["B\n", "C\n", "D\n"]}]}},
+            "steps": [{"id": "c1.s1", "file": "a.txt", "n": 1, "pieces": [[0, 0, 2]]},
+                      {"id": "c1.s2", "file": "a.txt", "n": 2, "pieces": [[0, 2, 3]]}]}]}
+        section = data["sections"][0]
+        self.assertEqual(check_page.expected(data, section, section["steps"][0]), (["a", "B", "C", "d"], ["B", "C"], ["b", "c"]))
+        self.assertEqual(check_page.expected(data, section, section["steps"][1]), (["a", "B", "C", "D", "d"], ["D"], []))
+
+    def test_the_removed_lines_of_the_steps_of_the_fixture_page(self):
+        data = page_data(self.page_path)
+        removed = {step["id"]: check_page.expected(data, section, step)[2]
+                   for section in data["sections"] for step in section["steps"]}
+        self.assertEqual({item: lines for item, lines in removed.items() if lines},
+                         {"c1.s1": ["    return 1"], "c3.s5": ["two two\x0c\tthree"], "c3.s6": ["x", "y", "z"],
+                          "c3.s8": ["<html>"], "c3.s10": ["b"], "c4.s1": ["    return 13"]})
+
+    def test_own_page_gives_the_data_of_each_page_that_build_writes(self):
+        pages = {"the fixture page": self.page_path}
+        makers = {"a page with renamed files": lambda tmp: fixture.make_rename_page(tmp)[2],
+                  "a page with the history of a path": lambda tmp: fixture.make_path_history_page(tmp)[2],
+                  "a page with long paths": fixture.make_long_path_page,
+                  "a page with alternatives": lambda tmp: fixture.with_options(fixture.make_page(tmp)[1])}
+        for n, (name, make) in enumerate(makers.items(), 1):
+            tmp = os.path.join(self.tmp, "page-%d" % n)
+            os.makedirs(tmp)
+            pages[name] = make(tmp)
+        for name, path in pages.items():
+            with self.subTest(name):
+                self.assertEqual(check_page.own_page(path), page_data(path))
 
 
 @unittest.skipUnless(sync_playwright, "Playwright is not installed")
@@ -798,17 +911,82 @@ class PanelTest(PageTest):
         self.assertRegex(result.stdout, r"^16 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
 
     def test_check_page_reports_a_difference(self):
-        # A copy of the page whose panel shows "changed" in its first line: check_page.py prints the differences.
-        wrong = ("<script>new MutationObserver(() => { const s = document.querySelector('#code-lines .ln .src');"
+        # A page whose panel shows "changed" in its first line: check_page.py prints the differences.
+        wrong = ("new MutationObserver(() => { const s = document.querySelector('#code-lines .ln .src');"
                  " if (s && s.textContent !== 'changed') s.textContent = 'changed'; })"
-                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});</script>\n</body>")
-        path = os.path.join(os.path.dirname(self.page_path), "wrong.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(read(self.page_path).replace("</body>", wrong, 1))
-        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});")
+        result = check_page_with(*page_with_script(self.page_path, "wrong", wrong))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('c1.s1: line 1 is "changed", not "def f1():"\n', result.stdout)
         self.assertNotIn("steps match", result.stdout)
+
+    def removed_of(self, data):
+        """The removed lines that each step of the page data must show: the ID of the step, then the lines."""
+        found = [(step["id"], check_page.expected(data, section, step)[2])
+                 for section in data["sections"] for step in section["steps"]]
+        return [(item, lines) for item, lines in found if lines]
+
+    def test_check_page_reports_removed_lines_with_a_different_text(self):
+        # A page that shows the text "gone" in each removed line.
+        wrong = ("new MutationObserver(() => { for (const s of document.querySelectorAll('#code-lines .removed .src'))"
+                 " if (s.textContent !== 'gone') s.textContent = 'gone'; })"
+                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});")
+        result = check_page_with(*page_with_script(self.page_path, "gone", wrong))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "".join('%s: removed line 1 is "gone", not %s\n' % (item, json.dumps(lines[0]))
+                                                for item, lines in self.removed_of(self.data)))
+        self.assertIn('c1.s1: removed line 1 is "gone", not "    return 1"\n', result.stdout)
+        self.assertIn('c3.s10: removed line 1 is "gone", not "b"\n', result.stdout)
+
+    def test_check_page_reports_removed_lines_that_do_not_show(self):
+        # A page that takes each removed line out of the panel. The mark of the removed lines stays.
+        wrong = ("new MutationObserver(() => { for (const row of document.querySelectorAll('#code-lines .removed'))"
+                 " row.remove(); }).observe(document.getElementById('code-lines'), {childList: true});")
+        result = check_page_with(*page_with_script(self.page_path, "no-removed", wrong))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "".join("%s: %s, not %d\n" % (item, "0 removed lines", len(lines))
+                                                for item, lines in self.removed_of(self.data)))
+        self.assertIn("c3.s6: 0 removed lines, not 3\n", result.stdout)
+
+    def test_the_removed_lines_of_a_part_in_two_steps(self):
+        # A commit that replaces one line of app.py with three lines, in two steps: the page shows the removed line
+        # only in the step with the first added line, and check_page.py gets the same lines from the page data.
+        with tempfile.TemporaryDirectory() as tmp:
+            shas, folder, _ = fixture.make_page(os.path.realpath(tmp))
+            repo = shas["repo"]
+            app = os.path.join(repo, "app.py")
+            write(app, read(app).replace("    return 2\n", "    a = 1\n    b = 1\n    return a + b\n", 1))
+            fixture.run_git(repo, "commit", "--quiet", "-am", "Add two values in f2")
+            review = review_file.load(folder)
+            review_file.update(review, repo)
+            review["sections"][-1].update(next=3, steps=[
+                {"id": "c5.s1", "file": "app.py", "parts": ["p1:1-2"], "text": "Add a and b."},
+                {"id": "c5.s2", "file": "app.py", "parts": ["p1:3-3"], "text": "Return their sum."}])
+            review_file.save(folder, review)
+            path = review_page.build(folder)[0]
+            data = page_data(path)
+            section = data["sections"][-1]
+            self.assertEqual([check_page.expected(data, section, step)[1:] for step in section["steps"]],
+                             [(["    a = 1", "    b = 1"], ["    return 2"]), (["    return a + b"], [])])
+            page = self.open(path)
+            for step in section["steps"]:
+                self.show(page, step["id"])
+                self.assertEqual(page.eval_on_selector_all(REMOVED + " .src", TEXTS), check_page.expected(data, section, step)[2])
+            result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("18 steps match. ", result.stdout)
+
+    def test_check_page_reports_a_websocket(self):
+        # A page that opens a WebSocket to a port of this computer. The test has that port, and gives no answer.
+        # The browser does not give a WebSocket to the function that stops the requests, and a WebSocket is not in
+        # the requests of the page. Thus the check cannot stop it, but the check must tell it.
+        server = socket.socket()
+        self.addCleanup(server.close)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        url = "ws://127.0.0.1:%d/x" % server.getsockname()[1]
+        result = check_page_with(*page_with_script(self.page_path, "socket", "new WebSocket(%s);" % json.dumps(url)))
+        self.assertEqual((result.returncode, result.stdout), (1, "network request: %s\n" % url), result.stderr)
 
 
 class RenameTest(PageTest):
@@ -910,6 +1088,23 @@ class RenameTest(PageTest):
         result = subprocess.run([sys.executable, CHECK_PAGE, self.rename_path], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"^29 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
+
+    def test_check_page_on_a_page_with_the_history_of_a_path(self):
+        # A file that gets a new path and then its first path again, and a file at the path of a removed file: the
+        # removed lines of a step are from the text of the file before its commit, at the path that it had then.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = fixture.make_path_history_page(os.path.realpath(tmp))[2]
+            data = page_data(path)
+            removed = {step["id"]: check_page.expected(data, section, step)[2]
+                       for section in data["sections"][4:] for step in section["steps"]}
+            self.assertEqual({item: lines for item, lines in removed.items() if lines and len(lines) < 9},
+                             {"c6.s1": ["    return 1"], "c7.s1": ["    return 2"], "c8.s1": ["    return 3"],
+                              "c9.s1": ["    return 4"], "c10.s1": ["    return 5"], "c12.s1": ["    return 1"],
+                              "c13.s1": ["    return 2"]})
+            self.assertEqual(len(removed["c11.s1"]), 60)  # gone.py: the commit removes the file
+            result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertRegex(result.stdout, r"^27 steps match\. No script errors\. No network requests\. \d+\.\d KB\.\n$")
 
 
 class ColorTest(PageTest):
@@ -1727,11 +1922,8 @@ class OptionTest(PageTest):
         self.assertEqual(self.highlighted(page), ["# Notes"])
 
     def check_copy(self, name, script):
-        """Run check_page.py on a copy of the page that runs `script` after the scripts of the page."""
-        path = os.path.join(os.path.dirname(self.page_path), name)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(read(self.page_path).replace("</body>", "<script>%s</script>\n</body>" % script, 1))
-        return subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+        """Run check_page.py on a page that runs `script` after the scripts of the page."""
+        return check_page_with(*page_with_script(self.page_path, name, script))
 
     def test_check_page_reports_a_highlight_on_other_lines(self):
         # m1: a copy of the page that moves the highlight of each panel one row down (or up, at the end of the file).
@@ -1741,31 +1933,41 @@ class OptionTest(PageTest):
                  " by = !marked[marked.length - 1] ? 1 : !marked[0] ? -1 : 0;"
                  " rows.forEach((r, i) => r.classList.toggle('hl', !!marked[i - by])); })"
                  ".observe(document.getElementById('code-lines'), {childList: true});")
-        result = self.check_copy("moved.html", moved)
+        result = self.check_copy("moved", moved)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('c1.s1: highlighted line 1 is "", not "    return 100"\n', result.stdout)
         self.assertIn('c1.s1 option 1 step 1: highlighted line 1 is "", not "    return 1000"\n', result.stdout)
         self.assertNotIn("highlighted lines, not", result.stdout)
+
+    def test_check_page_reports_the_removed_lines_of_an_option_step(self):
+        # A page that shows the text "gone" in each removed line, also in the panel of a step of an alternative.
+        wrong = ("new MutationObserver(() => { for (const s of document.querySelectorAll('#code-lines .removed .src'))"
+                 " if (s.textContent !== 'gone') s.textContent = 'gone'; })"
+                 ".observe(document.getElementById('code-lines'), {childList: true, subtree: true});")
+        result = self.check_copy("gone", wrong)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual([line for line in lines if " option " in line],
+                         ['c1.s1 option 1 step 1: removed line 1 is "gone", not "    return 100"',
+                          'c1.s1 option 2 step 2: removed line 1 is "gone", not "    return 100"'])
+        self.assertEqual(len(lines), 8, result.stdout)  # and the six steps of the sections that remove lines
 
     def test_check_page_reports_another_file_name(self):
         # m1: a copy of the page whose panel shows the name app.js for the file app.py.
         renamed = ("new MutationObserver(() => { const path = document.querySelector('#code-file .path');"
                    " if (path && path.textContent === 'app.py') path.textContent = 'app.js'; })"
                    ".observe(document.getElementById('code-file'), {childList: true, subtree: true});")
-        result = self.check_copy("renamed.html", renamed)
+        result = self.check_copy("renamed", renamed)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(result.stdout, "".join('%s: the panel shows the file "app.js", not "app.py"\n' % name for name in (
             "c1.s1", "c1.s2", "c4.s1", "c1.s1 option 1 step 1", "c1.s1 option 2 step 1", "c1.s1 option 2 step 2")))
 
     def test_check_page_reports_a_difference_in_an_option_step(self):
-        # A copy of the page that highlights one more line in the panel of each option step.
-        wrong = ("<script>new MutationObserver(() => { const row = document.querySelector('#code-lines .ln:not(.hl)');"
+        # A page that highlights one more line in the panel of each option step.
+        wrong = ("new MutationObserver(() => { const row = document.querySelector('#code-lines .ln:not(.hl)');"
                  " if (document.getElementById('code').dataset.view === 'option' && row) row.classList.add('hl'); })"
-                 ".observe(document.getElementById('code-lines'), {childList: true});</script>\n</body>")
-        path = os.path.join(os.path.dirname(self.page_path), "wrong-option.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(read(self.page_path).replace("</body>", wrong, 1))
-        result = subprocess.run([sys.executable, CHECK_PAGE, path], capture_output=True, text=True)
+                 ".observe(document.getElementById('code-lines'), {childList: true});")
+        result = self.check_copy("wrong-option", wrong)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(result.stdout, "c1.s1 option 1 step 1: 2 highlighted lines, not 1\n"
                                         "c1.s1 option 2 step 1: 4 highlighted lines, not 3\n"

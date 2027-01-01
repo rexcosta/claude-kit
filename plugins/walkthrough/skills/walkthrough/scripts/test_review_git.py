@@ -306,6 +306,37 @@ class TestPr(FixtureCase):
             with self.assertRaises(review_git.GitError):
                 review_git.pr_info(work, 7)
 
+    def _path(self, folder):
+        """The environment with the `gh` of `folder` before the other programs."""
+        return mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ["PATH"]})
+
+    def test_pr_state_with_a_fake_gh(self):
+        for state in ("OPEN", "CLOSED", "MERGED"):
+            with self.subTest(state), self._path(fixture.fake_gh(self.tmp, {"state": state})):
+                self.assertEqual(review_git.pr_state(self.repo, 5), state)
+
+    def test_pr_state_raises_when_gh_gives_no_state(self):
+        # gh stops with an error (offline, or the user is not logged in), there is no gh, and gh gives an output
+        # that is not the state of a PR.
+        with self._path(fixture.failing_gh(self.tmp)):
+            with self.assertRaisesRegex(review_git.GitError, "^gh pr view 5 failed: error connecting to api.github.com$"):
+                review_git.pr_state(self.repo, 5)
+        empty = os.path.join(self.tmp, "no-gh")
+        os.makedirs(empty)
+        with mock.patch.dict(os.environ, {"PATH": empty}):
+            with self.assertRaisesRegex(review_git.GitError, "^cannot run gh: "):
+                review_git.pr_state(self.repo, 5)
+        for payload in ({}, {"state": "DRAFT"}, {"state": None}, {"state": ["MERGED"]}, "MERGED", ["MERGED"], None):
+            with self.subTest(payload=payload), self._path(fixture.fake_gh(self.tmp, payload)):
+                with self.assertRaisesRegex(review_git.GitError, "^gh pr view 5 failed: its output has no state of the PR$"):
+                    review_git.pr_state(self.repo, 5)
+        not_json = subprocess.CompletedProcess([], 0, b"not JSON", b"")
+        with mock.patch.object(review_git.subprocess, "run", return_value=not_json):
+            for read in (review_git.pr_state, review_git.pr_info):
+                with self.subTest(read=read.__name__):
+                    with self.assertRaisesRegex(review_git.GitError, "^gh pr view 5 failed: its output is not JSON$"):
+                        read(self.repo, 5)
+
 
 class TestWorktree(FixtureCase):
     def test_worktree_of_and_is_clean(self):

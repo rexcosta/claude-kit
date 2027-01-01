@@ -112,15 +112,25 @@ def rebuild(data: Dict[str, Any], section_id: str, path: str, upto: Optional[int
     return current
 
 
-def rebuild_option(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
-    """The lines of the file after step k (from 1) of option n of an item, with all the parts of the step."""
-    option = next(o for o in next(i for i in items_of(data) if i["id"] == item_id)["options"] if o["n"] == n)
+def _option(data: Dict[str, Any], item_id: str, n: int) -> Dict[str, Any]:
+    return next(o for o in next(i for i in items_of(data) if i["id"] == item_id)["options"] if o["n"] == n)
+
+
+def option_before(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
+    """The lines of the file of step k (from 1) of option n of an item, before the step. The parts of the step
+    replace lines of this list, and its removed lines are from this list."""
+    option = _option(data, item_id, n)
     step = option["steps"][k - 1]
     if step["start"] is not None and step["start"].get("prev"):  # after the previous step of the option on this file
         previous = max(j for j in range(1, k) if option["steps"][j - 1]["file"] == step["file"])
-        current = rebuild_option(data, item_id, n, previous)
-    else:
-        current = _start(data, step["start"], step["file"])
+        return rebuild_option(data, item_id, n, previous)
+    return _start(data, step["start"], step["file"])
+
+
+def rebuild_option(data: Dict[str, Any], item_id: str, n: int, k: int) -> List[str]:
+    """The lines of the file after step k (from 1) of option n of an item, with all the parts of the step."""
+    step = _option(data, item_id, n)["steps"][k - 1]
+    current = option_before(data, item_id, n, k)
     for part in sorted(step["parts"], key=lambda p: p["at"], reverse=True):
         current[part["at"]:part["at"] + part["del"]] = part["add"]
     return current
@@ -243,7 +253,10 @@ def prism_code(path: Optional[str] = None) -> str:
     return code
 
 
-def write_page(folder: str, data: Dict[str, Any]) -> str:
+def page_text(data: Dict[str, Any]) -> str:
+    """The text of review.html for the page data: the template, with the data, the code of Prism, and the title.
+    Two pages of one version of the skill are different only in their data and in their title. The text of the data
+    is the same after json.loads: check_page.py finds with this function if `build` wrote a file."""
     code = prism_code()  # first: if the code of Prism is not correct, no page is written
     with open(TEMPLATE, encoding="utf-8") as f:
         template = f.read()
@@ -253,7 +266,11 @@ def write_page(folder: str, data: Dict[str, Any]) -> str:
     page = _DATA_BLOCK.sub(lambda m: m.group(1) + text + m.group(2), template)
     # A function, not a replacement string: re.sub would change each "\" of the code in a replacement string.
     page = _PRISM_BLOCK.sub(lambda m: m.group(1) + code + m.group(2), page, count=1)
-    page = _TITLE.sub(lambda m: title, page, count=1)
+    return _TITLE.sub(lambda m: title, page, count=1)
+
+
+def write_page(folder: str, data: Dict[str, Any]) -> str:
+    page = page_text(data)
     path = os.path.join(folder, "review.html")
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)

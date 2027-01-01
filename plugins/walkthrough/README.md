@@ -164,13 +164,14 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
 
    NOTE: The `evals` folder has four test cases. The prompt of a test case has the build token of a page. If a change of the scripts gives a different token to a page, the output shows the correct prompt. Put that prompt into the `prompt.md` file of the test case.
 
-5. If you changed the template or the scripts of the page, do a check of a page in a browser. Use the skill to make a review of a branch. Then use this command:
+5. If you changed the template or the scripts of the page, do a check of a page in a browser. Use the skill to make a review of a branch. Then make the page again with the scripts of the repository, and do the check:
 
    ```bash
-   python3 plugins/walkthrough/skills/walkthrough/scripts/check_page.py PAGE
+   python3 -I plugins/walkthrough/skills/walkthrough/scripts/walkthrough.py build FOLDER
+   python3 plugins/walkthrough/skills/walkthrough/scripts/check_page.py FOLDER/review.html
    ```
 
-   NOTE: `PAGE` is the `review.html` file of the review. This command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors. No network requests.`
+   NOTE: `FOLDER` is the folder of the review. `check_page.py` opens only a page that the `build` command of the same scripts made. The second command does not use `-I`, because with `-I`, Python does not find the libraries that `pip` installs for the user. The output must show `No script errors. No network requests.`
 
 6. If you use a new version of Prism, make `assets/prism.js` again:
    1. Download the package of the new version from npm: `https://registry.npmjs.org/prismjs/-/prismjs-VERSION.tgz`.

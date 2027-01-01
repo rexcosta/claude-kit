@@ -24,6 +24,11 @@ from review_file import ReviewError
 from review_git import GitError, git, git_bytes, option_result
 
 
+def gh_path(folder):
+    """The environment with the `gh` of `folder` before the other programs."""
+    return mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ["PATH"]})
+
+
 class ApplyCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -174,6 +179,83 @@ class TestApplyCommand(ApplyCase):
         self.assertEqual(review_file.load(self.folder)["items"]["c1.s1"]["applied"]["option"], 2)
 
 
+class TestApplyForAPr(ApplyCase):
+    """`apply` in the review of a PR: it gets the state of the PR from gh, and stops for a merged or closed PR."""
+
+    def setUp(self):
+        super().setUp()
+        self.review["branch"]["pr"] = 7
+        self.unread = ("PR 7 could not be read (gh pr view 7 failed: error connecting to api.github.com), "
+                       "so apply did not get its state.")
+
+    def state(self, state):
+        """A fake gh that gives `state` for each PR."""
+        return gh_path(fixture.fake_gh(os.path.dirname(self.repo), {"state": state}))
+
+    def test_apply_stops_for_a_merged_or_closed_pr(self):
+        before = copy.deepcopy(self.review)
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state), self.state(state):
+                with self.assertRaisesRegex(ReviewError, r"^PR 7 is %s, so apply does not change its branch\.$" % state.lower()):
+                    apply_pick(self.review, self.repo, "c1.s1")
+                self.assertEqual(self.dirty(), "")
+                self.assertEqual(self.review, before)
+
+    def test_apply_writes_the_option_for_an_open_pr(self):
+        notes = []
+        with self.state("OPEN"):
+            self.assertEqual(apply_pick(self.review, self.repo, "c1.s1", notes), ["app.py"])
+        self.assertEqual(notes, [])
+        self.assertEqual(self.review["items"]["c1.s1"]["applied"]["option"], 2)
+
+    def test_apply_continues_when_gh_does_not_give_the_state(self):
+        # Offline, or with gh logged out: apply does its work, as update does (N-2), and one line tells it.
+        notes = []
+        with gh_path(fixture.failing_gh(os.path.dirname(self.repo))):
+            self.assertEqual(apply_pick(self.review, self.repo, "c1.s1", notes), ["app.py"])
+            self.assertEqual(notes, [self.unread])
+            fixture.run_git(self.repo, "checkout", "app.py")
+            self.assertEqual(apply_pick(self.review, self.repo, "c1.s1"), ["app.py"])  # a list for the line is optional
+
+    def test_the_state_comes_after_the_checks_of_the_pick_and_before_the_checks_of_the_worktree(self):
+        # An item with no pick is an error of the command, for each state of the PR. For a merged PR, an error
+        # about the worktree would tell Claude to change a worktree for no result.
+        with self.state("MERGED"):
+            with self.assertRaisesRegex(ReviewError, "^c1.s2 has no picked option$"):
+                apply_pick(self.review, self.repo, "c1.s2")
+            fixture.run_git(self.repo, "checkout", "--detach")
+            with self.assertRaisesRegex(ReviewError, "^PR 7 is merged, "):
+                apply_pick(self.review, self.repo, "c1.s1")
+
+    def test_the_review_of_a_branch_does_not_use_gh(self):
+        self.review["branch"]["pr"] = None
+        notes = []
+        with self.state("MERGED"):
+            self.assertEqual(apply_pick(self.review, self.repo, "c1.s1", notes), ["app.py"])
+        self.assertEqual(notes, [])
+
+    def command(self, gh):
+        """Do `apply c1.s1` from the command line with the gh of the folder `gh`. Return the exit code, the output,
+        and the errors."""
+        import walkthrough
+        review_file.save(self.folder, self.review)
+        out, err = io.StringIO(), io.StringIO()
+        with gh_path(gh), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = walkthrough.main(["apply", self.folder, "c1.s1"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_command_stops_for_a_merged_pr(self):
+        gh = fixture.fake_gh(os.path.dirname(self.repo), {"state": "MERGED"})
+        self.assertEqual(self.command(gh), (1, "", "Error: PR 7 is merged, so apply does not change its branch.\n"))
+        self.assertNotIn("applied", review_file.load(self.folder)["items"]["c1.s1"])
+        self.assertEqual(self.dirty(), "")
+
+    def test_the_command_prints_the_line_about_gh_before_what_it_wrote(self):
+        wrote = "Wrote option 2 of c1.s1 into: app.py. Commit these files, then run update.\n"
+        self.assertEqual(self.command(fixture.failing_gh(os.path.dirname(self.repo))), (0, self.unread + "\n" + wrote, ""))
+        self.assertEqual(review_file.load(self.folder)["items"]["c1.s1"]["applied"]["option"], 2)
+
+
 class TestTheCommitOfAPick(ApplyCase):
     def test_the_commit_of_a_pick(self):
         lines = self.commit_pick()
@@ -306,6 +388,44 @@ class TestReword(unittest.TestCase):
         self.assertEqual([s["commit"] for s in self.review["sections"]], [new[0], new[1], new[2], new[4]])
         self.assertEqual(self.review["branch"]["head"], new[4])
         self.assertEqual(self.review["items"]["c1"]["applied"], {"version": 3, "commit": new[0]})
+
+    def state(self, state):
+        """Make the review a review of PR 7, and a fake gh that gives `state` for each PR."""
+        self.review["branch"]["pr"] = 7
+        return gh_path(fixture.fake_gh(os.path.dirname(self.repo), {"state": state}))
+
+    def test_reword_stops_for_a_merged_or_closed_pr(self):
+        tip = self.git("rev-parse", "feature")
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state), self.state(state):
+                before = copy.deepcopy(self.review)
+                with self.assertRaisesRegex(ReviewError, r"^PR 7 is %s, so reword does not change its branch\.$" % state.lower()):
+                    reword(self.review, self.repo)
+                self.assertEqual(self.review, before)
+                self.assertEqual(self.git("rev-parse", "feature"), tip)
+                self.assertEqual(self.git("branch", "--list", "f1-and-extra"), "")
+
+    def test_reword_changes_the_branch_of_an_open_pr(self):
+        with self.state("OPEN"):
+            lines = reword(self.review, self.repo)
+        self.assertEqual(lines[0], "c1: %s \u2192 %s" % (self.shas["c1"][:7], self.git("rev-parse", "f1-and-extra~4")[:7]))
+        self.assertEqual(lines[-2:], ["Renamed the branch feature to f1-and-extra.", "Not pushed."])
+
+    def test_reword_continues_when_gh_does_not_give_the_state(self):
+        # Offline, or with gh logged out: reword does its work, and its first line tells it.
+        self.review["branch"]["pr"] = 7
+        with gh_path(fixture.failing_gh(os.path.dirname(self.repo))):
+            lines = reword(self.review, self.repo)
+        self.assertEqual(lines[0], "PR 7 could not be read (gh pr view 7 failed: error connecting to api.github.com), "
+                                   "so reword did not get its state.")
+        self.assertEqual(lines[-2:], ["Renamed the branch feature to f1-and-extra.", "Not pushed."])
+        self.assertEqual(self.review["branch"]["name"], "f1-and-extra")
+
+    def test_reword_with_no_pick_does_not_use_gh(self):
+        review = review_file.load(self.folder)  # the review before the two picks
+        review["branch"]["pr"] = 7
+        with gh_path(fixture.fake_gh(os.path.dirname(self.repo), {"state": "MERGED"})):
+            self.assertEqual(reword(review, self.repo), ["Nothing to reword."])
 
     def test_reword_keeps_the_other_messages_byte_for_byte(self):
         old = self.git("cat-file", "commit", self.shas["c2"]).split("\n\n", 1)[1]

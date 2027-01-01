@@ -178,7 +178,8 @@ def build(folder, review):
 def marks(review, lines):
     """The text of the marks of the current version of the review, as the page gives it."""
     version = review["version"]
-    return "walkthrough-answers %s branch v%d %s\n%s\n" % (NAME, version, review["pages"][str(version)]["build"], "\n".join(lines))
+    return "walkthrough-answers %s branch v%d %s %s\n%s\n" % (NAME, version, review["pages"][str(version)]["build"],
+                                                             review_answers.check_value(lines), "\n".join(lines))
 
 
 def record(folder, review, text):

@@ -208,7 +208,7 @@ class TestCommandLine(unittest.TestCase):
             review = review_file.load(folder)
             answers = write("answers-v1.txt", None)
             with open(answers, "w", encoding="utf-8") as f:
-                f.write("walkthrough-answers fixture branch v1 %s\nno c1 Name the two changes.\n" % review["pages"]["1"]["build"])
+                f.write(fixture.marks(review, "no c1 Name the two changes."))
             recorded = run(repo, "answers", folder, answers)
             self.assertEqual(recorded.returncode, 0, recorded.stderr)
             c1 = review["sections"][0]["commit"][:7]
@@ -280,7 +280,7 @@ class TestAnswersAfterAnError(unittest.TestCase):
             review = review_file.load(folder)
             marks = os.path.join(folder, "answers-v1.txt")
             with open(marks, "w", encoding="utf-8") as f:
-                f.write("walkthrough-answers fixture branch v1 %s\nno c1 Name the two changes.\n" % review["pages"]["1"]["build"])
+                f.write(fixture.marks(review, "no c1 Name the two changes."))
             error = GitError("git diff-tree gave an entry that the scripts cannot read, for commit 0123456: x")
             out, err = io.StringIO(), io.StringIO()
             with mock.patch("review_file.section_files", side_effect=error), \

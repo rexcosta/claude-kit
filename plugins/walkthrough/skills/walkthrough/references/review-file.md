@@ -52,12 +52,12 @@ The example shows a review at version 3:
     }
   },
   "pages": {
-    "1": {"hashes": {"branch": "<16 hex>", "c1.s1": "<16 hex>", "c1.s2": "<16 hex>", "c1": "<16 hex>"}, "build": "<build of v1>"},
-    "2": {"hashes": {"branch": "<16 hex>", "c1.s1": "<16 hex>", "c1.s2": "<16 hex>", "c1": "<16 hex>"}, "build": "<build of v2>"}
+    "1": {"hashes": {"branch": "<16 hex>", "c1.s1": "<16 hex>", "c1.s2": "<16 hex>", "c1": "<16 hex>"}, "build": "<build of v1>", "check": true},
+    "2": {"hashes": {"branch": "<16 hex>", "c1.s1": "<16 hex>", "c1.s2": "<16 hex>", "c1": "<16 hex>"}, "build": "<build of v2>", "check": true}
   },
   "rounds": [
-    {"version": 1, "text": "walkthrough-answers 2026-12-10-feature branch v1 <build of v1>\nno c1.s1 Why 100?\n"},
-    {"version": 2, "text": "walkthrough-answers 2026-12-10-feature branch v2 <build of v2>\npick c1.s1 2\n"}
+    {"version": 1, "text": "walkthrough-answers 2026-12-10-feature branch v1 <build of v1> <check>\nno c1.s1 Why 100?\n"},
+    {"version": 2, "text": "walkthrough-answers 2026-12-10-feature branch v2 <build of v2> <check>\npick c1.s1 2\n"}
   ]
 }
 ```
@@ -73,7 +73,7 @@ The example shows a review at version 3:
 | `branch` | The branch of the review. Refer to "The Branch". |
 | `sections` | One section for each commit. Refer to "Sections and Steps". |
 | `items` | The thread of each item, and `applied` for a selected alternative that the scripts made. Refer to "Items". |
-| `pages` | For each version that has a page: the hash of each item of the page, and the build token. Refer to "Hashes". |
+| `pages` | For each version that has a page: the hash of each item of the page, the build token, and `check`. Refer to "Hashes". |
 | `rounds` | The text of the marks of each version that `answers` recorded: `{"version": 1, "text": "…"}`. |
 
 Each command reads `review.json` before it does its work. The command stops with `… is not a review file of this skill: …` in these conditions:
@@ -254,18 +254,21 @@ For each piece of a step, `at` is the position of its part in the file before th
 
 The text of a step is not in its hash. Thus, a change of the text does not remove an approval. A change of the pieces of a step, of a commit message, or of a branch name changes the hash.
 
-`pages["<N>"]` has `hashes`, with the hash of each item of the page of version N. It also has `build`, the build token of the page. The build token is the first 8 characters of `content_hash({"hashes": <the hashes of the items>, "options": {<the ID of an item>: [<the hashes of its alternatives>]}})`. Thus, a new build of a version with different hashes or different alternatives gets a different token.
+`pages["<N>"]` has `hashes`, with the hash of each item of the page of version N. It also has `build`, the build token of the page, and `check`. `check` is `true` when the page gives a check value of its marks (refer to "The Text of the Marks"). The build token is the first 8 characters of `content_hash({"hashes": <the hashes of the items>, "options": {<the ID of an item>: [<the hashes of its alternatives>]}})`. Thus, a new build of a version with different hashes or different alternatives gets a different token.
 
 ## The Text of the Marks
 
 ```text
-walkthrough-answers <name> <kind> v<N> <build>
+walkthrough-answers <name> <kind> v<N> <build> <check>
 ok <id> <id> …
 no <id> <note>
 pick <id> <n>
 ```
 
-- The first line gives the name of the review, `branch`, the version of the page, and the build token of the page.
+- The first line gives the name of the review, `branch`, the version of the page, and the build token of the page. Its last word is the check value of the other lines.
+- The check value has 8 characters. The function `check_value()` of `scripts/review_answers.py` calculates it from the other lines, and the page calculates the same value.
+- For the check value, each group of spaces and control characters in a line is one space. A space at the start or at the end of a line does not count. Thus, the check value stays the same when a program changes one such group into a different group. The check value changes when a program removes the space between two words, or adds a space in a word.
+- A page of version 0.1.12 or of a lower version of the plugin gives no check value.
 - If items have an `Approve` mark, the page writes one `ok` line with these items. Then it writes one `no` line for each `Disapprove` mark, and one `pick` line for each selected alternative.
 - Each group of lines is in the sequence of the page. The last line also ends with `\n`.
 - The text has only the marks of this version. It does not include the open items.
@@ -281,6 +284,7 @@ pick <id> <n>
   - The version is not the version of the review.
   - The review has no page for this version.
   - The build token is missing, or it is not the token of the last build of this version.
+  - `pages` has `check` for this version, and the check value is missing, or it is not the check value of the lines of the text.
   - An ID is not an item of the page, or an ID is in the text more than one time.
   - A `pick` line gives an alternative that the item does not have in this version.
 - When `answers` accepts the text, it adds the marks to the threads and the text to `rounds`. Then it adds 1 to `version`.

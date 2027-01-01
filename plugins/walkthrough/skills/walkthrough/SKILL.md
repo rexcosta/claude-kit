@@ -118,7 +118,7 @@ Then, in the turn that starts this skill, the approval of the user is not necess
 
    If you found a possible problem in the code, tell it to the user in this message. Do not put it into the text of a step.
 6. **Record the marks.** When the user gives you a text that starts with `walkthrough-answers `, do these steps:
-   1. Get the name and the version from the first line: `walkthrough-answers <name> branch v<N> <build>`. The review folder is `docs/superpowers/reviews/<name>` in the worktree where you did `start`. If the session is in a different worktree, find the folder by its name in the worktrees that `git worktree list` gives.
+   1. Get the name and the version from the first line: `walkthrough-answers <name> branch v<N> <build> <check>`. The review folder is `docs/superpowers/reviews/<name>` in the worktree where you did `start`. If the session is in a different worktree, find the folder by its name in the worktrees that `git worktree list` gives.
    2. Write the text into `FOLDER/answers-v<N>.txt` with the Write tool. Do not change the text. A new line at the end of the file is optional.
    3. Do `python3 -I "${CLAUDE_SKILL_DIR}/scripts/walkthrough.py" answers FOLDER FOLDER/answers-v<N>.txt`.
    4. If this session did not do step 1, do `show FOLDER branch`. If its first line has a PR (`PR 12`), get the state of the PR as in step 1.
@@ -128,6 +128,8 @@ Then, in the turn that starts this skill, the approval of the user is not necess
    If the text has `no` lines or `pick` lines, the output then has the line `The items of these marks:`. After this line, the output gives the data of each of these items. For a step, it gives the commit, the file with the lines after the commit, and the text. For a commit item, it gives the message. For a selected alternative, it gives the text of the alternative. `show FOLDER ID` also gives this data, and the thread of the item.
 
    `answers` can stop because the text is from a different build or version of the page. Then tell the user to refresh the page and to send the marks again. Record the marks only with `answers`.
+
+   `<check>` is a check value of the lines after the first line. `answers` also stops if the text in the file does not agree with this value. Then write all the text of the user into the file again, with no change.
 7. **Make each alternative that the user selected for a step.** Do this step for each `pick` line of a step item, for example `pick c1.s1: option 2`. `reword` makes the `pick` lines of commit items and of the branch item at the end (step 11).
    - Do this step before step 8. Thus, your alternatives of step 8 start from the new last commit of the branch.
    - If the PR of the review is merged or closed (step 1), do not do this step. Tell the user that the review records the selected alternatives, but does not change the code.
@@ -334,7 +336,7 @@ The scripts and the page stop these errors. Thus, obey these rules:
 - **`Back` and `Next`** are on each item. `Next` shows the item after it, and `Back` shows the item before it. The first item has no `Back` button. The last item has no `Next` button, but it has a line that tells the user to select `Send`.
 - **The keys.** The `j` and `k` keys do the same as `Next` and `Back`. The `a` key selects `Approve`, and the `d` key selects `Disapprove`. The `n` key shows the next item that has no mark, and no approval from a version before. `Keys` at the top of the page, or the `?` key, shows the list of the keys. When the list of the items at the top of the page has the focus, the page ignores these keys.
 - **The marks** are only for the version of the page that shows them. The browser keeps the marks until the user selects `Send`, also when the user refreshes the page. If the browser cannot keep them, the page shows a warning. After a refresh, the page shows the same item.
-- **`Send`** shows the text of the marks, and makes a copy of it. The user puts this text into the session. The first line of the text is `walkthrough-answers <name> branch v<N> <build>`. `<build>` identifies the build of the page.
+- **`Send`** shows the text of the marks, and makes a copy of it. The user puts this text into the session. The first line of the text is `walkthrough-answers <name> branch v<N> <build> <check>`. `<build>` identifies the build of the page. `<check>` is the check value of the other lines.
 - **The label** of each item shows its state: `Open`, `Approved`, `Approved: option N`, `Approved: option N (in cK)`, `Approved: you picked this code`, `Disapproved`, or `Changed since you approved: look again`. An approval stays in the subsequent versions while the code of the item does not change. Thus, in each version, the user gives marks only to the items that are not approved.
 - **Below an item**, the thread shows the notes of the user, your `reply` texts, and the number of each selected alternative, with their versions. Then the page shows your alternatives for this version, each with a `Pick option N` button. A selected alternative replaces `Approve` and `Disapprove`. It counts as an approval. Thus, the page then shows the next item.
 - **The texts.** The page shows each text of a step, of a `reply`, and of an alternative as plain text. It does not change Markdown into format, and it keeps each new line.

@@ -37,7 +37,7 @@ class ApplyCase(unittest.TestCase):
         self.repo = self.shas["repo"]
         fixture.with_options(self.folder)
         self.review = review_file.load(self.folder)
-        text = "walkthrough-answers fixture branch v2 %s\npick c1.s1 2\n" % self.review["pages"]["2"]["build"]
+        text = fixture.marks(self.review, "pick c1.s1 2")
         review_answers.record(self.review, review_answers.parse(text), text)
         self.picked = self.review["items"]["c1.s1"]["thread"][-1]["picked"]
 
@@ -360,7 +360,7 @@ class TestReword(unittest.TestCase):
         self.repo = self.shas["repo"]
         fixture.with_options(self.folder)
         self.review = review_file.load(self.folder)
-        text = "walkthrough-answers fixture branch v2 %s\npick c1 1\npick branch 1\n" % self.review["pages"]["2"]["build"]
+        text = fixture.marks(self.review, "pick c1 1", "pick branch 1")
         review_answers.record(self.review, review_answers.parse(text), text)
 
     def git(self, *args):

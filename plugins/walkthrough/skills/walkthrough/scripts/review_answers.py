@@ -3,13 +3,16 @@ references/review-file.md gives its format."""
 import copy
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import review_page
 from review_file import content_hash
 
 KINDS = ("branch", "before", "after")
-_HEADER = re.compile(r"walkthrough-answers ([^ \t]+) ([^ \t]+) v([0-9]+)(?: ([^ \t]+))?")  # the last field: the build of the page
+# The two last fields: the build of the page, and the check value of the lines after the first line
+_HEADER = re.compile(r"walkthrough-answers ([^ \t]+) ([^ \t]+) v([0-9]+)(?: ([^ \t]+))?(?: ([^ \t]+))?")
+# The characters that are blanks for the check value: the control characters, the space, and the line ends of Unicode
+_BLANKS = re.compile("[\x00-\x20\x7f\x85\u2028\u2029]+")
 _SPACES = re.compile(r"[ \t]+")
 _NO = re.compile(r"([^ \t]+)[ \t]+(.+)", re.S)
 
@@ -32,7 +35,9 @@ class Answers:
     kind: str
     version: int
     entries: List[Entry]
-    build: Optional[str] = None  # the token of the build of the page, from the end of the first line
+    build: Optional[str] = None  # the token of the build of the page, from the first line
+    check: Optional[str] = None  # the check value that the page gave, from the end of the first line
+    computed: str = ""           # the check value of the lines that `parse` read
 
 
 def encode_note(text: str) -> str:
@@ -58,6 +63,18 @@ def decode_note(text: str) -> str:
     return "".join(out)
 
 
+def check_value(lines: Sequence[str]) -> str:
+    """The check value of the lines after the first line of the answers: FNV-1a with 32 bits, as 8 hexadecimal
+    digits, on the UTF-8 bytes of the lines with one line feed between two lines. `checkValue` of the page gives the
+    same value. A program between the page and this script can change the blanks of the text. Thus, each group of
+    blanks and control characters in a line is one space, and such a group at an end of a line does not count."""
+    text = "\n".join(_BLANKS.sub(" ", line).strip(" ") for line in lines)
+    value = 0x811C9DC5
+    for byte in text.encode("utf-8", "replace"):
+        value = ((value ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return "%08x" % value
+
+
 def parse(text: str) -> Answers:
     # Only "\n" ends a line, and only " ", tab, and CR are trimmed: a note may hold U+2028, U+0085, \x0b, \x0c, \x1c-\x1f.
     numbered = [(n, line.strip(" \t\r")) for n, line in enumerate(text.split("\n"), 1)]
@@ -67,7 +84,7 @@ def parse(text: str) -> Answers:
     n, line = numbered[0]
     head = _HEADER.fullmatch(line)
     if not head:
-        raise AnswersError("line %d: Expected the first line `walkthrough-answers <name> <kind> v<N> <build>`." % n)
+        raise AnswersError("line %d: Expected the first line `walkthrough-answers <name> <kind> v<N> <build> <check>`." % n)
     if head.group(2) not in KINDS:
         raise AnswersError("line %d: The kind %s is not one of %s." % (n, head.group(2), ", ".join(KINDS)))
     entries = []  # type: List[Entry]
@@ -99,7 +116,8 @@ def parse(text: str) -> Answers:
             add(n, Entry(parts[0], "pick", option=int(parts[1])))
         else:
             raise AnswersError("line %d: Unknown word `%s`. Use ok, no, or pick." % (n, word))
-    return Answers(head.group(1), head.group(2), int(head.group(3)), entries, head.group(4))
+    return Answers(head.group(1), head.group(2), int(head.group(3)), entries, head.group(4), head.group(5),
+                   check_value([line for _, line in numbered[1:]]))
 
 
 def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
@@ -116,6 +134,14 @@ def record(review: Dict[str, Any], answers: Answers, text: str) -> List[str]:
     if answers.build is None or answers.build != page.get("build"):  # a later build of the version replaced the page
         raise AnswersError("These answers are from another build of version %d. "
                            "Tell the user to reload the page and send them again." % version)
+    if page.get("check"):  # the page of this build gives a check value of its lines
+        if answers.check is None:
+            raise AnswersError("These answers have no check value in the first line. "
+                               "Write all the text of the user into the file again, with no change.")
+        if answers.check != answers.computed:
+            raise AnswersError("The text of these answers is not the text that the page gave: the check value of the "
+                               "page is %s, and the check value of this text is %s. Write all the text of the user "
+                               "into the file again, with no change." % (answers.check, answers.computed))
     hashes = page["hashes"]
     for entry in answers.entries:
         if entry.id not in hashes:

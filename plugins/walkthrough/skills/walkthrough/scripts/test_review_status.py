@@ -46,9 +46,7 @@ class StatusCase(unittest.TestCase):
         review_file.save(self.folder, self.review)
         review_page.build(self.folder)
         self.review = review_file.load(self.folder)
-        version = self.review["version"]
-        text = "walkthrough-answers fixture branch v%d %s\n%s\n" % (
-            version, self.review["pages"][str(version)]["build"], "\n".join(lines))
+        text = fixture.marks(self.review, *lines)
         review_answers.record(self.review, review_answers.parse(text), text)
 
 

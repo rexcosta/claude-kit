@@ -387,6 +387,16 @@ def make_long_path_page(tmp: str) -> str:
     return review_page.build(folder)[0]
 
 
+def marks(review: Dict[str, Any], *lines: str) -> str:
+    """The text of the marks for the version of `review`, as the page of that version gives it: the first line with
+    the build of the page and the check value of `lines`, and then `lines`."""
+    import review_answers
+    version = review["version"]
+    return "walkthrough-answers %s branch v%d %s %s\n%s" % (
+        review["name"], version, review["pages"][str(version)]["build"], review_answers.check_value(lines),
+        "".join(line + "\n" for line in lines))
+
+
 def with_options(folder: str) -> str:
     """Record the answers of version 1 of the fixture page, write the entries of Claude for version 2, and build
     version 2. Return the path of review.html."""
@@ -394,8 +404,7 @@ def with_options(folder: str) -> str:
     import review_file
     import review_page
     review = review_file.load(folder)
-    text = ("walkthrough-answers %s branch v1 %s\nno branch Use a better name.\nno c1.s1 Why 100?\nno c1 Name the two changes.\n"
-            % (review["name"], review["pages"]["1"]["build"]))
+    text = marks(review, "no branch Use a better name.", "no c1.s1 Why 100?", "no c1 Name the two changes.")
     review_answers.record(review, review_answers.parse(text), text)
     entries = {
         "c1.s1": {"version": 2, "reply": "The tests need a large value.", "options": [

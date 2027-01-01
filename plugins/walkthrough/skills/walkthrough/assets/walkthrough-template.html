@@ -1332,6 +1332,18 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   // A note on one line: CR LF and CR become LF, then "\" becomes "\\" and LF becomes "\n". Spaces at the ends go.
   const oneLine = note => note.trim().replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
 
+  // The check value of the lines after the first line: FNV-1a with 32 bits, as 8 hexadecimal digits, on the UTF-8
+  // bytes of the lines with one line feed between two lines. `check_value` of the script gives the same value, and
+  // the script refuses a text with a different value: Claude writes the text into a file, and must not change it.
+  // A program between the page and the script can change the blanks of the text. Thus, each group of blanks and
+  // control characters in a line is one space, and such a group at an end of a line does not count.
+  function checkValue(lines) {
+    const text = lines.map(line => line.replace(/[\u0000-\u0020\u007f\u0085\u2028\u2029]+/g, " ").replace(/^ | $/g, "")).join("\n");
+    let value = 0x811c9dc5;
+    for (const byte of new TextEncoder().encode(text)) value = Math.imul(value ^ byte, 0x01000193) >>> 0;
+    return value.toString(16).padStart(8, "0");
+  }
+
   // The first line, then the ok line, the no lines, and the pick lines, each group in page order. Open items are left out.
   function answersText() {
     const ok = [], no = [], pick = [];
@@ -1341,9 +1353,11 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       else if (kind === "no") no.push(`no ${id} ${oneLine(mark.note)}`);
       else if (kind === "pick") pick.push(`pick ${id} ${mark.option}`);
     }
-    // The first line ends with the token of this build of the version: the script refuses answers from another build (R16).
-    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? " " + data.build : "");
-    return [first, ...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick].join("\n") + "\n";
+    // The first line ends with the token of this build of the version, and with the check value of the other lines:
+    // the script refuses answers from another build (R16), and answers with other lines.
+    const lines = [...(ok.length ? ["ok " + ok.join(" ")] : []), ...no, ...pick];
+    const first = `walkthrough-answers ${data.name} ${data.kind} v${data.version}` + (data.build ? ` ${data.build} ${checkValue(lines)}` : "");
+    return [first, ...lines].join("\n") + "\n";
   }
 
   function selectAnswers() {

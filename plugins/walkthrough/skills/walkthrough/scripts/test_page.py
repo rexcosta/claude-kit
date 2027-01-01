@@ -505,9 +505,10 @@ class PageTest(unittest.TestCase):
         return page.input_value("#answers")
 
     def answers(self, *lines):
-        """The answers text of the page: the first line, which ends with the build of the page, then `lines`."""
-        return "walkthrough-answers fixture branch v%d %s\n" % (self.data["version"], self.data["build"]) + "".join(
-            line + "\n" for line in lines)
+        """The answers text of the page: the first line, which ends with the build of the page and the check value
+        of `lines`, then `lines`."""
+        return "walkthrough-answers fixture branch v%d %s %s\n" % (
+            self.data["version"], self.data["build"], review_answers.check_value(lines)) + "".join(line + "\n" for line in lines)
 
     def item_hash(self, item_id):
         items = [self.data["branch"]] + [i for s in self.data["sections"] for i in s["steps"] + [s["commit"]]]
@@ -1666,7 +1667,7 @@ class MarkTest(PageTest):
 
     def test_n_goes_over_an_item_with_an_approval_of_an_earlier_version(self):
         def approve_two(review):
-            text = "walkthrough-answers %s branch v1 %s\nok c1.s1 c1.s2\n" % (review["name"], review["pages"]["1"]["build"])
+            text = fixture.marks(review, "ok c1.s1 c1.s2")
             review_answers.record(review, review_answers.parse(text), text)
 
         page = self.open(self.variant("approved-before", approve_two))

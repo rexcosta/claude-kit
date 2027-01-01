@@ -9,6 +9,7 @@ Do not correct the repository of the user to remove an error. These commands cha
 | The error | Do this |
 |---|---|
 | `These answers are from another build of version N` or `These answers are for version N, but the review is at version M` | Tell the user to refresh the page and to send the marks again. |
+| `The text of these answers is not the text that the page gave: …` or `These answers have no check value in the first line. …` from `answers` | The file does not have the text that the user gave. Write all the text of the user into the file again with the Write tool, with no change. Then do `answers` again. If the error stays, tell the user to refresh the page and to send the marks again. The marks stay when the user refreshes the page. |
 | `line N: …` from `answers` | Tell the user to select `Send` again, and to give you all the text. |
 | `Cannot read FILE: …` from `steps`, `try`, or `reply` | The file is not correct JSON. Correct the file, and do the command again. |
 | `… is not a review file of this skill: …` | The scripts did not write this `review.json`, or a person or a program changed it. If the error is about the format, a different version of the plugin wrote the file. Do not use this folder, and do not correct the file. Tell the user. |

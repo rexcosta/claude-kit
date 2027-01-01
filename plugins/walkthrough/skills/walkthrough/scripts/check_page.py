@@ -6,11 +6,16 @@ panel with the lines of review_page.rebuild for the data of the page, the highli
 of the pieces of the step, and the file name of the panel with the file of the step. Then, for each item with
 options of Claude, it selects the item and clicks each step of each option, and compares the panel in the same
 way with review_page.rebuild_option and all the added lines of the step. It also counts the script errors, and
-the network requests other than the page itself.
+the network requests other than the page itself. A WebSocket is a network request.
+
+The check opens only a file that is the text that `build` writes for its data: the template of the skill, with the
+code of Prism, the title, and the data. Such a page runs only the scripts of the skill. The script has a rule in the
+`allowed-tools` of the skill, so Claude Code does not get the approval of the user before it starts. Thus it must
+not run the scripts of a file that a person or a program put into the repository.
 
 Needs Playwright with Chromium (pip install playwright && python3 -m playwright install chromium).
 Run it without -I, because Playwright is a user package. Exit status: 0 when everything matches,
-1 when there is a difference (the check prints each one), 2 without Playwright.
+1 when there is a difference (the check prints each one) or when `build` did not write the file, 2 without Playwright.
 
 Usage: python3 check_page.py PAGE
 """
@@ -25,7 +30,7 @@ import pathlib  # noqa: E402
 import re  # noqa: E402
 from typing import Any, Dict, List, Optional, Tuple  # noqa: E402
 
-from review_page import items_of, rebuild, rebuild_option  # noqa: E402
+from review_page import items_of, page_text, rebuild, rebuild_option  # noqa: E402
 
 DATA = re.compile(r'<script type="application/json" id="review">(.*?)</script>', re.S)
 # The texts of the lines in the code panel, the texts of its highlighted lines, and its file name
@@ -34,11 +39,26 @@ PANEL = """() => ({src: [...document.querySelectorAll('#code-lines .ln .src')].m
                    file: (document.querySelector('#code-file .path') || {textContent: null}).textContent})"""
 OSTEP = 'article[data-id="%s"] .option[data-n="%d"] .ostep[data-k="%d"]'
 NO_PLAYWRIGHT = "check_page.py needs Playwright with Chromium: pip install playwright && python3 -m playwright install chromium"
+NOT_A_PAGE = "%s is not a page that build of this version of the skill wrote. The check did not open it."
 
 
-def read_data(path: str) -> Dict[str, Any]:
-    with open(path, encoding="utf-8") as f:
-        return json.loads(DATA.search(f.read()).group(1))
+def own_page(path: str) -> Optional[Dict[str, Any]]:
+    """The data of the page at `path`, if the file is the text that `build` writes for this data. None for each
+    other file: a file that is not there, that is not text, that has no data, or that has a different text, for
+    example one more script."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):  # UnicodeDecodeError is a ValueError
+        return None
+    found = DATA.search(text)
+    if not found:
+        return None
+    try:
+        data = json.loads(found.group(1))
+        return data if isinstance(data, dict) and page_text(data) == text else None
+    except (ValueError, KeyError, RecursionError):  # not JSON, no name or no version, or too many levels
+        return None
 
 
 def src(line: str) -> str:
@@ -129,12 +149,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("page", help="the page (review.html)")
     args = parser.parse_args(argv)
+    data = own_page(args.page)  # before the browser: no browser opens a file that `build` did not write
+    if data is None:
+        print(NOT_A_PAGE % args.page)
+        return 1
     try:
         from playwright.sync_api import Error, sync_playwright
     except ImportError:
         print(NO_PLAYWRIGHT, file=sys.stderr)
         return 2
-    data = read_data(args.page)
     url = pathlib.Path(os.path.abspath(args.page)).as_uri()
     errors, requests = [], []  # type: Tuple[List[str], List[str]]
     with sync_playwright() as p:
@@ -148,6 +171,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             page.set_default_timeout(5000)
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("request", lambda r: requests.append(r.url))
+            # The function of page.route does not get a WebSocket, and a WebSocket is not a request of the page.
+            page.on("websocket", lambda socket: requests.append(socket.url))
             # The page loads nothing from the network. Block the network, so that the check works offline.
             page.route("**/*", lambda r: r.abort() if r.request.url.startswith(("http:", "https:")) else r.continue_())
             page.goto(url)

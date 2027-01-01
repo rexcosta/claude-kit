@@ -107,7 +107,7 @@ Then, in the turn that starts this skill, the approval of the user is not necess
    - The script gives an ID to each step that has no ID. Then it does the check of all the review, and stops if the check finds errors. It also makes sure that the steps of each commit give the files of that commit in git.
    - The output gives the `warning` lines of the check, and then `Wrote FOLDER/review.html (54.8 KB)`. The last line gives the numbers of the review: `Version 1 (feature at 548d083): 3 commits, 23 steps, 27 items (0 approved, 0 disapproved, 27 open).`
    - Then do the check of the page in a browser: `python3 "${CLAUDE_SKILL_DIR}/scripts/check_page.py" FOLDER/review.html`. The browser has no window. The check makes sure that the page shows the correct file for each step. The output must show `No script errors. No network requests.` The first number of the output must be the number of steps of the review.
-   - If `check_page.py` shows a difference (exit code 1), stop. Do not give the page to the user. Tell the user about the difference.
+   - If `check_page.py` shows a difference (exit code 1), stop. Do not give the page to the user. Tell the user about the difference. The check opens only a page that `build` made, and a different file is also a difference.
    - If `check_page.py` stops because `Playwright` is not installed (exit code 2), continue without this check. Do not install `Playwright` if the user did not tell you to install it.
 5. **Open the page:** `open FOLDER/review.html` on macOS, or `xdg-open FOLDER/review.html` on Linux. If the session cannot open a page, give only the path. Tell the user the path of the page, and the number of commits, steps, and items (the last line of `build`). Tell the user each commit that has more than 20 steps. Then tell the user these steps:
    1. Select `Approve` or `Disapprove` on each item. After `Approve`, the page shows the next item. For each `Disapprove`, write a note. Then select `Submit`.
@@ -352,7 +352,7 @@ The scripts and the page stop these errors. Thus, obey these rules:
   - `show`: shows the data of an item (its commit, its file, its lines, and its text), and its thread.
   - `reword`: puts the commit messages and the branch name that the user selected on the branch.
   - `check`: finds the errors in all your steps and alternatives. `build` also does this check.
-- `scripts/check_page.py`: an optional check of the page in a browser. It uses `Playwright` with `Chromium`. It makes sure that each step shows the correct file.
+- `scripts/check_page.py`: an optional check of the page in a browser. It uses `Playwright` with `Chromium`. It makes sure that each step shows the correct file. It opens only a page that `build` made.
 - `scripts/test_*.py` and `scripts/fixture.py`: the tests of the scripts. A review does not use them.
 - `scripts/make_prism.py`: makes `assets/prism.js` from the package of Prism. A review does not use it.
 - `assets/walkthrough-template.html`: the page. `build` writes the data of the review and the code of `assets/prism.js` into a copy of it. Do not change the template.

@@ -243,7 +243,10 @@ def prism_code(path: Optional[str] = None) -> str:
     return code
 
 
-def write_page(folder: str, data: Dict[str, Any]) -> str:
+def page_text(data: Dict[str, Any]) -> str:
+    """The text of review.html for the page data: the template, with the data, the code of Prism, and the title.
+    Two pages of one version of the skill are different only in their data and in their title. The text of the data
+    is the same after json.loads: check_page.py finds with this function if `build` wrote a file."""
     code = prism_code()  # first: if the code of Prism is not correct, no page is written
     with open(TEMPLATE, encoding="utf-8") as f:
         template = f.read()
@@ -253,7 +256,11 @@ def write_page(folder: str, data: Dict[str, Any]) -> str:
     page = _DATA_BLOCK.sub(lambda m: m.group(1) + text + m.group(2), template)
     # A function, not a replacement string: re.sub would change each "\" of the code in a replacement string.
     page = _PRISM_BLOCK.sub(lambda m: m.group(1) + code + m.group(2), page, count=1)
-    page = _TITLE.sub(lambda m: title, page, count=1)
+    return _TITLE.sub(lambda m: title, page, count=1)
+
+
+def write_page(folder: str, data: Dict[str, Any]) -> str:
+    page = page_text(data)
     path = os.path.join(folder, "review.html")
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)

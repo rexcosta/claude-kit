@@ -896,6 +896,56 @@ class PanelTest(PageTest):
         self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"])
         self.assertTrue(page.locator("#code-lines .ln.hl").nth(1).evaluate(IN_VIEW), "a change of the width keeps the change")
 
+    def test_the_head_of_the_panel_keeps_its_height_with_the_arrows(self):
+        # The arrows are higher than the text of the head. Without a minimum height for them, the head was 3.4 px
+        # higher for a step with two changes, and the code moved down by that distance.
+        page = self.open(self.variant("two-changes-head", two_changes_in_one_step))
+        height = "() => document.querySelector('#code .code-head').getBoundingClientRect().height"
+        self.show(page, "c4.s1")
+        self.assertFalse(page.is_visible("#code-nav"))
+        without = page.evaluate(height)
+        self.show(page, "c1.s1")
+        self.assertTrue(page.is_visible("#code-nav"))
+        self.assertEqual(page.evaluate(height), without)
+
+    def test_the_counter_of_the_changes_is_a_status(self):
+        # A screen reader reads the text of a status when the text changes. Thus, it tells the new position after
+        # an arrow.
+        page = self.open(self.variant("two-changes-status", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        self.assertEqual(page.get_attribute("#code-count", "role"), "status")
+        self.assertEqual(page.get_by_role("status").all_text_contents(), ["Change 1 of 2"])
+        page.click("#code-next")
+        self.assertEqual(page.get_by_role("status").all_text_contents(), ["Change 2 of 2"])
+
+    def test_an_arrow_has_one_name(self):
+        # With the same text in aria-label and in title, a screen reader can read the name two times.
+        page = self.open(self.variant("two-changes-name", two_changes_in_one_step))
+        self.show(page, "c1.s1")
+        for name, arrow in (("Previous change", "#code-prev"), ("Next change", "#code-next")):
+            self.assertEqual((page.get_attribute(arrow, "title"), page.get_attribute(arrow, "aria-label")), (name, None))
+            self.assertEqual(page.get_by_role("button", name=name, exact=True).count(), 1)
+
+    def test_the_focus_goes_to_the_item_when_its_element_in_the_head_hides(self):
+        # An arrow has the focus, and j shows an item with less than two changes: the arrows hide. The focus must
+        # not stay on an element that does not show, because then the Tab key starts at the top of the page.
+        page = self.open(self.variant("two-changes-focus", two_changes_in_one_step))
+        focus = "() => document.activeElement.id || document.activeElement.dataset.id || document.activeElement.tagName"
+        for control in ("#code-next", "#code-prev", SWITCH):
+            with self.subTest(control):
+                self.show(page, "c1.s1")
+                page.focus(control)
+                page.keyboard.press("j")
+                self.assertEqual((self.current(page), page.is_visible(control)), ("c1", False))
+                self.assertEqual(page.evaluate(focus), "c1", "the focus is on the item that shows")
+                page.keyboard.press("Tab")
+                self.assertEqual(page.evaluate("document.activeElement.className"), "approve", "Tab goes on in the item")
+        # An element of the head that stays in view keeps the focus: c3.s5 and c3.s6 remove lines.
+        self.show(page, "c3.s5")
+        page.focus(SWITCH)
+        page.keyboard.press("j")
+        self.assertEqual((self.current(page), page.is_visible(SWITCH), page.evaluate(focus)), ("c3.s6", True, "code-removed"))
+
     def test_dark_mode(self):
         for scheme in ("dark", "light"):
             with self.subTest(scheme):

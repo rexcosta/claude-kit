@@ -241,8 +241,8 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   display: flex; flex-direction: column; min-width: 0; max-height: 72vh; margin: 1rem 0 0.25rem;
   background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: auto;
 }
-#code .code-head {
-  display: flex; align-items: center; gap: 0.75rem; flex: none; min-height: 2.75rem; padding: 0.45rem 0.75rem 0.45rem 1rem;
+#code .code-head {   /* min-height: the arrows, the padding, and the border, so the head is as high with no arrows */
+  display: flex; align-items: center; gap: 0.75rem; flex: none; min-height: calc(2.9rem + 1px); padding: 0.45rem 0.75rem 0.45rem 1rem;
   background: var(--code-head); border-bottom: 1px solid var(--line);
 }
 #code-file { flex: 1; min-width: 0; font: 600 0.8125rem/1.4 var(--mono); overflow-wrap: anywhere; }
@@ -362,9 +362,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     <div id="code-file"></div>
     <button type="button" id="code-removed" aria-pressed="true" title="Show or hide the removed lines" hidden>Removed lines</button>
     <div id="code-nav" role="group" aria-label="Changes" hidden>
-      <span id="code-count"></span>
-      <button type="button" id="code-prev" aria-label="Previous change" title="Previous change" aria-disabled="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
-      <button type="button" id="code-next" aria-label="Next change" title="Next change" aria-disabled="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></button>
+      <span id="code-count" role="status"></span>
+      <button type="button" id="code-prev" title="Previous change" aria-disabled="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+      <button type="button" id="code-next" title="Next change" aria-disabled="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></button>
     </div>
   </div>
   <div id="code-lines"></div>
@@ -975,6 +975,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   }
 
   function showPanel({name, notes, write, option}) {
+    const focus = document.activeElement;  // before the switch and the arrows hide: a browser removes the focus then
     setHead(name, notes);
     write();
     if (option) code.dataset.view = "option";
@@ -983,6 +984,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     codeRemoved.setAttribute("aria-pressed", String(showsRemoved));
     findChanges();
     goToChange(0, false);
+    // An arrow or the switch that had the focus must not hide with it, because then the Tab key starts at the top
+    // of the page. The focus goes to the item that shows.
+    if (current && code.contains(focus) && focus.closest("[hidden]")) current.el.focus({preventScroll: true});
   }
 
   // A grey arrow has aria-disabled, not disabled, so that it keeps the focus of the keyboard. Thus a click on it,

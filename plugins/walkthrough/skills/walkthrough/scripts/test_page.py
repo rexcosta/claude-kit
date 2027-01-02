@@ -1,8 +1,8 @@
 """Tests of the walkthrough page: the template, the page in a browser, and check_page.py.
 
 The tests in a browser use Playwright with Chromium. If the computer does not have them, Python skips these tests.
-WebKitPageTest runs two of the tests in WebKit, the engine of Safari. Python skips it when WebKit is not installed
-(python3 -m playwright install webkit).
+The classes at the end of this file run the same tests in WebKit, the engine of Safari. Python skips them when WebKit
+is not installed (python3 -m playwright install webkit).
 
 Run them from the repository folder:
     python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
@@ -111,6 +111,31 @@ NO_WRITE_TEXT = """window.copies = [];
 navigator.clipboard.writeText = () => { copies.push('writeText'); return Promise.reject(new DOMException('denied', 'NotAllowedError')); };"""
 # The copy command fails too
 NO_COPY = NO_WRITE_TEXT + "\ndocument.execCommand = command => { copies.push(command); return false; };"
+# A clipboard in the page, for the tests in WebKit. Chromium without a window has its own clipboard, but WebKit writes
+# to the clipboard of the computer: a test would replace the text that the person copied. This script runs before the
+# scripts of the page. It replaces the functions of the browser in the prototypes: writeText, readText, and the copy
+# command use a value of the page, and write and read refuse.
+PAGE_CLIPBOARD = """(() => {
+  let text = '';
+  const refuse = () => Promise.reject(new DOMException('not in a test', 'NotAllowedError'));
+  Clipboard.prototype.writeText = value => { text = String(value); return Promise.resolve(); };
+  Clipboard.prototype.readText = () => Promise.resolve(text);
+  Clipboard.prototype.write = refuse;
+  Clipboard.prototype.read = refuse;
+  const command = Document.prototype.execCommand;
+  Document.prototype.execCommand = function (name, ...rest) {
+    if (name !== 'copy' && name !== 'cut') return command.call(this, name, ...rest);
+    const field = document.activeElement;
+    text = field && typeof field.value === 'string' ? field.value.slice(field.selectionStart, field.selectionEnd) : String(getSelection());
+    return true;
+  };
+})();"""
+# True when the page does not have the copy functions of the browser: PAGE_CLIPBOARD replaced them in the prototypes.
+# PageTest.open stops a test in WebKit if this is not true, before the test can write to the clipboard of the computer.
+# A different function of navigator.clipboard or of document is not sufficient: a test can call
+# Clipboard.prototype.writeText, as test_send_when_the_page_cannot_copy does.
+PAGE_CLIPBOARD_ON = """() => [Clipboard.prototype.writeText, Clipboard.prototype.readText, Clipboard.prototype.write, Clipboard.prototype.read,
+  Document.prototype.execCommand].every(copy => typeof copy === 'function' && !Function.prototype.toString.call(copy).includes('[native code]'))"""
 # The colored pieces of row n (from 1) of the code panel: the class names and the text of each span in it
 PIECES = """n => [...document.querySelectorAll('#code-lines .ln')[n - 1].querySelectorAll('.src span')]
   .map(s => [s.className, s.textContent])"""
@@ -498,9 +523,18 @@ class CheckPageCommandTest(unittest.TestCase):
 
 @unittest.skipUnless(sync_playwright, "Playwright is not installed")
 class PageTest(unittest.TestCase):
-    """The browser and the fixture page, for the tests below."""
+    """The browser and the fixture page, for the tests below. A class below has its tests in Chromium. A class at the
+    end of this file has the same tests in WebKit (ENGINE). It does not have the tests of check_page.py
+    (test_check_page…), because that script has its own browser."""
     ENGINE = "chromium"  # the browser: chromium or webkit
     LAUNCH = {}  # the options of the browser
+
+    def __init_subclass__(cls, **options):
+        super().__init_subclass__(**options)
+        if cls.ENGINE != "chromium":
+            for name in dir(cls):
+                if name.startswith("test_check_page"):
+                    setattr(cls, name, None)  # the loader of unittest takes only the names of functions
 
     @classmethod
     def setUpClass(cls):
@@ -520,10 +554,14 @@ class PageTest(unittest.TestCase):
         """Open the fixture page, or the page at `path`, in a new browser profile. `on` maps page events to handlers
         that listen from the start, and `before` is a script that runs before the scripts of the page. A script error
         fails the test, unless the test gives a list `errors` that collects the script errors for its own checks."""
+        if self.ENGINE == "webkit" and "permissions" in profile:  # WebKit does not know the permissions of the clipboard
+            profile = dict(profile, permissions=[name for name in profile["permissions"] if not name.startswith("clipboard-")])
         context = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, **{"reduced_motion": "reduce", **profile})
         self.addCleanup(context.close)
         page = context.new_page()
         page.set_default_timeout(4000)
+        if self.ENGINE == "webkit":
+            page.add_init_script(PAGE_CLIPBOARD)  # before the script `before`, which can replace its functions
         if errors is None:
             errors = []
             self.addCleanup(lambda: self.assertEqual(errors, [], "script errors"))
@@ -533,11 +571,19 @@ class PageTest(unittest.TestCase):
         if before:
             page.add_init_script(before)
         page.goto("file://" + os.path.abspath(path or self.page_path))
+        if self.ENGINE == "webkit" and not page.evaluate(PAGE_CLIPBOARD_ON):
+            self.fail("PAGE_CLIPBOARD is not in the page: the test can write to the clipboard of the computer")
         return page
 
     def show(self, page, item_id):
         """Select an item in the dropdown, so that it becomes the current item."""
         page.select_option("#jump", item_id)
+
+    def tab(self, page, back=False):
+        """Press the key that moves the focus to the next element, or to the element before (`back`): the Tab key.
+        In Safari on macOS, Tab goes only to the text boxes and the lists, and Option+Tab goes to each element."""
+        key = "Shift+Tab" if back else "Tab"
+        page.keyboard.press("Alt+" + key if self.ENGINE == "webkit" and sys.platform == "darwin" else key)
 
     def on(self, page, selector, item_id, *rest):
         """Show the item if it is not the current item, then click `selector % (item_id, *rest)` in it."""
@@ -580,6 +626,12 @@ class PageTest(unittest.TestCase):
     def finish(self, page, item_id):
         """Click "Submit and end walkthrough" of an item, and return the text of the answers, as `send`."""
         return self.send(page, FINISH % item_id)
+
+    def close_answers(self, page):
+        """Press Escape in the Send dialog, and wait until the dialog is closed. WebKit can close it a moment after
+        the key (91 ms at most in 60 measurements), when the next command of the test is in the page."""
+        page.keyboard.press("Escape")
+        page.wait_for_function("!document.getElementById('sent').open")
 
     def answers(self, *lines):
         """The answers text of the page: the first line, which ends with the build of the page and the check value
@@ -779,9 +831,9 @@ class PanelTest(PageTest):
         self.assertEqual(page.locator("#code-lines li").count(), 4)
         self.assertEqual(page.text_content('article[data-id="branch"] .text'), "feature, from " + self.data["branch"]["base"][:7])
 
-    def test_a_commit_message_shows_in_the_monospace_font(self):
-        # Two more commits on the fixture branch: a message with lines of 72 and 78 columns (c5), and a message of one
-        # line of 99 columns (c6).
+    def message_page(self):
+        """Build the page of the fixture review with two more commits: a message with lines of 72 and 78 columns
+        (c5), and a message of one line of 99 columns (c6). Return the path of the page, and the message of c5."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         shas, folder = fixture.make_review(os.path.realpath(tmp.name))
@@ -796,20 +848,47 @@ class PanelTest(PageTest):
             review["sections"][k - 1].update(steps=[{"id": "c%d.s1" % k, "file": "notes.txt", "parts": ["p1"],
                                                     "text": "Step c%d.s1." % k}], next=2)
         review_file.save(folder, review)
-        page = self.open(review_page.build(folder)[0], size=(1728, 1000))
+        return review_page.build(folder)[0], body
+
+    def test_a_commit_message_shows_in_the_monospace_font(self):
+        # The widths of the window: at 1760 px, the box of the message has its largest width (638 px). At 1536 px,
+        # the box has 547 px, and the font of a line of 78 columns is between its two limits.
+        path, body = self.message_page()
+        page = self.open(path, size=(1760, 1000))
         self.show(page, "c5")
         font = page.eval_on_selector(MESSAGE % "c5", FONT)
         self.assertTrue(font["family"].startswith("ui-monospace"), font["family"])
-        self.assertEqual((font["size"], font["lines"]), (13, 4), "the largest size, and no second line end, at 1728 px")
+        self.assertEqual((font["size"], font["lines"]), (13, 4), "the largest size, and no second line end, at 1760 px")
         self.assertEqual(page.text_content(MESSAGE % "c5"), body)
-        page.set_viewport_size({"width": 1440, "height": 900})
+        page.set_viewport_size({"width": 1536, "height": 900})
         font = page.eval_on_selector(MESSAGE % "c5", FONT)
-        self.assertEqual(font["lines"], 4, "no second line end at 1440 px")
-        self.assertTrue(10.5 <= font["size"] < 13, font["size"])
+        self.assertEqual(font["lines"], 4, "no second line end at 1536 px")
+        self.assertTrue(10.5 < font["size"] < 13, font["size"])
         self.show(page, "c6")  # 99 columns: the size is for 80 columns, and the line continues on a second line
-        self.assertEqual(page.eval_on_selector(MESSAGE % "c6", FONT), dict(font, size=10.5, lines=2))
+        long = page.eval_on_selector(MESSAGE % "c6", FONT)
+        self.assertEqual((long["family"], long["lines"]), (font["family"], 2))
+        self.assertAlmostEqual(long["size"], font["size"] * 78 / 80, places=2)
         self.show(page, "c1")  # a short message: the largest size
         self.assertEqual(page.eval_on_selector(MESSAGE % "c1", FONT)["size"], 13)
+        page.set_viewport_size({"width": 1200, "height": 900})  # a box of 406 px: the smallest size for 80 columns
+        self.show(page, "c6")
+        self.assertEqual(page.eval_on_selector(MESSAGE % "c6", FONT)["size"], 10.5)
+
+    def test_a_line_of_a_message_continues_only_with_the_smallest_font(self):
+        # The longest line of the message of c5 has 78 columns. The page gives it a second line end only when the font
+        # has its smallest size: then the box of the message is too narrow for the line. The fonts of the browsers
+        # have different widths: SF Mono, the font of Safari, is wider than Menlo, the font of Chrome on macOS.
+        page = self.open(self.message_page()[0], size=(700, 900))
+        self.show(page, "c5")
+        found, sizes = [], set()
+        for width in range(700, 1901, 25):
+            page.set_viewport_size({"width": width, "height": 900})
+            font = page.eval_on_selector(MESSAGE % "c5", FONT)
+            sizes.add(font["size"])
+            if font["lines"] != 4 and font["size"] > 10.5:
+                found.append((width, font["size"], font["lines"]))
+        self.assertEqual(found, [], "the widths of the window where a smaller font keeps the line on one line")
+        self.assertEqual((min(sizes), max(sizes)), (10.5, 13), "the widths give the smallest size and the largest size")
 
     def test_only_the_current_item_shows(self):
         page = self.open()
@@ -944,7 +1023,7 @@ class PanelTest(PageTest):
         page.keyboard.press("Enter")
         page.keyboard.press("Space")
         self.assertEqual(page.evaluate(ARROWS), ["Change 2 of 2", "false", "true"], "Enter and Space on a grey arrow")
-        page.keyboard.press("Shift+Tab")
+        self.tab(page, back=True)
         self.assertEqual(page.evaluate("document.activeElement.id"), "code-prev")
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate(ARROWS), ["Change 1 of 2", "true", "false"])
@@ -1032,7 +1111,7 @@ class PanelTest(PageTest):
                 page.keyboard.press("j")
                 self.assertEqual((self.current(page), page.is_visible(control)), ("c1", False))
                 self.assertEqual(page.evaluate(focus), "c1", "the focus is on the item that shows")
-                page.keyboard.press("Tab")
+                self.tab(page)
                 self.assertEqual(page.evaluate("document.activeElement.className"), "approve", "Tab goes on in the item")
         # An element of the head that stays in view keeps the focus: c3.s5 and c3.s6 remove lines.
         self.show(page, "c3.s5")
@@ -1272,7 +1351,7 @@ class ColorTest(PageTest):
         step = next(step for step in section["steps"] if step["id"] == step_id)
         return [shown(line) for line in review_page.rebuild(self.data, section["id"], step["file"], step["n"])]
 
-    def test_python_has_colors(self):  # also in WebKitPageTest: no method of ColorTest here
+    def test_python_has_colors(self):
         page = self.open()
         self.show(page, "c1.s1")
         self.assertIn(["t-keyword", "def"], page.evaluate(PIECES, 1))
@@ -1814,7 +1893,7 @@ class MarkTest(PageTest):
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "ok", "approve": "true", "disapprove": "false", "note": None})
         self.assertEqual(self.counts(page), (1, 0, 20))
         self.assertEqual(self.send(page), self.answers("ok c1.s2"), "the note of the old mark is not sent")
-        page.keyboard.press("Escape")
+        self.close_answers(page)
         self.on(page, DISAPPROVE, "c1.s2")
         self.assertEqual(self.mark(page, "c1.s2"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "Too big."},
                          "the note stays in its box")
@@ -1883,7 +1962,7 @@ class MarkTest(PageTest):
         page = self.open()
         self.on(page, DISAPPROVE, "c1.s2")
         page.keyboard.type("Too big.")
-        page.keyboard.press("Tab")
+        self.tab(page)
         self.assertTrue(page.evaluate("document.activeElement.matches('%s')" % (SUBMIT % "c1.s2")), "Tab from the note")
         page.keyboard.press("Enter")
         self.assertEqual(self.current(page), "c1", "after the last step, its commit item")
@@ -1933,7 +2012,7 @@ class MarkTest(PageTest):
         self.assertTrue(page.evaluate("document.querySelector('dialog#sent').matches('[open]:modal')"))
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), want)
         self.assertEqual(page.text_content("#sent-status"), COPIED)
-        page.keyboard.press("Escape")
+        self.close_answers(page)
         self.assertEqual(self.current(page), "c1.s2", "the page stays at the item")
 
     def test_the_last_item_has_only_submit_and_end(self):
@@ -2023,16 +2102,16 @@ class MarkTest(PageTest):
         settle(page)
         self.assertEqual(self.current(page), "c1.s1", "j in a note is a letter of the note")
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "j"})
-        page.keyboard.press("Tab")  # out of the note
+        self.tab(page)  # out of the note
         page.keyboard.press("d")
         self.assertEqual(page.evaluate(NOTE_FOCUS), "c1.s1", "d on a Disapprove focuses its note again")
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "no", "approve": "false", "disapprove": "true", "note": "j"})
         self.send(page)
-        page.keyboard.press("Tab")  # from the answers to Close
+        self.tab(page)  # from the answers to Close
         page.keyboard.press("a")
         page.keyboard.press("j")
         self.assertEqual((self.current(page), self.mark(page, "c1.s1")["mark"]), ("c1.s1", "no"), "a key while the answers are open")
-        page.keyboard.press("Escape")
+        self.close_answers(page)
         page.focus("#jump")
         for key in "jkad":
             page.keyboard.press(key)
@@ -2150,8 +2229,7 @@ class MarkTest(PageTest):
         page.click("#sent-close")
         self.assertFalse(page.evaluate("document.getElementById('sent').open"))
         page.click("#send")
-        page.keyboard.press("Escape")
-        self.assertFalse(page.evaluate("document.getElementById('sent').open"))
+        self.close_answers(page)  # Escape also closes the dialog
 
     def test_send_when_the_page_cannot_copy(self):
         # Without navigator.clipboard, the copy command copies the selected answers.
@@ -2373,7 +2451,7 @@ class OptionTest(PageTest):
         self.assertEqual(self.counts(page), (1, 2, 18))
         self.assertEqual(self.current(page), "c1.s2", "a pick is an approval: it goes to the next item")
         self.assertEqual(self.send(page), self.answers("pick c1.s1 2"))
-        page.keyboard.press("Escape")
+        self.close_answers(page)
         page.reload()
         self.assertEqual(self.mark(page, "c1.s1")["mark"], "pick", "the pick stays after a reload")
         self.assertEqual(page.get_attribute(PICK % ("c1.s1", 2), "aria-pressed"), "true")
@@ -2386,7 +2464,7 @@ class OptionTest(PageTest):
         self.on(page, PICK, "c1.s1", 1)
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": "pick", "approve": "false", "disapprove": "false", "note": None})
         self.assertEqual(self.send(page), self.answers("pick c1.s1 1"))
-        page.keyboard.press("Escape")
+        self.close_answers(page)
         # A second click on the pressed pick removes the mark, and the item stays.
         self.on(page, PICK, "c1.s1", 1)
         self.assertEqual(self.mark(page, "c1.s1"), {"mark": None, "approve": "false", "disapprove": "false", "note": None})
@@ -2443,7 +2521,7 @@ class OptionTest(PageTest):
         self.on(page, PICK, "c1", 1)
         self.on(page, PICK, "branch", 1)
         self.assertEqual(self.send(page), self.answers("pick branch 1", "pick c1 1"))
-        page.keyboard.press("Escape")
+        self.close_answers(page)
         page.evaluate("localStorage.removeItem('walkthrough:fixture:v2:at')")  # the rule at load, not the stored place
         page.reload()
         settle(page)
@@ -2562,12 +2640,82 @@ class OptionTest(PageTest):
                                         "c1.s1 option 2 step 2: 2 highlighted lines, not 1\n")
 
 
-class WebKitPageTest(PageTest):
-    """Three of the tests above in WebKit, the engine of Safari."""
+class EngineTest(unittest.TestCase):
+    """The classes of the tests in a browser. These tests use no browser."""
+
+    def classes(self):
+        found, todo = [], [PageTest]
+        while todo:
+            for item in todo.pop().__subclasses__():
+                found.append(item)
+                todo.append(item)
+        return found
+
+    def test_each_class_of_the_page_has_a_class_in_webkit(self):
+        # A new class of tests in Chromium is not complete without its class in WebKit, at the end of this file.
+        chromium = [item for item in self.classes() if item.ENGINE == "chromium"]
+        self.assertIn(PanelTest, chromium)
+        for item in chromium:
+            with self.subTest(item.__name__):
+                self.assertEqual([sub.__name__ for sub in item.__subclasses__() if sub.ENGINE == "webkit"], ["WebKit" + item.__name__])
+
+    def test_a_class_in_webkit_has_no_test_of_check_page(self):
+        loader = unittest.TestLoader()
+        for item in self.classes():
+            names = [name for name in loader.getTestCaseNames(item) if name.startswith("test_check_page")]
+            if item.ENGINE == "chromium":
+                continue
+            self.assertEqual(names, [], item.__name__)
+            self.assertTrue(loader.getTestCaseNames(item), item.__name__)
+        self.assertIn("test_check_page_on_the_fixture", loader.getTestCaseNames(PanelTest), "a class in Chromium has them")
+
+
+class WebKitPanelTest(PanelTest):
+    """The tests of PanelTest in WebKit, the engine of Safari."""
     ENGINE = "webkit"
-    test_each_step_shows_its_file = PanelTest.test_each_step_shows_its_file
-    test_marks_and_notes_stay_after_a_reload = MarkTest.test_marks_and_notes_stay_after_a_reload
-    test_python_has_colors = ColorTest.test_python_has_colors
+
+
+class WebKitRenameTest(RenameTest):
+    """The tests of RenameTest in WebKit."""
+    ENGINE = "webkit"
+
+
+class WebKitColorTest(ColorTest):
+    """The tests of ColorTest in WebKit."""
+    ENGINE = "webkit"
+
+
+class WebKitMoreColorTest(MoreColorTest):
+    """The tests of MoreColorTest in WebKit."""
+    ENGINE = "webkit"
+
+
+class WebKitMarkTest(MarkTest):
+    """The tests of MarkTest in WebKit."""
+    ENGINE = "webkit"
+
+    def test_a_page_with_the_clipboard_of_the_computer_stops_the_test(self):
+        # Without all of PAGE_CLIPBOARD, `open` fails before the test can click: the Send button would write to the
+        # clipboard of the computer. The second script replaces only the functions of navigator.clipboard and of
+        # document: the functions of the browser stay in the prototypes. Each other script is PAGE_CLIPBOARD without
+        # one of its five functions.
+        own = ("for (const name of ['writeText', 'readText', 'write', 'read']) navigator.clipboard[name] = () => Promise.resolve('');"
+               " document.execCommand = () => true;")
+        cases = [("no script", "void 0;"), ("not in the prototypes", own)]
+        for name in ("writeText", "readText", "write", "read", "execCommand"):
+            script, count = re.subn(r"\b(?:Clipboard|Document)\.prototype\.%s = " % name, "const unused = ", PAGE_CLIPBOARD)
+            self.assertEqual(count, 1, name)
+            cases.append((name, script))
+        for name, script in cases:
+            with self.subTest(name):
+                with mock.patch(__name__ + ".PAGE_CLIPBOARD", script), self.assertRaises(AssertionError) as caught:
+                    self.open()
+                self.assertIn("PAGE_CLIPBOARD is not in the page", str(caught.exception))
+
+
+class WebKitOptionTest(OptionTest):
+    """The tests of OptionTest in WebKit."""
+    ENGINE = "webkit"
 
 
 if __name__ == "__main__":

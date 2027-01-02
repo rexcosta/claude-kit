@@ -152,13 +152,14 @@ section.commit h2 .n { color: var(--muted); }
 .item > .text { margin: 0; overflow-wrap: anywhere; }
 /* A commit message, in a commit item or in an option of Claude: the font of the code, with the line ends of git. The
    font is as large as the longest line lets it (--cols columns, 80 at most), from 10.5 px to 13 px, so that a line
-   gets no second line end from the page. A longer line continues on the next line. 0.61: one column of a monospace
-   font is 0.61 of the font size at most. */
+   gets no second line end from the page. A longer line continues on the next line. 0.62: the width of one column
+   as a part of the font size, for the widest font of --mono that a Mac has. That font is SF Mono (0.618), which
+   Safari uses for ui-monospace. Menlo, the font of Chrome on macOS, has 0.602. */
 .message { container-type: inline-size; }
 .message > pre {
   margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
   font: 0.75rem/1.6 var(--mono);   /* for a browser without the cqi unit */
-  font: clamp(0.65625rem, calc(100cqi / (var(--cols) * 0.61)), 0.8125rem)/1.6 var(--mono);
+  font: clamp(0.65625rem, calc(100cqi / (var(--cols) * 0.62)), 0.8125rem)/1.6 var(--mono);
 }
 .item > .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
 .item > .actions > button, .item > .submits > button {

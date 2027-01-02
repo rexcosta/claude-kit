@@ -154,7 +154,7 @@ claude plugin install walkthrough --marketplace rexcosta/claude-kit
    python3 -m unittest discover -s plugins/walkthrough/skills/walkthrough/scripts
    ```
 
-   NOTE: The last line of the output must start with `OK`. The tests of the page use `Playwright` with `Chromium`. If `Playwright` is not installed, Python does not do these tests, and the last line shows `skipped`. The tests with `WebKit` also show as `skipped` if `WebKit` is not installed.
+   NOTE: The last line of the output must start with `OK`. The tests of the page use `Playwright` with `Chromium`. If `Playwright` is not installed, Python does not do these tests, and the last line shows `skipped`. Python also does the tests of the page in `WebKit`, which `Safari` uses. If `WebKit` is not installed, these tests show as `skipped`. The command `python3 -m playwright install webkit` installs `WebKit`.
 
 4. If you changed the scripts, do a check of the prompts of the test cases:
 

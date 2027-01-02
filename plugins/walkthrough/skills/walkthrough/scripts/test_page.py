@@ -1,7 +1,7 @@
 """Tests of the walkthrough page: the template, the page in a browser, and check_page.py.
 
 The tests in a browser use Playwright with Chromium. If the computer does not have them, Python skips these tests.
-WebKitPageTest runs two of the tests in WebKit, the engine of Safari. Python skips it when WebKit is not installed
+WebKitPageTest runs five of the tests in WebKit, the engine of Safari. Python skips it when WebKit is not installed
 (python3 -m playwright install webkit).
 
 Run them from the repository folder:
@@ -779,9 +779,9 @@ class PanelTest(PageTest):
         self.assertEqual(page.locator("#code-lines li").count(), 4)
         self.assertEqual(page.text_content('article[data-id="branch"] .text'), "feature, from " + self.data["branch"]["base"][:7])
 
-    def test_a_commit_message_shows_in_the_monospace_font(self):
-        # Two more commits on the fixture branch: a message with lines of 72 and 78 columns (c5), and a message of one
-        # line of 99 columns (c6).
+    def message_page(self):
+        """Build the page of the fixture review with two more commits: a message with lines of 72 and 78 columns
+        (c5), and a message of one line of 99 columns (c6). Return the path of the page, and the message of c5."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         shas, folder = fixture.make_review(os.path.realpath(tmp.name))
@@ -796,20 +796,47 @@ class PanelTest(PageTest):
             review["sections"][k - 1].update(steps=[{"id": "c%d.s1" % k, "file": "notes.txt", "parts": ["p1"],
                                                     "text": "Step c%d.s1." % k}], next=2)
         review_file.save(folder, review)
-        page = self.open(review_page.build(folder)[0], size=(1728, 1000))
+        return review_page.build(folder)[0], body
+
+    def test_a_commit_message_shows_in_the_monospace_font(self):
+        # The widths of the window: at 1760 px, the box of the message has its largest width (638 px). At 1536 px,
+        # the box has 547 px, and the font of a line of 78 columns is between its two limits.
+        path, body = self.message_page()
+        page = self.open(path, size=(1760, 1000))
         self.show(page, "c5")
         font = page.eval_on_selector(MESSAGE % "c5", FONT)
         self.assertTrue(font["family"].startswith("ui-monospace"), font["family"])
-        self.assertEqual((font["size"], font["lines"]), (13, 4), "the largest size, and no second line end, at 1728 px")
+        self.assertEqual((font["size"], font["lines"]), (13, 4), "the largest size, and no second line end, at 1760 px")
         self.assertEqual(page.text_content(MESSAGE % "c5"), body)
-        page.set_viewport_size({"width": 1440, "height": 900})
+        page.set_viewport_size({"width": 1536, "height": 900})
         font = page.eval_on_selector(MESSAGE % "c5", FONT)
-        self.assertEqual(font["lines"], 4, "no second line end at 1440 px")
-        self.assertTrue(10.5 <= font["size"] < 13, font["size"])
+        self.assertEqual(font["lines"], 4, "no second line end at 1536 px")
+        self.assertTrue(10.5 < font["size"] < 13, font["size"])
         self.show(page, "c6")  # 99 columns: the size is for 80 columns, and the line continues on a second line
-        self.assertEqual(page.eval_on_selector(MESSAGE % "c6", FONT), dict(font, size=10.5, lines=2))
+        long = page.eval_on_selector(MESSAGE % "c6", FONT)
+        self.assertEqual((long["family"], long["lines"]), (font["family"], 2))
+        self.assertAlmostEqual(long["size"], font["size"] * 78 / 80, places=2)
         self.show(page, "c1")  # a short message: the largest size
         self.assertEqual(page.eval_on_selector(MESSAGE % "c1", FONT)["size"], 13)
+        page.set_viewport_size({"width": 1200, "height": 900})  # a box of 406 px: the smallest size for 80 columns
+        self.show(page, "c6")
+        self.assertEqual(page.eval_on_selector(MESSAGE % "c6", FONT)["size"], 10.5)
+
+    def test_a_line_of_a_message_continues_only_with_the_smallest_font(self):
+        # The longest line of the message of c5 has 78 columns. The page gives it a second line end only when the font
+        # has its smallest size: then the box of the message is too narrow for the line. The fonts of the browsers
+        # have different widths: SF Mono, the font of Safari, is wider than Menlo, the font of Chrome on macOS.
+        page = self.open(self.message_page()[0], size=(700, 900))
+        self.show(page, "c5")
+        found, sizes = [], set()
+        for width in range(700, 1901, 25):
+            page.set_viewport_size({"width": width, "height": 900})
+            font = page.eval_on_selector(MESSAGE % "c5", FONT)
+            sizes.add(font["size"])
+            if font["lines"] != 4 and font["size"] > 10.5:
+                found.append((width, font["size"], font["lines"]))
+        self.assertEqual(found, [], "the widths of the window where a smaller font keeps the line on one line")
+        self.assertEqual((min(sizes), max(sizes)), (10.5, 13), "the widths give the smallest size and the largest size")
 
     def test_only_the_current_item_shows(self):
         page = self.open()
@@ -2563,11 +2590,14 @@ class OptionTest(PageTest):
 
 
 class WebKitPageTest(PageTest):
-    """Three of the tests above in WebKit, the engine of Safari."""
+    """Five of the tests above in WebKit, the engine of Safari."""
     ENGINE = "webkit"
     test_each_step_shows_its_file = PanelTest.test_each_step_shows_its_file
     test_marks_and_notes_stay_after_a_reload = MarkTest.test_marks_and_notes_stay_after_a_reload
     test_python_has_colors = ColorTest.test_python_has_colors
+    test_a_commit_message_shows_in_the_monospace_font = PanelTest.test_a_commit_message_shows_in_the_monospace_font
+    test_a_line_of_a_message_continues_only_with_the_smallest_font = PanelTest.test_a_line_of_a_message_continues_only_with_the_smallest_font
+    message_page = PanelTest.message_page
 
 
 if __name__ == "__main__":

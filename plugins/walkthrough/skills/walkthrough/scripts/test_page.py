@@ -25,6 +25,7 @@ except ImportError:
 
 import check_page
 import fixture
+import make_prism
 import review_answers
 import review_file
 import review_page
@@ -126,6 +127,20 @@ window.requestAnimationFrame = f => { held.push(f); return 0; };"""
 RUN_FRAMES = "() => { window.requestAnimationFrame = window.realFrame; for (const f of held.splice(0)) f(performance.now()); }"
 # Whether each row of the code panel has a colored piece
 ALL_COLORED = "() => [...document.querySelectorAll('#code-lines .ln .src')].every(s => s.querySelector('span'))"
+# A hook after the hooks of Prism: the first piece (at each level) whose text is only the character `sign` becomes a
+# "plain-text" piece
+PLAIN_TEXT_HOOK = """sign => Prism.hooks.add('after-tokenize', env => {
+  const put = pieces => pieces.some((piece, i) => typeof piece !== 'string' && (piece.content === sign
+    ? pieces.splice(i, 1, new Prism.Token('plain-text', sign)) : Array.isArray(piece.content) && put(piece.content)));
+  put(env.tokens);
+})"""
+# A hook after the hooks of Prism: the tag pieces at the top level with the numbers `numbers` (from 1) become text
+# with no piece
+TAGS_TO_TEXT_HOOK = """numbers => Prism.hooks.add('after-tokenize', env => {
+  const text = piece => (typeof piece === 'string' ? piece : [].concat(piece.content).map(text).join(''));
+  const tags = env.tokens.map((piece, i) => (piece.type === 'tag' ? i : -1)).filter(i => i >= 0);
+  for (const number of numbers) if (tags[number - 1] !== undefined) env.tokens[tags[number - 1]] = text(env.tokens[tags[number - 1]]);
+})"""
 # Count the calls of Prism.tokenize in `tokenized`
 COUNT_TOKENIZE = """() => { window.tokenized = 0; const real = Prism.tokenize;
   Prism.tokenize = (...args) => { tokenized += 1; return real.apply(Prism, args); }; }"""
@@ -276,6 +291,68 @@ def make_color_page(tmp):
     return review_page.build(folder)[0]
 
 
+# The files of the fifth commit of the page of MoreColorTest (make_more_color_page)
+MORE_COLOR_FILES = {
+    "conf.yml": b'name: demo\nempty: null\nflag: true\ncount: 3\ntext: "a string"\n',
+    "data.json": b'{"name": "demo", "none": null}\n',
+    "front.md": b"---\ntitle: A page\ndraft: true\n---\n\n# Title\n",
+    "page.phtml": b'<p class="x">if and else are words here</p>\n<?php if ($a): ?>\n<b>yes</b>\n<?php endif; ?>\n<br>\n',
+    "plain.php": b"<?php\nclass A {\n    public function f() { return 1; }\n}\n",
+    "view.jsx": b'function App() {\n  return <div className="a">if this is text, return the new class</div>;\n}\n',
+    # Texts for which the hooks of Prism give incorrect pieces: each file has code after the text
+    "view.tsx": b"function App(): JSX.Element {\n  return <p>Select a new password</p>;\n}\nexport function count(): number {\n  return 1;\n}\n",
+    "with-attribute.tsx": b'export function List() {\n  return (\n    <Table\n      renderEmpty={() => {\n        const message = <p>Add a new item</p>;\n        return wrap(message, 3, "empty");\n      }}\n    />\n  );\n}\n',
+    "with-braces.jsx": b'export function Form() {\n  return (\n    <form className="form">\n      <button type="submit" className="primary" onClick={() => { if (ok) { save({id: 1}); } }}>\n        Save\n      </button>\n    </form>\n  );\n}\n',
+    "with-cancel.tsx": b'const list = (\n  <ul>\n    <li>{count < 3 ? "few" : "many"}</li>\n    {items.map((item) => (\n      <b key={item}>{item}</b>\n    ))}\n  </ul>\n);\nconst label = "a" + 1;\nexport const total = label.length;\nconst more = {\n  item: <ul style={{a: {b: {c: 1}}}}><li style={{a: {b: {c: 1}}}}>x</li></ul>,\n};\n',
+    "with-compare.tsx": b'export function List() {\n  const list = (\n    <ul>\n      <li>{count < 3 ? "few" : "many"}</li>\n      {items.map((item) => (\n        <b key={item}>{item}</b>\n      ))}\n    </ul>\n  );\n  const label = "a" + 1;\n  const more = { size: total < 3 ? 1 : 2 };\n  return wrap(list, label, more);\n}\n\nexport const pick = (value) => (value);\n',
+    "with-error.php": b"<?\n$a = 'no end;\nfunction f() { return 1; }\n",
+    "with-generic.tsx": b'const items = useState<string[]>([]);\nexport function App(): JSX.Element {\n  return <p>if this is text for you</p>;\n}\n',
+    "with-heredoc.php": b"<?php\n$text = <<<EOT\nIt's here\nEOT;\nfunction f() { return 1; }\n",
+    "with-nested.tsx": b'export function Box() {\n  return (\n    <section>\n      <div>{open ? <div onClick={() => { if (ok) { save({id: 1}); } }}>Save</div> : null}</div>\n    </section>\n  );\n}\n',
+    "with-no-end.jsx": b'const a = <p>Select a password;\nexport function count() {\n  return 1;\n}\n',
+    "with-php.jsx": b'function App() {\n  return <p title="<<< and <?=">if this is new text</p>;\n}\n',
+    "with-quotes.jsx": b"function App() {\n  return <div><b>Don't</b> and <i>can't</i></div>;\n}\nexport function count() {\n  return 1;\n}\n",
+    "with-same.tsx": b'const list = (\n  <div>\n    <div>{count < 3 ? "few" : "many"}</div>\n    {items.map((item) => (\n      <b key={item}>{item}</b>\n    ))}\n  </div>\n);\nconst label = "a" + 1;\nexport const total = label.length;\nconst more = {\n  item: <div style={{a: {b: {c: 1}}}}>x</div>,\n};\n',
+    "with-style.jsx": b'export function Page() {\n  return (\n    <div>\n      <style>{`.box { color: red; }`}</style>\n      <p>It is new</p>\n    </div>\n  );\n}\n',
+    "with-tag.tsx": b'export function Menu() {\n  return (\n    <ul className="menu">\n      <li><a href="/home" className="link">Home</a></li>\n    </ul>\n  );\n}\n',
+    "with-tags.jsx": b'const a = <><a><b><a>x</a></b> if this is new<br /></a></>;\n',
+    "with-two.tsx": b'export function Add() {\n  return <button>Add new item</button>;\n}\n\nexport function Save() {\n  const count = 1;\n  return <button onClick={() => { if (ok) { save({id: 1}); } }}>Save</button>;\n}\n',
+    "with-type.tsx": b"const pick = <T extends object>(value: T) => value;\nexport const count: number = 1;\n",
+    "with-xml.php": b'<?php\n$xml = <<<XML\n<?xml version="1.0"?>\nXML;\nfunction f() { return 1; }\n',
+}
+
+
+def large_phtml():
+    """The text of zz-large.phtml: the first two lines of page.phtml again and again, with more than color_limit()
+    characters when the panel joins its rows."""
+    lines = b"".join(MORE_COLOR_FILES["page.phtml"].split(b"\n", 2)[:2]).decode().replace("?>", "?>\n").replace("</p>", "</p>\n")
+    return lines * ((color_limit() + 1) // len(lines) + 1)
+
+
+def make_more_color_page(tmp):
+    """The fixture review with a fifth commit that adds MORE_COLOR_FILES and zz-large.phtml: section c5, with one step
+    for each file in the sequence of their sorted names (conf.yml c5.s1, data.json c5.s2, front.md c5.s3,
+    page.phtml c5.s4, plain.php c5.s5, view.jsx c5.s6, view.tsx c5.s7, with-attribute.tsx c5.s8, with-braces.jsx c5.s9,
+    with-cancel.tsx c5.s10, with-compare.tsx c5.s11, with-error.php c5.s12, with-generic.tsx c5.s13, with-heredoc.php c5.s14,
+    with-nested.tsx c5.s15, with-no-end.jsx c5.s16, with-php.jsx c5.s17, with-quotes.jsx c5.s18, with-same.tsx c5.s19,
+    with-style.jsx c5.s20, with-tag.tsx c5.s21, with-tags.jsx c5.s22, with-two.tsx c5.s23, with-type.tsx c5.s24,
+    with-xml.php c5.s25, zz-large.phtml c5.s26).
+    Return the built page."""
+    shas, folder = fixture.make_review(tmp)
+    files = dict(MORE_COLOR_FILES, **{"zz-large.phtml": large_phtml().encode()})
+    for path, data in files.items():
+        with open(os.path.join(shas["repo"], path), "wb") as f:
+            f.write(data)
+    fixture.run_git(shas["repo"], "add", "-A")
+    fixture.run_git(shas["repo"], "commit", "--quiet", "-m", "Add more files for the colors")
+    review = review_file.load(folder)
+    review_file.update(review, shas["repo"])
+    review["sections"][4].update(steps=[{"id": "c5.s%d" % n, "file": path, "parts": ["p1"], "text": "Step c5.s%d." % n}
+                                        for n, path in enumerate(sorted(files), 1)], next=len(files) + 1)
+    review_file.save(folder, review)
+    return review_page.build(folder)[0]
+
+
 def css_variables(template, dark):
     """The colors "#rrggbb" of the CSS variables of the light :root (or of the dark :root) of the template."""
     if dark:
@@ -300,7 +377,7 @@ class TemplateTest(unittest.TestCase):
         # The page has the code of Prism, which the template does not have.
         with tempfile.TemporaryDirectory() as tmp:
             html = read(fixture.make_page(os.path.realpath(tmp))[2])
-        self.assertIn('<script id="prism" data-manual>/*! Prism 1.30.0', html)
+        self.assertIn('<script id="prism" data-manual>/*! Prism %s: ' % make_prism.VERSION, html)
         self.assertEqual(LOAD.findall(html), [])
 
     def test_the_colors_have_contrast(self):
@@ -1372,6 +1449,257 @@ class ColorTest(PageTest):
         self.show(page, "c1.s2")
         self.assertEqual(page.evaluate(PANEL)["src"], self.rebuilt("c1.s2"))
         self.assertEqual(page.locator(SPANS).count(), 0)
+
+
+class MoreColorTest(PageTest):
+    """The colors of YAML, of the YAML at the start of a Markdown file, of JSX, and of PHP in HTML: the page of
+    make_more_color_page (cls.more_path)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.more_path = make_more_color_page(os.path.realpath(tmp.name))
+
+    def words(self, page, n, name):
+        """The texts of the pieces of row n (from 1) that have the class `name`."""
+        return [text for names, text in page.evaluate(PIECES, n) if name in names.split()]
+
+    def test_the_yaml_at_the_start_of_a_markdown_file_has_colors(self):
+        # Prism makes the rule for this part of Markdown from its YAML rules, when the Markdown part loads. Thus, the
+        # YAML part of assets/prism.js must be before the Markdown part.
+        page = self.open(self.more_path)
+        self.show(page, "c5.s3")
+        self.assertEqual([self.words(page, 2, "t-key"), self.words(page, 3, "t-key")], [["title"], ["draft"]])
+        self.assertEqual(self.words(page, 3, "t-boolean"), ["true"])
+        self.assertEqual("".join(text for names, text in page.evaluate(PIECES, 6) if names == "t-title t-important"), "# Title")
+        self.assertEqual([shown(line) for line in MORE_COLOR_FILES["front.md"].decode().split("\n")[:-1]],
+                         page.locator("#code-lines .ln .src").all_text_contents())
+
+    def test_a_yaml_key_and_null_do_not_have_the_color_of_a_keyword(self):
+        # A key had the red of a keyword for each line of a YAML file. A key has the color of a tag, as a property of
+        # CSS and of JSON. `null` has the color of a constant, as `true` and a number.
+        for scheme, tag, constant in (("light", "rgb(17, 99, 41)", "rgb(5, 80, 174)"), ("dark", "rgb(126, 231, 135)", "rgb(121, 192, 255)")):
+            with self.subTest(scheme):
+                page = self.open(self.more_path, color_scheme=scheme)
+                self.show(page, "c5.s1")
+                self.assertEqual(self.words(page, 1, "t-key"), ["name"])
+                colors = [page.evaluate(COLOR, "#code-lines " + selector) for selector in (".t-key", ".t-null", ".t-boolean", ".t-number")]
+                self.assertEqual(colors, [tag, constant, constant, constant])
+                self.show(page, "c5.s2")
+                self.assertEqual((self.words(page, 1, "t-null"), page.evaluate(COLOR, "#code-lines .t-null")), (["null"], constant))
+
+    def test_the_text_in_a_jsx_element_has_no_colors(self):
+        # Without the two hooks of Prism for the pieces, the words of the text had the colors of JavaScript.
+        page = self.open(self.more_path)
+        self.show(page, "c5.s6")
+        self.assertEqual(self.words(page, 2, "t-keyword"), ["return"])
+        self.assertEqual(self.words(page, 2, "t-plain-text"), ["if this is text, return the new class"])
+        self.assertEqual(self.words(page, 2, "t-attr-name"), ["className"])
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-plain-text"), page.evaluate(COLOR, "#code-lines"))
+        # A .tsx file. Its first line has a type between "<" and ">" in a "generic-function" piece of Prism.
+        self.show(page, "c5.s13")  # with-generic.tsx
+        self.assertEqual((self.words(page, 3, "t-keyword"), self.words(page, 3, "t-plain-text")), (["return"], ["if this is text for you"]))
+        self.assertEqual(self.words(page, 1, "t-function"), ["useState"])
+
+    def test_a_php_file_with_html_has_the_colors_of_the_two_languages(self):
+        page = self.open(self.more_path)
+        self.show(page, "c5.s4")
+        self.assertEqual(self.words(page, 1, "t-keyword"), [], "the words of the text of an element are not PHP")
+        self.assertEqual(self.words(page, 1, "t-attr-name"), ["class"])
+        self.assertEqual((self.words(page, 2, "t-keyword"), self.words(page, 2, "t-variable")), (["if"], ["$a"]))
+        self.assertEqual(self.words(page, 4, "t-keyword"), ["endif"])
+        # The <br> has no closing tag. The rules for the tags of a .jsx file are not for the HTML of a PHP file.
+        self.assertEqual("".join(self.words(page, 5, "t-punctuation")), "<>")
+        self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                         MORE_COLOR_FILES["page.phtml"].decode().split("\n")[:-1])
+
+    def test_pieces_with_a_different_text_give_the_pieces_with_no_hooks(self):
+        # The first hook of the PHP part changes the text that Prism divides, and the second hook puts the PHP back.
+        # If a hook gives pieces whose text is not the text of the file, the panel must not show that text: the
+        # file gets the pieces of Prism.tokenize with no hooks, as before the page did the hooks. The same is true
+        # for pieces that have only the first line of the file.
+        for change, text in (("other text", "env.code.toUpperCase()"), ("less text", "env.code.split('\\n')[0]")):
+            page = self.open(self.more_path)
+            # The hook of the test puts its text in the position of all the pieces.
+            page.evaluate("() => Prism.hooks.add('after-tokenize', env => { env.tokens.splice(0, env.tokens.length, %s); })" % text)
+            for step, name, row, keywords in (("c5.s4", "page.phtml", 2, ["if"]), ("c5.s6", "view.jsx", 2, ["return", "if", "this", "return", "new"]),
+                                              ("c5.s1", "conf.yml", 2, [])):
+                with self.subTest(change=change, name=name):
+                    self.show(page, step)
+                    self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                     MORE_COLOR_FILES[name].decode().split("\n")[:-1])
+                    self.assertEqual(self.words(page, row, "t-keyword"), keywords)
+                    self.assertGreater(len(page.evaluate(PIECES, row)), 0)
+
+    def test_pieces_of_prism_with_a_different_text_give_plain_rows(self):
+        # Prism.tokenize gives pieces whose text is not the text of the file: the rows have the text of the file,
+        # with no colors.
+        page = self.open(self.more_path)
+        page.evaluate("() => { Prism.tokenize = code => [code.toUpperCase()]; }")
+        for step, name in (("c5.s4", "page.phtml"), ("c5.s6", "view.jsx"), ("c5.s1", "conf.yml")):
+            with self.subTest(name):
+                self.show(page, step)
+                self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                 MORE_COLOR_FILES[name].decode().split("\n")[:-1])
+                self.assertEqual(page.locator("#code-lines .ln .src span").count(), 0)
+
+    def test_the_code_after_an_element_keeps_its_colors(self):
+        # The JSX part of Prism finds the end of an element only when the closing tag is a piece. In these files, a
+        # different piece has a closing tag, or a type in "<" and ">" is a tag with no end. Then the part gives
+        # plain text to the code after the element that is not between "{" and "}". Such a file gets the pieces
+        # with no hooks. The last line of three of the files is "}", and the last line of one file is a statement.
+        # In with-no-end.jsx, the element has no closing tag: its "plain-text" piece has no "<", ">", "{" or "}", and
+        # only the tag that is open at the end of the file shows the error.
+        page = self.open(self.more_path)
+        for step, name, row, keywords in (("c5.s7", "view.tsx", 4, ["export", "function"]),
+                                          ("c5.s18", "with-quotes.jsx", 4, ["export", "function"]),
+                                          ("c5.s24", "with-type.tsx", 2, ["export", "const"]),
+                                          ("c5.s16", "with-no-end.jsx", 2, ["export", "function"])):
+            with self.subTest(name):
+                self.show(page, step)
+                self.assertEqual(self.words(page, row, "t-keyword"), keywords)
+                self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                 MORE_COLOR_FILES[name].decode().split("\n")[:-1])
+
+    def test_the_code_in_a_plain_text_piece_keeps_its_colors(self):
+        # The JSX part of Prism makes one "plain-text" piece from all the pieces in an element that are not a tag and
+        # not between "{" and "}". That is correct only when each tag of the file is a piece, and the tag pattern of
+        # Prism does not know each tag. A "plain-text" piece with "<", ">", "{" or "}" has code: JSX does not permit
+        # these characters in the text of an element. Such a file gets the pieces with no hooks.
+        # - with-tag.tsx: in a .tsx file, an opening tag directly after a tag is not a tag. Its attributes were text.
+        # - with-braces.jsx: a tag that has an attribute with four levels of "{" is not a tag.
+        # - with-two.tsx: "item</button>" after "new" is the name of a class, and the second opening tag is not a
+        #   tag. Its closing tag was the end of the first element: the line between them was text.
+        # - with-attribute.tsx: the same name of a class, in the "{" and "}" of an attribute. The "plain-text" piece
+        #   is not at the top level of the pieces.
+        # - with-style.jsx: for Prism, all the text in a <style> element is one piece, also its "{" and "}".
+        # - with-nested.tsx: the closing tag of an opening tag that is not a tag was the end of the <div> around it.
+        #   Then the code after it, up to "}", was text of the <section>.
+        page = self.open(self.more_path)
+        for step, name, row, kind, words in (("c5.s21", "with-tag.tsx", 4, "t-string", ['"/home"', '"link"']),
+                                             ("c5.s9", "with-braces.jsx", 4, "t-string", ['"submit"', '"primary"']),
+                                             ("c5.s23", "with-two.tsx", 5, "t-keyword", ["export", "function"]),
+                                             ("c5.s8", "with-attribute.tsx", 6, "t-keyword", ["return"]),
+                                             ("c5.s20", "with-style.jsx", 4, "t-property", ["color"]),
+                                             ("c5.s15", "with-nested.tsx", 4, "t-keyword", ["if", "null"])):
+            with self.subTest(name):
+                self.show(page, step)
+                self.assertEqual(self.words(page, row, kind), words)
+                self.assertEqual(page.locator("#code-lines .src .t-plain-text").count(), 0)
+                self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                 MORE_COLOR_FILES[name].decode().split("\n")[:-1])
+
+    def test_a_closing_tag_in_a_type_piece_stops_the_hooks(self):
+        # In a .tsx file, "count < 3" and the text up to a subsequent "=> (" are one "generic-function" piece for
+        # Prism (a type between "<" and ">"), with the closing tag of the element in it. The element has no end for
+        # the JSX part, and the part can make plain text from code that has no "<", ">", "{" or "}".
+        # - with-compare.tsx: code that looks usual. A second such piece has the "}" of the function in it.
+        # - with-cancel.tsx: two opening tags in the object are not tags for Prism (four levels of "{"). Their
+        #   closing tags are the end of <li> and <ul> for the part: at the end of the file no element is open.
+        # - with-same.tsx: all the elements are <div>. The closing tag of the <div> around is the end of the first
+        #   <div> for the part, and the closing tag in the object is the end of the <div> around: the tag pieces
+        #   are balanced. Only the closing tag in the "generic-function" piece shows the error.
+        page = self.open(self.more_path)
+        for step, name, row in (("c5.s11", "with-compare.tsx", 10), ("c5.s10", "with-cancel.tsx", 9), ("c5.s19", "with-same.tsx", 9)):
+            with self.subTest(name):
+                self.show(page, step)
+                self.assertEqual((self.words(page, row, "t-keyword"), self.words(page, row, "t-string")), (["const"], ['"a"']))
+                self.assertEqual(page.locator("#code-lines .src .t-plain-text").count(), 0)
+                self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                 MORE_COLOR_FILES[name].decode().split("\n")[:-1])
+
+    def test_tags_that_are_not_balanced_stop_the_hooks(self):
+        # The JSX part of Prism knows the open elements only from the tag pieces. with-tags.jsx has nine tag pieces:
+        # <> 1, <a> 2, <b> 3, <a> 4, </a> 5, </b> 6, <br /> 7, </a> 8, </> 9. A hook of the test makes text from some of
+        # them. Then the tag pieces are not balanced, and the file gets the pieces with no hooks: the words of its
+        # text are keywords.
+        # - 4: </a> 5 does not close the last open tag <b>. (The part ignores it, and has no open element at the end.)
+        # - 4 and 8: the same, and the number of the tags that open and that close is equal.
+        # - 9: <> 1 is open at the end.
+        # - 1: </> 9 closes no open tag.
+        # With no change, the file keeps the pieces of the hooks: a tag with no name is a tag, and <br /> opens no
+        # element.
+        before = ["const", "if", "this", "new"]  # the keywords with no hooks
+        for numbers, keywords in (([4], before), ([4, 8], before), ([9], before), ([1], before), ([], ["const"])):
+            with self.subTest(numbers):
+                page = self.open(self.more_path)
+                page.evaluate(TAGS_TO_TEXT_HOOK, numbers)
+                self.show(page, "c5.s22")  # with-tags.jsx
+                self.assertEqual(self.words(page, 1, "t-keyword"), keywords)
+                self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                 MORE_COLOR_FILES["with-tags.jsx"].decode().split("\n")[:-1])
+
+    def test_a_plain_text_piece_with_a_sign_of_jsx_stops_the_hooks(self):
+        # A hook of the test makes a "plain-text" piece from one piece of view.jsx that is only one character. With
+        # "<" or ">" (they are pieces in the opening tag: the tag stays a tag), "{" or "}", the file gets the pieces
+        # with no hooks: the words of its text are keywords, as before. With ";", the file keeps the pieces of the
+        # hooks.
+        before = ["return", "if", "this", "return", "new"]  # the keywords of row 2 with no hooks
+        for sign, keywords, pieces in (("<", before, 0), (">", before, 0), ("{", before, 0), ("}", before, 0), (";", ["return"], 2)):
+            with self.subTest(sign):
+                page = self.open(self.more_path)
+                page.evaluate(PLAIN_TEXT_HOOK, sign)
+                self.show(page, "c5.s6")  # view.jsx
+                self.assertEqual(self.words(page, 2, "t-keyword"), keywords)
+                self.assertEqual(page.locator("#code-lines .src .t-plain-text").count(), pieces)
+
+    def test_a_php_file_with_a_heredoc_keeps_its_colors(self):
+        # The PHP part of Prism finds the PHP of a file with a pattern that does not know a heredoc. An apostrophe
+        # in the heredoc gave no colors to the file, and "?>" in the heredoc was the end of the PHP. A quote with no
+        # end also gave no colors to the file (with-error.php, where the PHP starts with "<?" only). These files get
+        # the pieces with no hooks.
+        page = self.open(self.more_path)
+        for step, name, row, variable in (("c5.s14", "with-heredoc.php", 5, "$text"), ("c5.s25", "with-xml.php", 5, "$xml"),
+                                          ("c5.s12", "with-error.php", 3, "$a")):
+            with self.subTest(name):
+                self.show(page, step)
+                self.assertEqual((self.words(page, row, "t-keyword"), self.words(page, row, "t-number")), (["function", "return"], ["1"]))
+                self.assertEqual(self.words(page, 2, "t-variable"), [variable])
+                self.assertEqual(page.locator("#code-lines .ln .src").all_text_contents(),
+                                 MORE_COLOR_FILES[name].decode().split("\n")[:-1])
+
+    def test_a_file_above_the_limit_gets_the_pieces_with_no_hooks(self):
+        # For some texts, the hooks need a time that grows with the square of the length of the text. Thus, a file
+        # that gets its colors after its lines gets the pieces with no hooks: the HTML has the colors of PHP, as before.
+        page = self.open(self.more_path)
+        self.show(page, "c5.s26")  # zz-large.phtml
+        page.wait_for_function(ALL_COLORED, timeout=SLOW)
+        self.assertEqual(self.words(page, 1, "t-keyword"), ["class", "if", "and", "else"])
+        self.assertEqual(page.locator("#code-lines .src .t-tag").count(), 0)
+
+    def test_the_rules_for_a_php_file_are_only_for_a_php_file(self):
+        # "<<<" and "<?=" in a file that is not a PHP file do not stop the hooks: the text of the element is plain.
+        page = self.open(self.more_path)
+        self.show(page, "c5.s17")  # with-php.jsx
+        self.assertEqual((self.words(page, 2, "t-keyword"), self.words(page, 2, "t-plain-text")), (["return"], ["if this is new text"]))
+
+    def test_the_php_of_a_file_has_no_piece_around_it(self):
+        # The PHP part puts one piece around the PHP of a file. That piece has no color. With a span for it, each
+        # text of a PHP file was in a span, and the punctuation was not at the top level.
+        page = self.open(self.more_path)
+        self.show(page, "c5.s5")  # plain.php
+        self.assertEqual(page.locator("#code-lines .src .t-php, #code-lines .src .t-language-php").count(), 0)
+        self.assertEqual(page.evaluate(PIECES, 3), [["t-keyword", "public"], ["t-keyword", "function"],
+                                                    ["t-function-definition t-function", "f"], ["t-keyword", "return"], ["t-number", "1"]])
+        self.show(page, "c5.s4")  # page.phtml
+        self.assertEqual(page.locator("#code-lines .src .t-php, #code-lines .src .t-language-php").count(), 0)
+        self.assertEqual(page.evaluate(PIECES, 2), [["t-delimiter t-important", "<?php"], ["t-keyword", "if"], ["t-variable", "$a"],
+                                                    ["t-delimiter t-important", "?>"]])
+
+    def test_a_php_file_with_no_html_keeps_its_colors(self):
+        page = self.open(self.more_path)
+        self.show(page, "c5.s5")
+        self.assertEqual(self.words(page, 2, "t-keyword"), ["class"])
+        self.assertEqual(self.words(page, 2, "t-class-name"), ["A"])
+        self.assertEqual((self.words(page, 3, "t-keyword"), self.words(page, 3, "t-number")), (["public", "function", "return"], ["1"]))
+        self.assertEqual(page.evaluate(COLOR, "#code-lines .t-keyword"), "rgb(207, 34, 46)")
+
+    def test_check_page_on_the_page_with_these_files(self):
+        result = subprocess.run([sys.executable, CHECK_PAGE, self.more_path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"^42 steps match\. No script errors\. No network requests\.")
 
 
 class MarkTest(PageTest):

@@ -314,10 +314,10 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
 #code-lines .t-comment, #code-lines .t-prolog, #code-lines .t-doctype, #code-lines .t-cdata { color: var(--syn-comment); }
 #code-lines .t-keyword, #code-lines .t-atrule, #code-lines .t-important { color: var(--syn-keyword); }
 #code-lines .t-string, #code-lines .t-char, #code-lines .t-attr-value, #code-lines .t-regex, #code-lines .t-url { color: var(--syn-string); }
-#code-lines .t-number, #code-lines .t-boolean, #code-lines .t-constant, #code-lines .t-symbol { color: var(--syn-constant); }
+#code-lines .t-number, #code-lines .t-boolean, #code-lines .t-constant, #code-lines .t-symbol, #code-lines .t-null { color: var(--syn-constant); }
 #code-lines .t-function { color: var(--syn-function); }
 #code-lines .t-class-name, #code-lines .t-builtin, #code-lines .t-annotation, #code-lines .t-decorator { color: var(--syn-type); }
-#code-lines .t-tag, #code-lines .t-selector, #code-lines .t-attr-name, #code-lines .t-property { color: var(--syn-tag); }
+#code-lines .t-tag, #code-lines .t-selector, #code-lines .t-attr-name, #code-lines .t-property, #code-lines .t-key { color: var(--syn-tag); }
 #code-lines .t-title { color: var(--syn-constant); font-weight: 600; }   /* Markdown: Prism also gives a title "important" */
 #code-lines .t-shebang { color: var(--syn-comment); }                     /* Bash: Prism also gives #! "important" */
 #code-lines .t-bold { font-weight: 600; }
@@ -637,7 +637,9 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
   // [chain, text]. The chain is the list of the class names of the pieces around the text, the outer piece first, so
   // that a piece over a line end (a long comment or string) is in the chain of each of its lines. A punctuation or
   // operator piece at the top level has the color of the text, thus it has no chain: in Python, this is two thirds of
-  // the spans, and the page stays faster.
+  // the spans, and the page stays faster. The piece that the PHP part of Prism puts around the PHP of a file (its
+  // type is "php", and its alias is "language-php") has no color: it is not a level of the chain. Thus, the PHP of
+  // a file has the rows that it has with no hooks.
   function tokenRows(tokens) {
     const rows = [[]];
     const put = (token, chain) => {
@@ -647,7 +649,7 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
       }
       if (typeof token !== "string") {
         const names = [token.type, ...[].concat(token.alias || [])].map(name => "t-" + name).join(" ");
-        const inside = [...chain, names];
+        const inside = token.alias === "language-" + token.type ? chain : [...chain, names];
         for (const inner of [].concat(token.content)) put(inner, inside);
         return;
       }
@@ -676,26 +678,90 @@ button:focus-visible, .item > .note:focus-visible, #answers:focus-visible, #jump
     return out;
   }
 
+  // True if the pieces of the JSX part of Prism for a .jsx or .tsx file cannot be correct. The part makes one
+  // "plain-text" piece from the pieces in an element that are not a tag and not between "{" and "}". It knows the
+  // open elements only from the tag pieces, and Prism does not make a piece from each tag: in a .tsx file, not from
+  // an opening tag directly after a tag; not from a tag that has an attribute with four levels of "{"; not from a
+  // closing tag that is in a different piece ("user</p>" after "new" is the name of a class). Then the part makes
+  // plain text from code. The pieces cannot be correct in these three conditions, at each level of the pieces:
+  // - The tag pieces are not balanced: a closing tag does not close the last open tag, or a tag is open at the end
+  //   ("<T extends object>" is a tag with no end). The function finds a tag and its name as the part does.
+  // - A "plain-text" piece has "<", ">", "{" or "}". JSX does not permit these characters in the text of an
+  //   element: thus the piece has code. It is the attributes of a tag that is not a piece, or the text in a
+  //   <style> element (one piece for Prism, with its "{" and "}").
+  // - A "generic-function" piece has "</". In a .tsx file, the text from "count < 3" to a subsequent "=> (" is such
+  //   a piece (for Prism, a type between "<" and ">"), with the closing tags between them in it. That piece is not
+  //   plain text when it starts between "{" and "}", and a subsequent closing tag with the same name can make the
+  //   tag pieces balanced again.
+  const JSX = new Set(["jsx", "tsx"]);
+  const pieceText = piece => (!piece ? "" : typeof piece === "string" ? piece : [].concat(piece.content).map(pieceText).join(""));
+  function wrongJsx(pieces) {
+    const open = [];
+    for (const piece of pieces) {
+      if (typeof piece === "string") continue;
+      if (piece.type === "plain-text" && /[<>{}]/.test(piece.content)) return true;
+      if (piece.type === "generic-function" && pieceText(piece).includes("</")) return true;
+      const tag = piece.type === "tag" && piece.content[0];
+      if (tag && tag.type === "tag") {
+        const name = pieceText(tag.content[1]);
+        if (tag.content[0].content === "</") {
+          if (open.pop() !== name) return true;
+        } else if (piece.content[piece.content.length - 1].content !== "/>") {
+          open.push(name);
+        }
+      }
+      if (Array.isArray(piece.content) && wrongJsx(piece.content)) return true;
+    }
+    return open.length > 0;
+  }
+
+  // The pieces of Prism for a text, as data. The two hooks of Prism for the pieces are before and after its tokenize,
+  // as in Prism.highlight: with them, the PHP part gives the colors of HTML to the HTML of a PHP file, and the JSX
+  // part gives no colors to the text in an element. The page uses no other function of Prism, and no hook that makes
+  // HTML: the pieces go into the page as text. colorsOf makes sure that their text is the text of the file.
+  // For some texts, the hooks give incorrect pieces, or they need much more time. Such a text gets the pieces of
+  // Prism.tokenize with no hooks, as before the page did the hooks:
+  // - A text above COLOR_LIMIT. The PHP part applies one pattern to all the text. For some texts, its time grows
+  //   with the square of the length of the text (many "<?", and then a quote with no end).
+  // - A PHP file with "<<<". The pattern of the PHP part for the PHP of a file does not know a heredoc. A quote in a
+  //   heredoc can be a quote with no end for the pattern, and "?>" in a heredoc is the end of the PHP.
+  // - A PHP file where "<?" stays in the text after the first hook. The PHP part replaces each part of PHP that its
+  //   pattern finds: here it did not find the end of that PHP (a quote with no end), and the file would have the
+  //   pieces of HTML only.
+  // - A .jsx or .tsx file where the pieces of the JSX part cannot be correct (wrongJsx): code can be plain text.
+  function piecesOf(prism, code, grammar, language) {
+    const plain = () => prism.tokenize(code, grammar);
+    if (code.length > COLOR_LIMIT || (language === "php" && code.includes("<<<"))) return plain();
+    const env = {code, grammar, language};
+    prism.hooks.run("before-tokenize", env);
+    if (language === "php" && env.code.includes("<?")) return plain();
+    env.tokens = prism.tokenize(env.code, env.grammar);
+    prism.hooks.run("after-tokenize", env);
+    return JSX.has(language) && wrongJsx(env.tokens) ? plain() : env.tokens;
+  }
+
   // The colors of the lines of a file. `when` tells when its rows get them: "now" (with the lines), "later" (after the
   // lines: a file above COLOR_LIMIT), or null for no colors (no language, no Prism, a file above LATER_LIMIT, or a
   // line above LINE_LIMIT). `rows()` gives the rows of tokenRows, made one time, or null after an error of Prism.
-  // Only Prism.tokenize: it gives the pieces as data, and runs no hooks of Prism.
   function colorsOf(path, lines) {
     const texts = lines.map(lineText), text = texts.join("\n");
     const prism = window.Prism, name = languageOf(path, texts.length ? texts[0] : "");
     const grammar = name && prism && prism.languages && prism.languages[name];
     const when = !grammar || text.length > LATER_LIMIT || texts.some(line => line.length > LINE_LIMIT) ? null
       : text.length > COLOR_LIMIT ? "later" : "now";
+    // A hook can change the text that Prism divides. The panel shows the text of the pieces: thus each row must have
+    // the text of its line. If not, the file gets the pieces with no hooks, and if these are also incorrect, no colors.
+    const rowsOf = pieces => {
+      try {
+        const made = tokenRows(pieces());
+        return made.length === lines.length && made.every((row, i) => row.map(piece => piece[1]).join("") === texts[i]) ? made : null;
+      } catch {
+        return null;
+      }
+    };
     let found;
     const rows = () => {
-      if (found === undefined) {
-        try {
-          found = tokenRows(prism.tokenize(text, grammar));
-          if (found.length !== lines.length) found = null;
-        } catch {
-          found = null;
-        }
-      }
+      if (found === undefined) found = rowsOf(() => piecesOf(prism, text, grammar, name)) || rowsOf(() => prism.tokenize(text, grammar));
       return found;
     };
     return {when, rows};
